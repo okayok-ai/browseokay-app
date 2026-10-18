@@ -1,25 +1,58 @@
 # Browseokay
 
-基于 Chromium 的 agent 浏览器。本仓库不 fork Chromium，只保存补丁和新增文件（参考 BrowserOS 结构）。
+Browseokay 是基于 Chromium 的 agent 浏览器。本仓库**不 fork Chromium**，只保存我们对 Chromium 的改动：按文件拆分的补丁和新增文件。
+agent 端在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-ai/browseokay-agent)。
 
-## 目录
-- `chromium_files/`：新增或整体替换的文件（含二进制图标），按 Chromium 源码路径存放，直接拷入
-- `chromium_patches/`：每个被修改的源文件一个 patch；`.features.yaml` 按功能分组
-- `series_patches/`：需按顺序应用的跨文件补丁
-- `scripts/`：`sync`（切换上游 tag）、`apply-patches`、`extract-patches`（从 chromium/src 反向导出）、`build`
-- `CHROMIUM_VERSION` / `BASE_COMMIT`：锁定的 Chromium 版本与提交
+## 1. 仓库结构
 
-## 开发（全部在外接盘 /Volumes/ZT2T）
-```bash
-export CHROMIUM_SRC=/Volumes/ZT2T/chromium/src
-scripts/apply-patches        # 在 BASE_COMMIT 上应用改动
-# 直接在 chromium/src 里改代码
-scripts/extract-patches      # 导出为 patch 并提交到本仓库
-scripts/build                # 增量编译到 out/Release
-```
+| 路径 | 作用 |
+|---|---|
+| `chromium_patches/` | 每个被修改的 Chromium 源文件对应一个 patch，路径与源码一致，例如 `chrome/BUILD.gn.patch` |
+| `chromium_patches/.features.yaml` | 按功能登记各 patch 和文件（branding、agent 通道等），方便评审和定位冲突 |
+| `chromium_files/` | 新增或整体替换的文件（含图标等二进制），按 Chromium 源码路径存放，原样拷入，不使用软链接 |
+| `series_patches/` | 少量必须按顺序应用的跨文件补丁 |
+| `scripts/env.sh` | 公共环境：`CHROMIUM_SRC`、`OUT_DIR`（默认 out/Release）、Xcode `DEVELOPER_DIR`、depot_tools |
+| `scripts/sync <tag>` | 把 chromium/src 切换到指定 Stable tag 并执行 gclient sync，同时更新 `CHROMIUM_VERSION`/`BASE_COMMIT` |
+| `scripts/apply-patches` | 在 `BASE_COMMIT` 上拷入 `chromium_files/`，再依次应用 `chromium_patches/` 和 `series_patches/` |
+| `scripts/extract-patches` | 把 chromium/src 相对 `BASE_COMMIT` 的改动反向导出：文本改动导出为 patch，二进制和新增文件放进 `chromium_files/` |
+| `scripts/build` | 在 `out/Release` 增量编译 `chrome` |
+| `CHROMIUM_VERSION` | 锁定的 Chromium 版本（与 `chrome/VERSION` 格式相同，4 行） |
+| `BASE_COMMIT` | 该版本对应的 chromium/src 提交 |
+| `NOTICE` | 版权与许可声明 |
 
-## 升级 Chromium
-```bash
-git -C $CHROMIUM_SRC reset --hard && git -C $CHROMIUM_SRC clean -fd chrome
-scripts/sync <新的 Stable tag> && scripts/apply-patches   # 冲突时修复后 extract-patches
-```
+## 2. 日常开发流程
+
+1. 直接在 `/Volumes/ZT2T/chromium/src` 里改代码。
+2. 增量编译：`scripts/build`（输出到 `out/Release`）。
+3. 测试：启动 `out/Release/Browseokay.app`。
+4. 导出改动：`scripts/extract-patches`。
+5. 新增文件直接在 chromium/src 对应路径创建，导出时会自动放进 `chromium_files/`。
+6. 在 `chromium_patches/.features.yaml` 中把新增或改动的文件登记到对应功能下。
+7. 提交并推送到 `main`。
+
+## 3. 合并上游流程（roll Chromium）
+
+1. 选定新的 Stable 版本，可在 https://chromiumdash.appspot.com/releases?platform=Mac 查询。
+2. 还原源码树：`git -C $CHROMIUM_SRC reset --hard && git -C $CHROMIUM_SRC clean -fd`
+3. 拉取新版本：`scripts/sync <版本号>`，这一步会同时更新 `CHROMIUM_VERSION` 和 `BASE_COMMIT`。
+4. 应用改动：`scripts/apply-patches`。冲突会以 3-way 冲突标记的形式留在源码里。
+5. 按冲突提示逐个文件解决，借助 `.features.yaml` 判断每个文件属于哪个功能。
+6. 编译并测试通过后，重新执行 `scripts/extract-patches`。
+7. 用一个提交完成 roll：`roll: Chromium <旧版本> -> <新版本>`。
+
+## 4. 为什么这样做
+
+- Chromium 源码有数十 GB，fork 整棵树的仓库体积大，克隆和 CI 成本都很高。
+- fork 后跟进上游时冲突又多又散，很难看出自己到底改了什么。
+- 按文件拆 patch 后，冲突能直接定位到具体文件和功能，改动面也一目了然。
+- 业界做法：Brave（brave-core 的 patches/ 加 chromium_src 覆盖）、BrowserOS（chromium_patches 按文件拆分，配合 features.yaml 和 chromium_files）、ungoogled-chromium（patches 加 series）都只维护补丁，不 fork 整个 Chromium。
+
+## 5. 约定
+
+- 所有开发、依赖、缓存和编译产物都放在外接盘 `/Volumes/ZT2T`（Mac 内置盘空间有限），外接盘需保持挂载。
+- 只在 `main` 上开发，不建分支和 worktree。
+- 代码保持简洁，不写兜底逻辑。
+
+## 6. agent 端
+
+agent SDK 和 E2E 测试在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-ai/browseokay-agent)（基于 MIT 协议的 citrolabs/ego-lite）。本仓库只负责浏览器本体。
