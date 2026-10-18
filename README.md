@@ -15,7 +15,7 @@ export CHROMIUM_SRC=/Volumes/ZT2T/chromium/src
 scripts/apply-patches        # 在 BASE_COMMIT 上应用改动
 # 直接在 chromium/src 里改代码
 scripts/extract-patches      # 导出为 patch 并提交到本仓库
-scripts/build                # 增量编译到 out/Browseokay
+scripts/build                # 增量编译到 out/Release
 ```
 
 ## 升级 Chromium
