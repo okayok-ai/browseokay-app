@@ -8,7 +8,6 @@
 - `series_patches/`：需按顺序应用的跨文件补丁
 - `scripts/`：`sync`（切换上游 tag）、`apply-patches`、`extract-patches`（从 chromium/src 反向导出）、`build`
 - `CHROMIUM_VERSION` / `BASE_COMMIT`：锁定的 Chromium 版本与提交
-- `agent/`：git subtree 引入的 citrolabs/ego-lite（MIT）
 
 ## 开发（全部在外接盘 /Volumes/ZT2T）
 ```bash
