@@ -1,0 +1,19 @@
+#!/bin/bash
+# 把 chromium/src 相对 BASE_COMMIT 的改动反向导出：
+#   文本修改 -> chromium_patches/<路径>.patch
+#   二进制修改/新增文件 -> chromium_files/<路径>
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+cd "$CHROMIUM_SRC"
+rm -rf "$ROOT/chromium_patches"/* "$ROOT/chromium_files"/*
+git diff --numstat "$BASE_COMMIT" | while IFS=$'\t' read -r add del f; do
+  if [ "$add" = "-" ]; then
+    mkdir -p "$ROOT/chromium_files/$(dirname "$f")"; cp "$f" "$ROOT/chromium_files/$f"
+  else
+    mkdir -p "$ROOT/chromium_patches/$(dirname "$f")"
+    git diff "$BASE_COMMIT" -- "$f" > "$ROOT/chromium_patches/$f.patch"
+  fi
+done
+git ls-files --others --exclude-standard | while read -r f; do
+  mkdir -p "$ROOT/chromium_files/$(dirname "$f")"; cp "$f" "$ROOT/chromium_files/$f"
+done

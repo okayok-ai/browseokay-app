@@ -1,0 +1,11 @@
+#!/bin/bash
+# 将 chromium/src 切换到指定 Stable tag（如 158.0.1234.5），更新 CHROMIUM_VERSION 与 BASE_COMMIT
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+TAG="$1"
+cd "$CHROMIUM_SRC"
+git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+git checkout --detach "tags/$TAG"
+gclient sync -D --with_branch_heads --with_tags
+cp chrome/VERSION "$ROOT/CHROMIUM_VERSION"
+git rev-parse HEAD > "$ROOT/BASE_COMMIT"

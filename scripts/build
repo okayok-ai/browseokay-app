@@ -1,0 +1,10 @@
+#!/bin/bash
+# 在 $OUT_DIR 增量编译 chrome；首次从 out/Release/args.gn 复制参数
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+cd "$CHROMIUM_SRC"
+if [ ! -f "$OUT_DIR/args.gn" ]; then
+  mkdir -p "$OUT_DIR"; cp out/Release/args.gn "$OUT_DIR/args.gn"
+  gn gen "$OUT_DIR"
+fi
+autoninja -C "$OUT_DIR" chrome

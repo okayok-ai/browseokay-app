@@ -1,0 +1,10 @@
+# 按功能对 chromium_patches / chromium_files 分组
+features:
+  branding:
+    description: 产品名 Browseokay、bundle id ai.okayok.browseokay、应用图标
+    files:
+      - chrome/app/theme/chromium/BRANDING
+      - chrome/BUILD.gn
+      - chrome/app/theme/chromium/mac/app.icns
+      - chrome/app/theme/chromium/product_logo_*.png
+      - chrome/app/theme/default_100_percent/chromium/product_logo_*.png

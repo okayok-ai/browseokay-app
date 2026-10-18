@@ -1,0 +1,13 @@
+#!/bin/bash
+# 把 chromium_files 拷入源码树，再按文件逐个打 chromium_patches，最后打 series_patches
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+cd "$CHROMIUM_SRC"
+test "$(git rev-parse HEAD)" = "$BASE_COMMIT"
+rsync -a "$ROOT/chromium_files/" ./
+find "$ROOT/chromium_patches" -name '*.patch' | sort | while read -r p; do
+  git apply --3way "$p"
+done
+for p in $(ls "$ROOT/series_patches"/*.patch 2>/dev/null | sort); do
+  git apply --3way "$p"
+done

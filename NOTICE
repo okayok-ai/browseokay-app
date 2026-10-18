@@ -1,0 +1,5 @@
+Browseokay
+Copyright 2026 okayok.ai
+
+本项目基于 Chromium (BSD-3-Clause, Copyright The Chromium Authors)。
+agent/ 目录来自 citrolabs/ego-lite (MIT License, Copyright citrolabs)，许可证见 agent/LICENSE。
