@@ -1,0 +1,24 @@
+diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
+index f8363d5b29..3f65aaf473 100644
+--- a/chrome/app/theme/chromium/BRANDING
++++ b/chrome/app/theme/chromium/BRANDING
+@@ -1,10 +1,10 @@
+-COMPANY_FULLNAME=The Chromium Authors
+-COMPANY_SHORTNAME=The Chromium Authors
+-PRODUCT_FULLNAME=Chromium
+-PRODUCT_SHORTNAME=Chromium
+-PRODUCT_INSTALLER_FULLNAME=Chromium Installer
+-PRODUCT_INSTALLER_SHORTNAME=Chromium Installer
+-COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
+-MAC_BUNDLE_ID=org.chromium.Chromium
+-MAC_CREATOR_CODE=Cr24
++COMPANY_FULLNAME=okayok.ai
++COMPANY_SHORTNAME=okayok.ai
++PRODUCT_FULLNAME=Browseokay
++PRODUCT_SHORTNAME=Browseokay
++PRODUCT_INSTALLER_FULLNAME=Browseokay Installer
++PRODUCT_INSTALLER_SHORTNAME=Browseokay Installer
++COPYRIGHT=Copyright @LASTCHANGE_YEAR@ okayok.ai. All rights reserved.
++MAC_BUNDLE_ID=ai.okayok.browseokay
++MAC_CREATOR_CODE=Bwok
+ MAC_TEAM_ID=

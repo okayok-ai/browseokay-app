@@ -1,0 +1,16 @@
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index 3203ffcdd7..7d46a87c26 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -680,9 +680,8 @@ if (is_win) {
+     outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+   }
+ 
+-  bundle_data("chrome_asset_catalog") {
+-    sources = [ "app/theme/$branding_path_component/mac/Assets.car" ]
+-    outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
++  # Browseokay: no Assets.car, macOS falls back to app.icns.
++  group("chrome_asset_catalog") {
+   }
+ 
+   bundle_data("chrome_resources") {
