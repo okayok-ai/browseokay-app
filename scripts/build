@@ -2,5 +2,6 @@
 # 在 $OUT_DIR（默认 out/Release）增量编译 chrome
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
+test "$(xcodebuild -version | awk '/Build version/{print $3}')" = "$(cat "$ROOT/XCODE_VERSION")"
 cd "$CHROMIUM_SRC"
 autoninja -C "$OUT_DIR" chrome

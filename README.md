@@ -53,6 +53,15 @@ agent 端在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-
 - 只在 `main` 上开发，不建分支和 worktree。
 - 代码保持简洁，不写兜底逻辑。
 
-## 6. agent 端
+## 6. 锁定 Xcode
+
+Chromium 会把 Xcode 构建号写进每条编译命令（`-DCR_XCODE_BUILD=...`），同时依赖 SDK 生成系统模块。Xcode 一旦升级，就会触发数万步的全量重编；Metal Toolchain 也必须与 Xcode 版本匹配。
+
+- 编译只使用外接盘上的 `/Volumes/ZT2T/Xcode-<构建号>.app`，构建号记录在 `XCODE_VERSION` 里，由 `scripts/env.sh` 设置 `DEVELOPER_DIR` 指向它。
+- `scripts/build` 开编前会核对 `xcodebuild -version` 的构建号，与 `XCODE_VERSION` 不一致就直接报错退出。
+- App Store 里的 `/Applications/Xcode.app` 可以随意更新，不影响编译。
+- 只在升级 Chromium 时才主动更换 Xcode：用 `ditto` 复制新版到 ZT2T，再更新 `XCODE_VERSION`，然后和 roll 提交一起完成。
+
+## 7. agent 端
 
 agent SDK 和 E2E 测试在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-ai/browseokay-agent)（基于 MIT 协议的 citrolabs/ego-lite）。本仓库只负责浏览器本体。
