@@ -3,5 +3,11 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 test "$(xcodebuild -version | awk '/Build version/{print $3}')" = "$(cat "$ROOT/XCODE_VERSION")"
+test "$(xcrun --show-sdk-build-version)" = "$(cat "$ROOT/MAC_SDK_VERSION")"
+METAL_ID="$(xcodebuild -showComponent MetalToolchain | awk '/Toolchain Identifier/{print $3}')"
+[ "$METAL_ID" = "$(cat "$ROOT/METAL_TOOLCHAIN_ID")" ] || {
+  echo "Metal Toolchain 不匹配：$METAL_ID。执行：xcodebuild -importComponent MetalToolchain -importPath /Volumes/ZT2T/toolchains/metal-27A9275/MetalToolchain-27A266a.exportedBundle" >&2
+  exit 1
+}
 cd "$CHROMIUM_SRC"
 autoninja -C "$OUT_DIR" chrome

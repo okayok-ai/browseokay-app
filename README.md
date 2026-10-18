@@ -60,7 +60,16 @@ Chromium 会把 Xcode 构建号写进每条编译命令（`-DCR_XCODE_BUILD=...`
 - 编译只使用外接盘上的 `/Volumes/ZT2T/Xcode-<构建号>.app`，构建号记录在 `XCODE_VERSION` 里，由 `scripts/env.sh` 设置 `DEVELOPER_DIR` 指向它。
 - `scripts/build` 开编前会核对 `xcodebuild -version` 的构建号，与 `XCODE_VERSION` 不一致就直接报错退出。
 - App Store 里的 `/Applications/Xcode.app` 可以随意更新，不影响编译。
-- 只在升级 Chromium 时才主动更换 Xcode：用 `ditto` 复制新版到 ZT2T，再更新 `XCODE_VERSION`，然后和 roll 提交一起完成。
+- SDK：`MAC_SDK_VERSION`（`xcrun --show-sdk-build-version`）记录 SDK 构建号，`scripts/build` 开编前同样核对。编译时通过 `out/Release/sdk/xcode_links` 下的相对路径引用 SDK，所以 Xcode 副本换了位置，编译命令也不会变（参考 Electron 锁 SDK 的做法）。
+- Metal：`METAL_TOOLCHAIN_ID` 记录 Metal Toolchain 的标识，离线包在 `/Volumes/ZT2T/toolchains/metal-27A9275/`。不一致时执行
+  `xcodebuild -importComponent MetalToolchain -importPath /Volumes/ZT2T/toolchains/metal-27A9275/MetalToolchain-27A266a.exportedBundle`
+- Xcode、SDK、Metal 只在升级 Chromium 时，按新版本 `build/config/mac/mac_sdk.gni` 里的 `mac_sdk_official_version` 统一升级：`ditto` 复制新 Xcode 到 ZT2T，导出对应的 Metal，更新上面三个版本文件，再和 roll 提交一起完成。
+
+来源：
+- Chromium mac 构建说明 https://chromium.googlesource.com/chromium/src/+/main/docs/mac_build_instructions.md
+- mac_sdk.gni https://source.chromium.org/chromium/chromium/src/+/main:build/config/mac/mac_sdk.gni
+- Electron 构建说明（锁定 macOS SDK）https://www.electronjs.org/docs/latest/development/build-instructions-macos
+- Apple：下载与导入 Metal Toolchain https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components
 
 ## 7. agent 端
 
