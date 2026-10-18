@@ -71,6 +71,122 @@ Chromium 会把 Xcode 构建号写进每条编译命令（`-DCR_XCODE_BUILD=...`
 - Electron 构建说明（锁定 macOS SDK）https://www.electronjs.org/docs/latest/development/build-instructions-macos
 - Apple：下载与导入 Metal Toolchain https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components
 
-## 7. agent 端
+## 7. 环境恢复（从零还原）
+
+按顺序执行。前提：外接盘挂载在 `/Volumes/ZT2T`，Apple Silicon Mac。
+
+### 7.1 ZT2T 目录结构
+```
+/Volumes/ZT2T/
+├── chromium/            # gclient 根目录（.gclient 在这里）
+│   └── src/             # Chromium 源码，out/Release 为编译目录
+├── depot_tools/         # Chromium 工具链
+├── browseokay-app/      # 本仓库
+├── browseokay-agent/    # agent 端仓库
+├── Xcode-27A9275.app/   # 锁定的 Xcode（编译只用这一份）
+├── toolchains/metal-27A9275/  # Metal Toolchain 离线包
+└── tmp/                 # 编译日志、截图等临时文件
+```
+```bash
+mkdir -p /Volumes/ZT2T/{chromium,toolchains,tmp}
+cd /Volumes/ZT2T
+git clone git@github.com:okayok-ai/browseokay-app.git
+git clone git@github.com:okayok-ai/browseokay-agent.git
+```
+
+### 7.2 depot_tools 与 PATH
+```bash
+cd /Volumes/ZT2T
+git clone https://chromium.googlesource.com/chromium/tools/depot_tools.git
+echo 'export PATH="/Volumes/ZT2T/depot_tools:$PATH"' >> ~/.zshrc   # scripts/env.sh 也会设置
+export PATH="/Volumes/ZT2T/depot_tools:$PATH"
+```
+
+### 7.3 取回指定版本的 Chromium
+```bash
+cd /Volumes/ZT2T/chromium
+cat > .gclient <<'G'
+solutions = [{"name": "src", "url": "https://chromium.googlesource.com/chromium/src.git", "custom_deps": {}, "custom_vars": {}}]
+G
+git clone https://chromium.googlesource.com/chromium/src.git src   # 很大，需要数小时
+cd src
+VER=$(awk -F= '{printf "%s%s", (NR>1?".":""), $2}' /Volumes/ZT2T/browseokay-app/CHROMIUM_VERSION)
+git fetch origin "refs/tags/$VER:refs/tags/$VER"
+git checkout --detach "$(cat /Volumes/ZT2T/browseokay-app/BASE_COMMIT)"
+gclient sync -D --with_branch_heads --with_tags
+```
+
+### 7.4 还原锁定的 Xcode（27A9275 / Xcode 27.1）
+不用 App Store 版：App Store 会自动升级 `/Applications/Xcode.app`，而 Xcode 构建号一变（`CR_XCODE_BUILD`）就会触发全量重编。
+```bash
+# 方式 A：从 ZT2T 或其他备份归档还原
+ditto /path/to/backup/Xcode-27A9275.app /Volumes/ZT2T/Xcode-27A9275.app
+# 方式 B：从 Apple Developer（https://developer.apple.com/download/all/）下载 Xcode 27.1 (27A9275) 的 .xip，或用 xcodes：
+#   brew install xcodesorg/made/xcodes && xcodes download 27.1 --directory /Volumes/ZT2T/tmp
+#   cd /Volumes/ZT2T/tmp && xip -x Xcode-27.1*.xip && mv Xcode.app /Volumes/ZT2T/Xcode-27A9275.app
+export DEVELOPER_DIR=/Volumes/ZT2T/Xcode-27A9275.app/Contents/Developer
+xcodebuild -license accept      # 首次使用需要（可能要 sudo）
+xcodebuild -runFirstLaunch
+xcodebuild -version             # 必须是 Build version 27A9275（与 XCODE_VERSION 一致）
+```
+
+### 7.5 还原 Metal Toolchain
+Metal Toolchain 是系统组件（安装在 /System/Library/AssetsV2），不在 Xcode.app 里，所以拷贝 Xcode 时不会一起带过去。
+```bash
+export DEVELOPER_DIR=/Volumes/ZT2T/Xcode-27A9275.app/Contents/Developer
+xcodebuild -importComponent MetalToolchain -importPath /Volumes/ZT2T/toolchains/metal-27A9275/MetalToolchain-27A266a.exportedBundle
+# 离线包丢失时重新下载并导出：
+# xcodebuild -downloadComponent MetalToolchain -exportPath /Volumes/ZT2T/toolchains/metal-27A9275
+xcodebuild -showComponent MetalToolchain   # Toolchain Identifier 必须与 METAL_TOOLCHAIN_ID 一致
+xcrun metal --version
+```
+
+### 7.6 核对 SDK
+```bash
+xcrun --show-sdk-build-version   # 必须与 MAC_SDK_VERSION（26A425）一致
+xcrun --show-sdk-path
+```
+
+### 7.7 args.gn
+`/Volumes/ZT2T/chromium/src/out/Release/args.gn` 的完整内容：
+```
+is_debug = false
+is_component_build = true
+symbol_level = 0
+blink_symbol_level = 0
+```
+```bash
+cd /Volumes/ZT2T/chromium/src
+DEVELOPER_DIR=/Volumes/ZT2T/Xcode-27A9275.app/Contents/Developer gn gen out/Release
+```
+不要在 args.gn 里写 `mac_sdk_path` 的绝对路径。默认情况下，编译命令通过 `-isysroot sdk/xcode_links/MacOSX27.0.sdk` 这个相对软链接引用 SDK，Xcode 换了位置也只是重新指向软链接，命令行不变。一旦写成绝对路径，`-isysroot` 就会变化，所有编译步骤都要重跑；路径不同的机器之间也无法复用编译产物。
+
+### 7.8 应用改动 → 编译 → 启动
+```bash
+cd /Volumes/ZT2T/browseokay-app
+scripts/apply-patches
+nohup scripts/build > /Volumes/ZT2T/tmp/build.log 2>&1 &   # 首次全量编译需要数小时
+open /Volumes/ZT2T/chromium/src/out/Release/Browseokay.app
+```
+
+## 8. 踩过的坑
+
+- **Xcode 升级导致全量重编**：Chromium 把 Xcode 构建号写进每条编译命令（`-DCR_XCODE_BUILD=...`）。App Store 把 Xcode 从 27A266a 升级到 27A9275 后，out/Release 需要重跑约 7.7 万步。解决办法：锁定 ZT2T 上的 Xcode 副本，见第 6 节。
+- **Command Line Tools 不能编译 Mac 版 Chromium**：`gn gen` 会报错 `xcrun: error: unable to lookup item 'PlatformPath' from command line tools installation`，必须使用完整的 Xcode（通过 `DEVELOPER_DIR` 指定）。
+- **Metal 是系统组件，不随 Xcode 拷贝**：如果缺失或版本不匹配，ANGLE 的 `mtl_internal_shaders_autogen.air` 一步会报 `missing Metal Toolchain`，需要用 `-importComponent` 从离线包导入。
+- **gh token 缺少 workflow 权限**：用 HTTPS 推送包含 `.github/workflows/*` 的仓库（如 browseokay-agent）会被拒绝。改用 SSH remote 推送：`git remote set-url origin git@github.com:okayok-ai/browseokay-agent.git`。
+- **后台编译要用 nohup**：在被关闭的 shell 里用 `&` 启动的编译会被一起终止。
+- **Assets.car**：本机没有 `actool`，无法重新生成 Assets.car，所以 `chrome/BUILD.gn.patch` 去掉了它，让 macOS 使用 app.icns 作为图标。
+
+## 9. 升级 Chromium 时同步升级 Xcode/SDK/Metal
+
+1. 查看新版本的 `build/config/mac/mac_sdk.gni` 中的 `mac_sdk_official_version`，以及 docs/mac_build_instructions.md 要求的 Xcode 版本。
+2. 下载对应的 Xcode，复制到 ZT2T：`ditto Xcode.app /Volumes/ZT2T/Xcode-<构建号>.app`。
+3. 导出对应的 Metal：`DEVELOPER_DIR=/Volumes/ZT2T/Xcode-<构建号>.app/Contents/Developer xcodebuild -downloadComponent MetalToolchain -exportPath /Volumes/ZT2T/toolchains/metal-<构建号>`。
+4. 更新 `XCODE_VERSION`、`MAC_SDK_VERSION`（`xcrun --show-sdk-build-version`）、`METAL_TOOLCHAIN_ID`（`xcodebuild -showComponent MetalToolchain`），同时更新 `scripts/build` 里 Metal 离线包的路径。
+5. 按第 3 节完成 sync → apply-patches → 解冲突 → extract-patches → `gn gen out/Release` → build（这一次会是全量编译）。
+6. 版本文件的更新和 roll 放在同一个提交里：`roll: Chromium <旧> -> <新>, Xcode <旧> -> <新>`。
+
+## 10. agent 端
 
 agent SDK 和 E2E 测试在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-ai/browseokay-agent)（基于 MIT 协议的 citrolabs/ego-lite）。本仓库只负责浏览器本体。
