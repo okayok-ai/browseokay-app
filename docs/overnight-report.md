@@ -2,7 +2,7 @@
 
 **Host:** LOCAL Mac Mini · `/Volumes/Data1/workspace/okayok`  
 **Started:** 2026-11-01 ~00:48 CST  
-**Updated:** 2026-11-01 ~05:10 CST
+**Updated:** 2026-11-01 ~05:35 CST
 **Constraints:** no push · no user questions · website = separate worker  
 **This machine owns:** **Mac Mini track**  
 **Windows track:** runs **separately in parallel** (another worker/owner) — Mac does not block on Win; Win does not block on Mac. Sync only via Git later (still **no push tonight**).
@@ -32,7 +32,7 @@
 | Agent merge branch | `cursor/upstream-dev-merge-a273` @ `2d1e965` |
 | Diff vs `upstream/dev` | **0 behind** — runtime trees identical |
 | `npm test` / site-skills / App smoke | **PASS** (see earlier) |
-| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **`f66ade5`** (not pushed) |
+| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **`635a9e7`** (not pushed) |
 | Helper unit tests | **PASS 6 / 0 fail** |
 | H2 AgentChannel accept + BUILD.gn | **CODE WIRED** in tree + patches; `gn gen` OK |
 | H2/H3/H4/M2/M3 + persist/UCT/overlay compile + chrome link | **GREEN** |
@@ -140,7 +140,21 @@
 4. `handOffTaskSpace` → snapshot rejects `EGO_TASK_SPACE_USER_IN_CONTROL`; `takeOverTaskSpace` restores snapshot
 5. **Restart Space id + claim + snapshot** — **PASS** (see above)
 
-**HTTPS under proxy:** `https://example.com/` snapshot still short/empty (D16) — expected overnight; morning recheck with proxy off.
+**HTTPS under proxy / bypass (D16 residual this slice):** still **FAIL** — see Deviations D16 + residual section below. `data:` / `file:` APC OK.
+
+### Residual Phase 1 — D15 / D16 / D19 (this slice)
+
+Artifacts: `/tmp/browseokay-d15-d16/` (`results-bypass.json`, `results-map.json`, `results-final.json`, `d15-local-content.txt`, netlogs).
+
+| Item | Result | Notes |
+|------|--------|-------|
+| **D15** golden APC text | **Shape PASS** (feasible overnight) | Encoded `data:` fixture → ego-like tree with `Golden Heading` / button / link / textbox refs (`contentLen≈239`, `refs=3`). **Not** bit-identical to ego AX serializer (D15 remains documented deviation). |
+| **D16** https proxy off | **Blocked** | `--no-proxy-server` + Clash **fake-ip** DNS (`example.com` → `198.18.0.228`) + DIRECT → `ERR_ADDRESS_UNREACHABLE` (prior netlog). System DNS also returns fake-ip. |
+| **D16** https bypass | **FAIL** (attempted) | Explicit `--proxy-server=http://127.0.0.1:7897` + `--proxy-bypass-list=<-loopback>` + `--host-resolver-rules=MAP example.com <real CF A>` (DoH via Clash: `172.66.147.243` / `104.20.23.154`). Tab URL becomes `https://example.com/` but **title stays empty** ≥45s; APC stays `root\n`. Same hang for `http://127.0.0.1:<port>/` despite loopback bypass + `LocalNetworkAccessChecks` disabled. Host `curl -x 127.0.0.1:7897 https://example.com/` → **200**. |
+| **D16** non-network control | **PASS** | `file://` fixture snapshot non-empty; `data:` golden OK. |
+| **D19** | **Noted** | Restart E2E still requires `--disable-features=EncryptSessionStorage` (hangs sync SessionRestore before AgentChannel on this Mac). No overnight root-cause beyond that; morning OSCrypt/async. |
+
+**Faithful disposition:** do not claim https sock smoke PASS. D16 stays open (environment: Clash fake-ip + Chromium network load hang under Browseokay; not a snapshot-serializer defect — non-network APC works).
 
 ### SpaceService H3 (earlier)
 
@@ -169,8 +183,8 @@
 | D13 | No UI “user New Space” yet — `listTaskSpaces` only returns agent-created / completed spaces | User Space UI later; claim works on completed→user spaces |
 | D11 | Full app link still on App Store Xcode 27B52 (locked ZT2T not mounted) | Morning: relink under locked toolchain if available |
 | D14 | ~~JS-only highlight~~ → chrome overlay preferred; JS fallback remains if overlay not attached | Faithful API string |
-| D15 | Snapshot text is APC-derived ego-like tree; not bit-identical to ego AX serializer | Phase 1 contract: content/refs shape + options; golden text parity = morning E2E |
-| D16 | example.com sock smoke flaky under system proxy 127.0.0.1:7897 | Use data:/local fixtures overnight; morning recheck with proxy off |
+| D15 | Snapshot text is APC-derived ego-like tree; not bit-identical to ego AX serializer | **Shape/golden fixture PASS overnight** (heading/button/link/textbox). Bit-identical AX text still out of scope / morning compare vs ego if needed |
+| D16 | https/`http://127.0.0.1` loads hang under Clash: fake-ip breaks `--no-proxy-server`; proxy/MAP bypass still empty title + APC `root\n` | Use `data:`/`file:` overnight. Morning: turn off Clash/TUN or dig Chromium cert-verifier / network hang (host curl via 7897 OK) |
 | D17 | Browser `selected_space_id` is process-global (one dispatcher) across UDS connections | Matches ego process-level selection; connection-local = Phase 2 §7 |
 | D18 | Device chooser reason uses title substring map (no RTTI/`dynamic_cast` in Chromium) | Faithful ego keys; brittle if chooser copy changes |
 | D19 | Overnight restart E2E needs `--disable-features=EncryptSessionStorage` | Default-on encrypt path hangs sync SessionRestore before AgentChannel on this host; morning: root-cause OSCrypt/async vs disable permanently for Browseokay |
@@ -196,21 +210,22 @@
 
 ## In progress
 
-- Phase 1 Mac overnight slice complete for faithful core + restart id. Remaining: D16 https (proxy off), D15 golden text, D19 EncryptSessionStorage root-cause.
+- Phase 1 Mac overnight slice: faithful core + restart id **PASS**; **D15 shape PASS**; **D16 https still blocked** after proxy-off + bypass attempts; **D19 noted** (no EncryptSessionStorage root-cause overnight).
 
 
 ## Blocked / risks
 
 - Full Browseokay.app link still needs locked Xcode/SDK pins ideally (`XCODE_VERSION` / ZT2T) — using `/Applications/Xcode.app` 27B52 for overnight compile.
-- System proxy can stall external HTTPS loads in Browseokay (D16).
+- Clash fake-ip + Browseokay network hang: https / local http never finish document load (D16).
 - `EncryptSessionStorage` default-on hangs sync restore here unless disabled (D19).
 
 ## Morning review
 
-1. Re-run sock smoke on https fixture with **proxy off**; compare APC text vs ego (D15).
-2. ~~Restart Space id / claimTaskSpace~~ → **PASS overnight** (reconfirm without EncryptSessionStorage disable if OSCrypt fixed).
-3. Windows track continues named-pipe / paths in parallel.
-4. Still **no push**.
+1. D16: disable Clash/TUN **or** root-cause Chromium hang (URL set, title empty; curl via 7897 OK). Then https APC smoke.
+2. D15 optional: compare APC golden text vs ego AX on same fixture (shape already PASS).
+3. ~~Restart Space id / claimTaskSpace~~ → **PASS overnight** (reconfirm without EncryptSessionStorage disable if OSCrypt fixed — D19).
+4. Windows track continues named-pipe / paths in parallel.
+5. Still **no push**.
 
 
 ## Parking lot (Phase 2+)
@@ -240,6 +255,8 @@
 16. AdoptRestoredBrowser must also run when the first restored window merges into an existing Browser.
 17. Defer overlay attach after adopt (PostTask) so sync SessionRestore can finish.
 18. Restart E2E on this Mac: disable `EncryptSessionStorage` for sync restore; prefer clean exit + `was.restarted` (post-crash skips auto-restore).
+19. D15: treat APC→ego **shape + fixture tokens** as overnight golden bar; bit-identical AX is explicit deviation.
+20. D16: `--no-proxy-server` unusable under Clash fake-ip; proxy/MAP bypass still does not complete https/http document load in Browseokay tonight — document, do not greenwash.
 
 ---
 
