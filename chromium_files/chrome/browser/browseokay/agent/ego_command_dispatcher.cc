@@ -2,8 +2,11 @@
 
 #include "chrome/browser/browseokay/agent/ego_command_dispatcher.h"
 
+#include <utility>
+
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -31,10 +34,29 @@ std::optional<int> OptionalIntParam(const base::ListValue& params,
   return params[index].GetInt();
 }
 
+std::optional<double> OptionalDoubleParam(const base::ListValue& params,
+                                          size_t index) {
+  if (index >= params.size()) {
+    return std::nullopt;
+  }
+  if (params[index].is_double()) {
+    return params[index].GetDouble();
+  }
+  if (params[index].is_int()) {
+    return static_cast<double>(params[index].GetInt());
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 EgoCommandDispatcher::EgoCommandDispatcher() = default;
 EgoCommandDispatcher::~EgoCommandDispatcher() = default;
+
+// static
+bool EgoCommandDispatcher::IsAsyncMethod(const std::string& name) {
+  return name == "snapshot";
+}
 
 void EgoCommandDispatcher::SetSelectedSpaceId(std::optional<int> space_id) {
   selected_space_id_ = space_id;
@@ -103,6 +125,24 @@ base::Value EgoCommandDispatcher::ListProfiles() {
   return base::Value(std::move(result));
 }
 
+void EgoCommandDispatcher::DispatchAsync(const std::string& name,
+                                         const base::ListValue& params,
+                                         DispatchCallback callback) {
+  if (name == "snapshot") {
+    std::optional<SnapshotOptions> options = ParseSnapshotOptions(params);
+    if (!options.has_value()) {
+      std::move(callback).Run(
+          RejectResult("Invalid argument", ego_errors::kInvalidArgument));
+      return;
+    }
+    SpaceService::GetInstance()->TakeSnapshot(
+        selected_space_id_, std::move(*options), std::move(callback));
+    return;
+  }
+  // Fallback: sync path.
+  std::move(callback).Run(Dispatch(name, params));
+}
+
 base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
                                            const base::ListValue& params) {
   SpaceService* spaces = SpaceService::GetInstance();
@@ -161,12 +201,17 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     return spaces->ListTabs(selected_space_id_);
   }
   if (name == "animationHighlightMouseToPosition") {
-    // Overlay UI is M3 — keep faithful stub error until then.
-    return NotImplemented(name);
+    std::optional<double> x = OptionalDoubleParam(params, 0);
+    std::optional<double> y = OptionalDoubleParam(params, 1);
+    if (!x.has_value() || !y.has_value()) {
+      return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
+    }
+    return spaces->AnimationHighlightMouseToPosition(selected_space_id_, *x,
+                                                     *y);
   }
   if (name == "snapshot") {
-    // AnnotatedPageContent snapshot builder is M2.
-    return RejectResult("Not implemented: snapshot",
+    // Sync callers should use DispatchAsync; keep reject for safety.
+    return RejectResult("snapshot requires async dispatch",
                         ego_errors::kSnapshotFailed);
   }
   return NotImplemented(name);

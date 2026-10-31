@@ -1,7 +1,6 @@
 // Copyright 2026 Okayok AI
 // Phase 1: ego.* command dispatch. Agent-facing shapes match native-bindings-api.
-// SpaceService is wired for M1 task-space methods. CDP router / snapshot /
-// mouse-highlight remain stubs with faithful {error, error_code} shapes.
+// SpaceService handles M1 task-space + M2 snapshot + M3 mouse highlight.
 
 #ifndef CHROME_BROWSER_BROWSEOKAY_AGENT_EGO_COMMAND_DISPATCHER_H_
 #define CHROME_BROWSER_BROWSEOKAY_AGENT_EGO_COMMAND_DISPATCHER_H_
@@ -9,12 +8,15 @@
 #include <optional>
 #include <string>
 
+#include "base/functional/callback.h"
 #include "base/values.h"
 
 namespace browseokay {
 
 class EgoCommandDispatcher {
  public:
+  using DispatchCallback = base::OnceCallback<void(base::Value)>;
+
   EgoCommandDispatcher();
   ~EgoCommandDispatcher();
 
@@ -26,10 +28,17 @@ class EgoCommandDispatcher {
   void SetSelectedSpaceId(std::optional<int> space_id);
   std::optional<int> selected_space_id() const { return selected_space_id_; }
 
-  // Returns the JSON result payload for method |name| with |params|.
-  // Never throws; failures use {error, error_code} or snapshot-style errors
-  // encoded as {"__reject__":true,"message":"...","error_code":"..."}.
+  // Sync dispatch for methods that complete immediately.
   base::Value Dispatch(const std::string& name, const base::ListValue& params);
+
+  // Async path for snapshot (GetAIPageContent). Always invokes |callback|
+  // exactly once with the JSON result payload (or __reject__ / error dict).
+  void DispatchAsync(const std::string& name,
+                     const base::ListValue& params,
+                     DispatchCallback callback);
+
+  // True when |name| must use DispatchAsync.
+  static bool IsAsyncMethod(const std::string& name);
 
  private:
   base::Value ErrorResult(const std::string& message,

@@ -4,11 +4,15 @@
 
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/common/chrome_isolated_world_ids.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
@@ -18,8 +22,11 @@
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/optimization_guide/content/browser/page_content_proto_provider.h"
 #include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
 #include "ui/base/base_window.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/base/page_transition_types.h"
@@ -64,6 +71,15 @@ base::Value SpaceService::ErrorResult(const std::string& message,
                                       const std::string& error_code) const {
   base::DictValue dict;
   dict.Set("error", message);
+  dict.Set("error_code", error_code);
+  return base::Value(std::move(dict));
+}
+
+base::Value SpaceService::RejectResult(const std::string& message,
+                                       const std::string& error_code) const {
+  base::DictValue dict;
+  dict.Set("__reject__", true);
+  dict.Set("message", message);
   dict.Set("error_code", error_code);
   return base::Value(std::move(dict));
 }
@@ -393,6 +409,131 @@ base::Value SpaceService::ListTabs(std::optional<int> selected_space_id) {
   base::DictValue result;
   result.Set("tabs", space->ListTabs());
   return base::Value(std::move(result));
+}
+
+void SpaceService::TakeSnapshot(std::optional<int> selected_space_id,
+                                SnapshotOptions options,
+                                ValueCallback callback) {
+  base::Value error;
+  Space* space = RequireSelectedSpace(selected_space_id, &error);
+  if (!space) {
+    // Snapshot rejects (not resolve-error) for selection failures.
+    const base::DictValue& err = error.GetDict();
+    const std::string* msg = err.FindString("error");
+    const std::string* code = err.FindString("error_code");
+    std::move(callback).Run(
+        RejectResult(msg ? *msg : "Task space not selected",
+                     code ? *code : ego_errors::kTaskSpaceNotSelected));
+    return;
+  }
+  if (!EnsureAgentControl(*space, &error)) {
+    const base::DictValue& err = error.GetDict();
+    const std::string* msg = err.FindString("error");
+    const std::string* code = err.FindString("error_code");
+    std::move(callback).Run(
+        RejectResult(msg ? *msg : "Task space is under user control",
+                     code ? *code : ego_errors::kTaskSpaceUserInControl));
+    return;
+  }
+
+  content::WebContents* contents = space->ActiveWebContents();
+  if (!contents || !contents->GetPrimaryMainFrame() ||
+      !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    std::move(callback).Run(
+        RejectResult("Web contents unavailable",
+                     ego_errors::kWebContentsUnavailable));
+    return;
+  }
+
+  const int space_id = space->id();
+  blink::mojom::AIPageContentOptionsPtr apc_options =
+      optimization_guide::ActionableAIPageContentOptions(
+          /*on_critical_path=*/true);
+  optimization_guide::GetAIPageContent(
+      contents, std::move(apc_options),
+      base::BindOnce(
+          [](base::WeakPtr<SpaceService> self, int space_id,
+             SnapshotOptions options, ValueCallback callback,
+             optimization_guide::AIPageContentResultOrError result) {
+            if (!self) {
+              std::move(callback).Run(base::Value());
+              return;
+            }
+            Space* space = self->FindSpace(space_id);
+            if (!space || !space->browser()) {
+              std::move(callback).Run(self->RejectResult(
+                  "Task space not found: " + base::NumberToString(space_id),
+                  ego_errors::kTaskSpaceNotFound));
+              return;
+            }
+            if (space->user_in_control() || space->ownership() != "agent") {
+              std::move(callback).Run(self->RejectResult(
+                  "Task space is under user control",
+                  ego_errors::kTaskSpaceUserInControl));
+              return;
+            }
+            if (!result.has_value()) {
+              std::move(callback).Run(self->RejectResult(
+                  result.error().empty() ? "Snapshot failed" : result.error(),
+                  ego_errors::kSnapshotFailed));
+              return;
+            }
+            std::move(callback).Run(BuildEgoSnapshot(*result, options));
+          },
+          weak_factory_.GetWeakPtr(), space_id, std::move(options),
+          std::move(callback)));
+}
+
+base::Value SpaceService::AnimationHighlightMouseToPosition(
+    std::optional<int> selected_space_id,
+    double x,
+    double y) {
+  base::Value error;
+  Space* space = RequireSelectedSpace(selected_space_id, &error);
+  if (!space) {
+    return error;
+  }
+  if (!EnsureAgentControl(*space, &error)) {
+    return error;
+  }
+
+  content::WebContents* contents = space->ActiveWebContents();
+  if (!contents || !contents->GetPrimaryMainFrame() ||
+      !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    return ErrorResult("Web contents unavailable",
+                       ego_errors::kWebContentsUnavailable);
+  }
+
+  // Phase 1 M3: page-level highlight (Space chrome overlay = later polish).
+  // Isolated world shares DOM; allowed on https pages (unlike ExecuteJavaScript).
+  const std::u16string script = base::UTF8ToUTF16(base::StringPrintf(
+      R"((function(x,y){
+  try {
+    var id='__browseokay_mouse_hl__';
+    var el=document.getElementById(id);
+    if(!el){
+      el=document.createElement('div');
+      el.id=id;
+      el.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;'
+        +'width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%%;'
+        +'border:2px solid #ff6a00;box-shadow:0 0 0 3px rgba(255,106,0,.35);'
+        +'transition:opacity .25s ease';
+      (document.documentElement||document.body).appendChild(el);
+    }
+    el.style.left=x+'px';
+    el.style.top=y+'px';
+    el.style.opacity='1';
+    clearTimeout(el.__bkTimer);
+    el.__bkTimer=setTimeout(function(){el.style.opacity='0';},650);
+  } catch(e) {}
+})(%.2f,%.2f);)",
+      x, y));
+
+  contents->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      script, base::NullCallback(), ISOLATED_WORLD_ID_CHROME_INTERNAL);
+
+  return base::Value(base::NumberToString(space->id()) +
+                     " mouse highlight shown.");
 }
 
 }  // namespace browseokay
