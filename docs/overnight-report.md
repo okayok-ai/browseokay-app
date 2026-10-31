@@ -32,7 +32,7 @@
 | Agent merge branch | `cursor/upstream-dev-merge-a273` @ `2d1e965` |
 | Diff vs `upstream/dev` | **0 behind** — runtime trees identical |
 | `npm test` / site-skills / App smoke | **PASS** (see earlier) |
-| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **pending commit** (not pushed) |
+| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **`f66ade5`** (not pushed) |
 | Helper unit tests | **PASS 6 / 0 fail** |
 | H2 AgentChannel accept + BUILD.gn | **CODE WIRED** in tree + patches; `gn gen` OK |
 | H2/H3/H4/M2/M3 + persist/UCT/overlay compile + chrome link | **GREEN** |
