@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 4130ef2680..d238f3e514 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -2106,6 +2106,7 @@ source_set("browser") {
+     "//chrome/browser/bookmarks",
+     "//chrome/browser/bookmarks:impl",
+     "//chrome/browser/breadcrumbs",
++    "//chrome/browser/browseokay",
+     "//chrome/browser/browser_actuator",
+     "//chrome/browser/browser_actuator/internals",
+     "//chrome/browser/browsing_data:impl",

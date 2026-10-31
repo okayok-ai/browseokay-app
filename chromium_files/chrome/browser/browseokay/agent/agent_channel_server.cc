@@ -1,30 +1,162 @@
-// Copyright 2026 Okayok AI. Phase 1 scaffold.
-// Stub implementation — Start/Stop only. Accept loop + EgoCommandDispatcher
-// require wiring into BrowserProcess (chrome_browser_main patch) before use.
+// Copyright 2026 Okayok AI
 
 #include "chrome/browser/browseokay/agent/agent_channel_server.h"
 
+#include <unistd.h>
+
+#include <utility>
+
+#include "base/files/file_util.h"
+#include "base/logging.h"
+#include "base/path_service.h"
+#include "base/posix/eintr_wrapper.h"
+#include "build/build_config.h"  // BUILDFLAG(IS_MAC), IS_POSIX
+#include "chrome/browser/browseokay/agent/agent_connection.h"
+#include "net/base/net_errors.h"
+
+#if BUILDFLAG(IS_MAC)
+#include <sys/stat.h>
+#endif
+
 namespace browseokay {
+namespace {
+
+constexpr int kListenBacklog = 128;
+
+}  // namespace
 
 AgentChannelServer::AgentChannelServer() = default;
+
 AgentChannelServer::~AgentChannelServer() {
   Stop();
+}
+
+// static
+base::FilePath AgentChannelServer::DefaultSocketPath() {
+  base::FilePath home;
+  if (!base::PathService::Get(base::DIR_HOME, &home)) {
+    return base::FilePath();
+  }
+#if BUILDFLAG(IS_MAC)
+  return home.Append("Library")
+      .Append("Application Support")
+      .Append("Browseokay")
+      .Append("agent.sock");
+#else
+  // Windows named-pipe path is owned by the parallel Windows track.
+  return home.Append(".browseokay").Append("agent.sock");
+#endif
+}
+
+// static
+bool AgentChannelServer::AuthenticatePeer(
+    const net::UnixDomainServerSocket::Credentials& credentials) {
+  // design §5.2: getpeereid / peer uid must match this process.
+  return credentials.user_id == getuid();
+}
+
+bool AgentChannelServer::EnsureSocketDirectory(
+    const base::FilePath& socket_path) {
+  const base::FilePath dir = socket_path.DirName();
+  if (!base::CreateDirectory(dir)) {
+    LOG(ERROR) << "browseokay AgentChannel: failed to create " << dir;
+    return false;
+  }
+#if BUILDFLAG(IS_POSIX)
+  if (HANDLE_EINTR(chmod(dir.value().c_str(), 0700)) != 0) {
+    PLOG(ERROR) << "browseokay AgentChannel: chmod 0700 failed for " << dir;
+    return false;
+  }
+#endif
+  // Remove stale socket file so BindAndListen can succeed.
+  base::DeleteFile(socket_path);
+  return true;
 }
 
 bool AgentChannelServer::Start(const base::FilePath& socket_path) {
   if (running_) {
     return true;
   }
-  socket_path_ = socket_path;
-  // TODO(phase1): net::UnixDomainServerSocket listen + uid check (design §5.2).
-  // Intentionally incomplete until BUILD.gn dependency is landed — do not fake
-  // success that would diverge from ego readiness semantics.
-  running_ = false;
-  return false;
+
+  socket_path_ =
+      socket_path.empty() ? DefaultSocketPath() : socket_path;
+  if (socket_path_.empty()) {
+    LOG(ERROR) << "browseokay AgentChannel: empty socket path";
+    return false;
+  }
+  if (!EnsureSocketDirectory(socket_path_)) {
+    return false;
+  }
+
+  listen_socket_ = std::make_unique<net::UnixDomainServerSocket>(
+      base::BindRepeating(&AgentChannelServer::AuthenticatePeer),
+      /*use_abstract_namespace=*/false);
+  const int rv =
+      listen_socket_->BindAndListen(socket_path_.value(), kListenBacklog);
+  if (rv != net::OK) {
+    LOG(ERROR) << "browseokay AgentChannel: BindAndListen(" << socket_path_
+               << ") failed: " << net::ErrorToString(rv);
+    listen_socket_.reset();
+    return false;
+  }
+
+#if BUILDFLAG(IS_POSIX)
+  // Socket file itself: owner-only access.
+  HANDLE_EINTR(chmod(socket_path_.value().c_str(), 0600));
+#endif
+
+  running_ = true;
+  VLOG(1) << "browseokay AgentChannel listening on " << socket_path_;
+  DoAccept();
+  return true;
 }
 
 void AgentChannelServer::Stop() {
   running_ = false;
+  weak_factory_.InvalidateWeakPtrs();
+  connections_.clear();
+  accepted_socket_.reset();
+  listen_socket_.reset();
+  if (!socket_path_.empty()) {
+    base::DeleteFile(socket_path_);
+  }
+}
+
+void AgentChannelServer::DoAccept() {
+  if (!running_ || !listen_socket_) {
+    return;
+  }
+  accepted_socket_.reset();
+  int rv = listen_socket_->Accept(
+      &accepted_socket_,
+      base::BindOnce(&AgentChannelServer::OnAccept,
+                     weak_factory_.GetWeakPtr()));
+  if (rv != net::ERR_IO_PENDING) {
+    OnAccept(rv);
+  }
+}
+
+void AgentChannelServer::OnAccept(int result) {
+  if (!running_) {
+    return;
+  }
+  if (result == net::OK && accepted_socket_) {
+    auto connection = std::make_unique<AgentConnection>(
+        std::move(accepted_socket_), &dispatcher_);
+    connection->Start();
+    connections_.push_back(std::move(connection));
+  } else if (result != net::OK) {
+    VLOG(1) << "browseokay AgentChannel: Accept failed: "
+            << net::ErrorToString(result);
+  }
+  PruneClosedConnections();
+  DoAccept();
+}
+
+void AgentChannelServer::PruneClosedConnections() {
+  std::erase_if(connections_, [](const std::unique_ptr<AgentConnection>& c) {
+    return !c || c->is_closed();
+  });
 }
 
 }  // namespace browseokay
