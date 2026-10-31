@@ -1,0 +1,17 @@
+# Phase 1 scaffold — not wired into chrome/browser/BUILD.gn yet.
+# Faithful AgentChannel per docs/agent-channel-design.md (UDS + ego commands).
+# Do not enable design §7 "better than ego" behaviors here.
+
+import("//build/config/features.gni")
+
+source_set("browseokay") {
+  sources = [
+    "agent/agent_channel_server.cc",
+    "agent/agent_channel_server.h",
+  ]
+
+  deps = [
+    "//base",
+    "//net",
+  ]
+}
