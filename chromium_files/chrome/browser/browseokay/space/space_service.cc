@@ -253,6 +253,15 @@ base::Value SpaceService::CreateTaskSpace(
   if (ui::BaseWindow* window = browser->GetWindow()) {
     window->ShowInactive();
   }
+  // Faithful: ego task spaces start with one blank tab. CreateBrowserWindow with
+  // omit_from_session_restore can leave an empty strip; seed about:blank.
+  if (TabStripModel* model = browser->GetTabStripModel();
+      !model || model->count() == 0) {
+    NavigateParams blank(browser, GURL("about:blank"),
+                         ui::PAGE_TRANSITION_TYPED);
+    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    Navigate(&blank);
+  }
 
   const std::string profile_basename =
       profile->GetPath().BaseName().AsUTF8Unsafe();
