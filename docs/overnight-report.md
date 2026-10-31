@@ -2,7 +2,7 @@
 
 **Host:** LOCAL Mac Mini · `/Volumes/Data1/workspace/okayok`  
 **Started:** 2026-11-01 ~00:48 CST  
-**Updated:** 2026-11-01 ~05:35 CST
+**Updated:** 2026-11-01 ~05:40 CST
 **Constraints:** no push · no user questions · website = separate worker  
 **This machine owns:** **Mac Mini track**  
 **Windows track:** runs **separately in parallel** (another worker/owner) — Mac does not block on Win; Win does not block on Mac. Sync only via Git later (still **no push tonight**).
@@ -32,7 +32,7 @@
 | Agent merge branch | `cursor/upstream-dev-merge-a273` @ `2d1e965` |
 | Diff vs `upstream/dev` | **0 behind** — runtime trees identical |
 | `npm test` / site-skills / App smoke | **PASS** (see earlier) |
-| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **`635a9e7`** (not pushed) |
+| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **`f66ade5`** (last code) + overnight docs HEAD (not pushed) |
 | Helper unit tests | **PASS 6 / 0 fail** |
 | H2 AgentChannel accept + BUILD.gn | **CODE WIRED** in tree + patches; `gn gen` OK |
 | H2/H3/H4/M2/M3 + persist/UCT/overlay compile + chrome link | **GREEN** |
@@ -208,24 +208,69 @@ Artifacts: `/tmp/browseokay-d15-d16/` (`results-bypass.json`, `results-map.json`
 | P1 | Space chrome overlay (status/takeover/mouse) | **done** |
 | W* | Windows | parallel owner |
 
-## In progress
+## Morning checklist (consolidate)
 
-- Phase 1 Mac overnight slice: faithful core + restart id **PASS**; **D15 shape PASS**; **D16 https still blocked** after proxy-off + bypass attempts; **D19 noted** (no EncryptSessionStorage root-cause overnight).
+Overnight Phase 1 Mac slice is **code-complete for faithful core**. No further offline faithful gaps found (helper unit tests **6/6 PASS**; ego dispatcher surface matches helper bindings). Remaining work needs **network / Clash / OSCrypt** (or locked Xcode) — do not greenwash.
 
+### Done overnight (do not re-litigate)
 
-## Blocked / risks
+| Item | Evidence |
+|------|----------|
+| Agent tip = `upstream/dev` | `2d1e965`, 0 behind |
+| H2 AgentChannel UDS + IO pump | sock accept; helper façade |
+| H3 SpaceService + createTab/listTabs | compile + sock smoke |
+| H4 Space CDP | Target/Browser router + sock smoke |
+| M2 snapshot APC→ego | data:/file: sock smoke; D15 shape PASS |
+| M3 mouse highlight | overlay preferred + JS fallback; sock smoke |
+| P1 Space id persist + restart claim | **restart E2E PASS** (`f66ade5` adopt fix) |
+| UserControlTracker + overlay | wired; Label DCHECK fixed |
+| D15 golden APC shape | `/tmp/browseokay-d15-d16/` — heading/button/link/textbox |
+| Helper unit tests | **6 / 0 fail** |
+| Docs | this file + local commits; **no push** |
 
-- Full Browseokay.app link still needs locked Xcode/SDK pins ideally (`XCODE_VERSION` / ZT2T) — using `/Applications/Xcode.app` 27B52 for overnight compile.
-- Clash fake-ip + Browseokay network hang: https / local http never finish document load (D16).
-- `EncryptSessionStorage` default-on hangs sync restore here unless disabled (D19).
+### Blocked (needs morning / env)
 
-## Morning review
+| ID | Blocker | Why overnight stopped |
+|----|---------|------------------------|
+| **D16** | https + `http://127.0.0.1` document load hang in Browseokay under Clash | `--no-proxy-server` → fake-ip `198.18.0.0/16` DIRECT unreachable; proxy/`MAP` bypass still empty **title** + APC `root\n` (≥45s). Host `curl -x 127.0.0.1:7897 https://example.com/` → 200. `data:`/`file:` APC OK → not serializer-only. |
+| **D19** | `EncryptSessionStorage` sync restore hang | Restart E2E only with `--disable-features=EncryptSessionStorage[,SessionRestoreInfobar]`. Default-on path blocks AgentChannel before sock on this Mac. |
+| **D11** | Full app link / locked toolchain | Overnight used App Store Xcode 27B52; ZT2T not mounted. |
+| Win track | Parallel owner | Mac does not block. |
 
-1. D16: disable Clash/TUN **or** root-cause Chromium hang (URL set, title empty; curl via 7897 OK). Then https APC smoke.
-2. D15 optional: compare APC golden text vs ego AX on same fixture (shape already PASS).
-3. ~~Restart Space id / claimTaskSpace~~ → **PASS overnight** (reconfirm without EncryptSessionStorage disable if OSCrypt fixed — D19).
-4. Windows track continues named-pipe / paths in parallel.
-5. Still **no push**.
+### Exact review steps (morning)
+
+**0. Hygiene (always)**  
+- Branch: `cursor/phase1-agent-helper-b032` in `browseokay-app`. **Still no push** until user says so.  
+- Confirm helper: `node --test helper/tests/*.mjs` → 6 pass.  
+- Kill leftover Browseokay; clear stale `~/Library/Application Support/Browseokay/agent.sock` if no process.
+
+**1. D16 — https APC (primary blocked item)**  
+1. Prefer **Clash/TUN off** (or system proxy off) so DNS is not fake-ip; *or* keep Clash and skip step 1a.  
+2. Launch Browseokay from `chromium/src/out/Release/Browseokay.app` with isolated `--user-data-dir`, `--no-first-run`, `--disable-features=EncryptSessionStorage,SessionRestoreInfobar` (keep D19 workaround until step 3).  
+3. If Clash stays on: use `--proxy-server=http://127.0.0.1:7897 --proxy-bypass-list=<-loopback>` (do **not** use bare `--no-proxy-server` under fake-ip).  
+4. Sock smoke: `createTaskSpace` → `createTab("https://example.com/")` → wait until **title** contains `Example` → `ego.snapshot({scope:"full_page",includeActionMarks:true})` → expect content length ≫ 5 and Example tokens / refs.  
+5. Control: same on `data:` or `file://` (must still PASS).  
+6. If title still empty: capture `--log-net-log` (Default), check for fake-ip / `ERR_CERT_VERIFIER_CHANGED` / proxy DIRECT; compare to host curl. Root-cause network hang before touching snapshot_builder.
+
+**2. D15 — optional AX compare (shape already PASS)**  
+1. Same golden `data:` HTML as overnight (`Golden Heading` / `Go Button` / `Next Link` / Search).  
+2. Diff Browseokay APC tree vs ego AX serializer on identical fixture.  
+3. Only file bit-identical gaps as new deviation bullets; do **not** redesign serializer without Phase 2 discussion.
+
+**3. D19 — EncryptSessionStorage**  
+1. Re-run restart Space id E2E **without** disabling `EncryptSessionStorage`.  
+2. If hang before `agent.sock`: bisect OSCrypt / sync SessionRestore vs keep Browseokay feature kill permanently (document choice).  
+3. If PASS without disable: close D19; remove flag from smoke scripts.  
+4. Always use **clean** exit + `was.restarted` (post-crash skips auto-restore).
+
+**4. D11 — toolchain (if ZT2T available)**  
+Relink Browseokay.app under locked Xcode/SDK pins; note version in this report.
+
+**5. Windows**  
+Sync later via Git when both tracks push; Mac morning does not wait.
+
+**6. Stop**  
+No Phase 2 (settings default-off, claim confirm, concurrency, WebMCP) without explicit user go-ahead.
 
 
 ## Parking lot (Phase 2+)
