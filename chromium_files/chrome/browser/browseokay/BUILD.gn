@@ -1,4 +1,4 @@
-# Phase 1 Browseokay AgentChannel + SpaceService + CDP router (faithful).
+# Phase 1 Browseokay AgentChannel + SpaceService + CDP + handoff + overlay.
 # Wired into //chrome/browser:browser via chrome/browser/BUILD.gn.patch.
 
 assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
@@ -18,29 +18,42 @@ source_set("browseokay") {
     "cdp/space_cdp_router.h",
     "cdp/space_devtools_client.cc",
     "cdp/space_devtools_client.h",
+    "handoff/user_control_tracker.cc",
+    "handoff/user_control_tracker.h",
     "snapshot/snapshot_builder.cc",
     "snapshot/snapshot_builder.h",
     "space/space.cc",
     "space/space.h",
     "space/space_service.cc",
     "space/space_service.h",
+    "space/space_session_keys.h",
+    "ui/space_overlay_hooks.cc",
+    "ui/space_overlay_hooks.h",
+    "ui/space_overlay_view.cc",
+    "ui/space_overlay_view.h",
   ]
 
   deps = [
     "//base",
     "//chrome/browser:browser_process",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/sessions",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/browser_window:create_browser_window",
     "//chrome/browser/ui/navigator",
     "//chrome/browser/ui/tabs:tab_strip",
     "//components/optimization_guide/content/browser",
     "//components/optimization_guide/proto:optimization_guide_proto",
+    "//components/permissions",
+    "//components/sessions",
     "//components/version_info",
     "//content/public/browser",
     "//net",
+    "//skia",
     "//ui/base",
     "//ui/base/mojom:ui_base_types",
+    "//ui/gfx",
+    "//ui/views",
     "//url",
     "//v8:v8_headers",
   ]

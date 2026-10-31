@@ -4,10 +4,9 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
 #define CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
 
+#include <memory>
 #include <string>
 #include <vector>
-
-#include <memory>
 
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
@@ -22,6 +21,8 @@ class WebContents;
 namespace browseokay {
 
 class SpaceDevToolsClient;
+class SpaceOverlayView;
+class UserControlTracker;
 
 // Ownership mirrors ego: "agent" | "user". created_by is sticky.
 class Space {
@@ -46,10 +47,20 @@ class Space {
   const std::string& profile_id() const { return profile_id_; }
   const std::string& profile_name() const { return profile_name_; }
   bool user_in_control() const { return user_in_control_; }
+  const std::string& user_in_control_reason() const {
+    return user_in_control_reason_;
+  }
+  const std::string& agent_task_state() const { return agent_task_state_; }
   BrowserWindowInterface* browser() const { return browser_; }
 
   SpaceDevToolsClient& devtools_client();
   const SpaceDevToolsClient& devtools_client() const;
+
+  UserControlTracker* user_control_tracker() {
+    return user_control_tracker_.get();
+  }
+  SpaceOverlayView* overlay() const { return overlay_; }
+  void SetOverlay(SpaceOverlayView* overlay);
 
   void SetName(std::string name);
   void SetOwnership(std::string ownership);
@@ -66,6 +77,7 @@ class Space {
 
  private:
   void OnBrowserDidClose(BrowserWindowInterface* browser);
+  void NotifyOverlay();
 
   int id_;
   std::string name_;
@@ -80,6 +92,9 @@ class Space {
   base::CallbackListSubscription browser_closed_subscription_;
   // Owned by Space so AttachClient survives AgentConnection disconnect (§5.3).
   std::unique_ptr<SpaceDevToolsClient> devtools_client_;
+  std::unique_ptr<UserControlTracker> user_control_tracker_;
+  // View is parented under BrowserView contents; not owned here.
+  raw_ptr<SpaceOverlayView> overlay_ = nullptr;
 };
 
 }  // namespace browseokay

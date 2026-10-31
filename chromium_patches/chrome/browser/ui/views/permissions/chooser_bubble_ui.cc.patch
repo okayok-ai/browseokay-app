@@ -1,0 +1,67 @@
+diff --git a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
+index 6f672ac21a..e00467c4d0 100644
+--- a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
++++ b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
+@@ -5,9 +5,12 @@
+ #include <string>
+ 
+ #include "base/functional/callback_helpers.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_occlusion_tracker.h"
++#include "chrome/browser/browseokay/space/space_service.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
+ #include "chrome/browser/platform_util.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -326,6 +329,35 @@ base::OnceClosure ShowDeviceChooserDialogForExtension(
+ 
+ }  // namespace
+ 
++
++namespace {
++
++std::string BrowseokayDeviceChooserReason(
++    permissions::ChooserController* controller) {
++  if (!controller) {
++    return std::string();
++  }
++  // No RTTI in Chromium builds — map from chooser title text (ego reason keys).
++  const std::u16string title = controller->GetTitle();
++  const std::string t = base::UTF16ToUTF8(title);
++  const std::string lower = base::ToLowerASCII(t);
++  if (lower.find("bluetooth") != std::string::npos) {
++    return "bluetooth";
++  }
++  if (lower.find("usb") != std::string::npos) {
++    return "usb";
++  }
++  if (lower.find("serial") != std::string::npos) {
++    return "serial";
++  }
++  if (lower.find("hid") != std::string::npos) {
++    return "hid";
++  }
++  return std::string();
++}
++
++}  // namespace
++
+ base::OnceClosure ShowDeviceChooserDialog(
+     content::RenderFrameHost* owner,
+     std::unique_ptr<permissions::ChooserController> controller) {
+@@ -362,6 +394,13 @@ base::OnceClosure ShowDeviceChooserDialog(
+   }
+   BrowserWindowInterface* browser = host->browser;
+ 
++  const std::string browseokay_reason =
++      BrowseokayDeviceChooserReason(controller.get());
++  if (!browseokay_reason.empty()) {
++    browseokay::SpaceService::GetInstance()->NotifyDeviceChooserShown(
++        host->contents, browseokay_reason);
++  }
++
+   auto bubble = std::make_unique<ChooserBubbleUiViewDelegate>(
+       browser, host->contents, std::move(controller),
+       std::move(host->fullscreen_blocker));

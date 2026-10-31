@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/sessions/BUILD.gn b/chrome/browser/sessions/BUILD.gn
+index 0923b6ca78..ee689ed3f4 100644
+--- a/chrome/browser/sessions/BUILD.gn
++++ b/chrome/browser/sessions/BUILD.gn
+@@ -128,6 +128,7 @@ source_set("impl") {
+     ]
+ 
+     deps += [
++      "//chrome/browser/browseokay",
+       "//chrome/browser:after_startup_task_utils",
+       "//chrome/browser/content_settings:content_settings_factory",
+       "//chrome/browser/devtools",

@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
+index 734c2e1265..08af0cb803 100644
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -40,6 +40,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/after_startup_task_utils.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/space/space_service.h"
+ #include "chrome/browser/buildflags.h"
+ #include "chrome/browser/prefs/session_startup_pref.h"
+ #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+@@ -1366,6 +1367,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+       manager->SetWindowCreationInfo(
+           waap::NewWindowCreationSource::kSessionRestore, now);
+     }
++    // Browseokay: rehydrate Space ids from SessionService window extra_data.
++    browseokay::SpaceService::GetInstance()->AdoptRestoredBrowser(
++        browser_window, extra_data);
+     g_is_any_session_restored = true;
+     return browser_window;
+   }

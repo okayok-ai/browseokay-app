@@ -7,7 +7,9 @@
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
+#include "chrome/browser/browseokay/handoff/user_control_tracker.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/devtools_agent_host.h"
@@ -34,12 +36,16 @@ Space::Space(int id,
     browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
         base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));
   }
+  // Start permission → user_in_control tracking (design §5.6).
+  user_control_tracker_ = std::make_unique<UserControlTracker>(this);
 }
 
 Space::~Space() {
   if (devtools_client_) {
     devtools_client_->ForceDetachAll();
   }
+  overlay_ = nullptr;
+  user_control_tracker_.reset();
 }
 
 SpaceDevToolsClient& Space::devtools_client() {
@@ -50,21 +56,35 @@ const SpaceDevToolsClient& Space::devtools_client() const {
   return *devtools_client_;
 }
 
+void Space::SetOverlay(SpaceOverlayView* overlay) {
+  overlay_ = overlay;
+  NotifyOverlay();
+}
+
 void Space::SetName(std::string name) {
   name_ = std::move(name);
 }
 
 void Space::SetOwnership(std::string ownership) {
   ownership_ = std::move(ownership);
+  NotifyOverlay();
 }
 
 void Space::SetUserInControl(bool in_control, std::string reason) {
   user_in_control_ = in_control;
   user_in_control_reason_ = std::move(reason);
+  NotifyOverlay();
 }
 
 void Space::SetAgentTaskState(std::string state) {
   agent_task_state_ = std::move(state);
+  NotifyOverlay();
+}
+
+void Space::NotifyOverlay() {
+  if (overlay_) {
+    overlay_->RefreshFromSpace(*this);
+  }
 }
 
 base::DictValue Space::ToListEntry() const {
@@ -157,6 +177,8 @@ void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {
   }
   browser_ = nullptr;
   browser_closed_subscription_ = {};
+  overlay_ = nullptr;
+  user_control_tracker_.reset();
   if (devtools_client_) {
     devtools_client_->ForceDetachAll();
   }
