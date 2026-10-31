@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/browseokay/agent/ego_command_dispatcher.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
@@ -55,7 +56,7 @@ class AgentChannelServer {
   std::unique_ptr<net::UnixDomainServerSocket> listen_socket_;
   std::unique_ptr<net::StreamSocket> accepted_socket_;
   EgoCommandDispatcher dispatcher_;
-  std::vector<std::unique_ptr<AgentConnection>> connections_;
+  std::vector<scoped_refptr<AgentConnection>> connections_;
 
   base::WeakPtrFactory<AgentChannelServer> weak_factory_{this};
 };

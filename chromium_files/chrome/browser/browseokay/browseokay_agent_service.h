@@ -6,10 +6,17 @@
 
 #include <memory>
 
+#include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
-#include "chrome/browser/browseokay/agent/agent_channel_server.h"
+#include "base/task/single_thread_task_runner.h"
+
+namespace base {
+class Thread;
+}
 
 namespace browseokay {
+
+class AgentChannelServer;
 
 class BrowseokayAgentService {
  public:
@@ -18,17 +25,25 @@ class BrowseokayAgentService {
   BrowseokayAgentService(const BrowseokayAgentService&) = delete;
   BrowseokayAgentService& operator=(const BrowseokayAgentService&) = delete;
 
-  // Starts the AgentChannel accept loop. Safe to call multiple times.
+  // Starts the AgentChannel accept loop on a dedicated IO thread.
+  // Safe to call multiple times from the UI thread.
   void Start();
   void Stop();
 
-  AgentChannelServer* server() { return server_.get(); }
+  // Task runner for the AgentChannel IO thread (socket accept/read/write).
+  // Null if the channel is not running.
+  scoped_refptr<base::SingleThreadTaskRunner> io_task_runner() const;
 
  private:
   friend class base::NoDestructor<BrowseokayAgentService>;
   BrowseokayAgentService();
   ~BrowseokayAgentService();
 
+  void StartOnIOThread();
+  void StopOnIOThread();
+
+  std::unique_ptr<base::Thread> io_thread_;
+  // Created/destroyed only on |io_thread_|.
   std::unique_ptr<AgentChannelServer> server_;
 };
 
