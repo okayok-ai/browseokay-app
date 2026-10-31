@@ -9,10 +9,14 @@
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/cdp/space_cdp_router.h"
+#include "chrome/browser/browseokay/cdp/space_devtools_client.h"
+#include "chrome/browser/browseokay/space/space.h"
+#include "chrome/browser/browseokay/space/space_service.h"
 #include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "net/socket/stream_socket.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
 
 namespace browseokay {
 namespace {
@@ -56,10 +60,81 @@ void AgentConnection::Close() {
     return;
   }
   closed_ = true;
+  UnbindFromSpace();
   write_queue_.clear();
   write_buffer_.reset();
   if (socket_) {
     socket_->Disconnect();
+  }
+}
+
+void AgentConnection::BindToSpace(Space* space) {
+  if (bound_space_ == space) {
+    return;
+  }
+  UnbindFromSpace();
+  bound_space_ = space;
+  if (bound_space_) {
+    bound_space_->devtools_client().BindSink(this);
+  }
+}
+
+void AgentConnection::UnbindFromSpace() {
+  if (!bound_space_) {
+    return;
+  }
+  // Unbind only — do NOT DetachClient (dialogs survive across connections).
+  bound_space_->devtools_client().UnbindSink(this);
+  bound_space_ = nullptr;
+}
+
+void AgentConnection::OnCdpMessage(const std::string& json) {
+  if (closed_) {
+    return;
+  }
+  base::DictValue push;
+  push.Set("cdp", json);
+  std::string out;
+  base::JSONWriter::Write(base::Value(std::move(push)), &out);
+  EnqueueWrite(std::move(out));
+}
+
+void AgentConnection::PushCdpErr(const std::string& message,
+                                 const std::string& code) {
+  base::ListValue err;
+  err.Append(message);
+  err.Append(code);
+  base::DictValue push;
+  push.Set("cdpErr", std::move(err));
+  std::string out;
+  base::JSONWriter::Write(base::Value(std::move(push)), &out);
+  EnqueueWrite(std::move(out));
+}
+
+void AgentConnection::HandleCdp(const std::string& cdp_json) {
+  const std::optional<int> space_id = dispatcher_->selected_space_id();
+  if (!space_id.has_value()) {
+    PushCdpErr("Task space not selected", ego_errors::kTaskSpaceNotSelected);
+    return;
+  }
+  Space* space = SpaceService::GetInstance()->FindSpace(*space_id);
+  if (!space || !space->browser()) {
+    PushCdpErr("Task space not found", ego_errors::kTaskSpaceNotFound);
+    return;
+  }
+  if (space->user_in_control() || space->ownership() != "agent") {
+    PushCdpErr("Task space is under user control",
+               ego_errors::kTaskSpaceUserInControl);
+    return;
+  }
+
+  BindToSpace(space);
+  SpaceCdpResult routed = HandleSpaceCdpMessage(*space, cdp_json);
+  if (!routed.ok) {
+    PushCdpErr(routed.error_message.empty() ? "CDP send failed"
+                                            : routed.error_message,
+               routed.error_code.empty() ? ego_errors::kCdpSendFailed
+                                         : routed.error_code);
   }
 }
 
@@ -109,15 +184,7 @@ void AgentConnection::HandleLine(const std::string& line) {
     if (dict.FindInt("space").has_value()) {
       dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
     }
-    base::ListValue err;
-    err.Append("CDP router not implemented");
-    err.Append(ego_errors::kCdpSendFailed);
-    base::DictValue push;
-    push.Set("cdpErr", std::move(err));
-    std::string out;
-    base::JSONWriter::Write(base::Value(std::move(push)), &out);
-    EnqueueWrite(std::move(out));
-    (void)cdp;
+    HandleCdp(*cdp);
     return;
   }
 

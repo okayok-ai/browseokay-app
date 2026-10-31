@@ -6,6 +6,7 @@
 
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -27,14 +28,27 @@ Space::Space(int id,
       ownership_(std::move(ownership)),
       profile_id_(std::move(profile_id)),
       profile_name_(std::move(profile_name)),
-      browser_(browser) {
+      browser_(browser),
+      devtools_client_(std::make_unique<SpaceDevToolsClient>()) {
   if (browser_) {
     browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
         base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));
   }
 }
 
-Space::~Space() = default;
+Space::~Space() {
+  if (devtools_client_) {
+    devtools_client_->ForceDetachAll();
+  }
+}
+
+SpaceDevToolsClient& Space::devtools_client() {
+  return *devtools_client_;
+}
+
+const SpaceDevToolsClient& Space::devtools_client() const {
+  return *devtools_client_;
+}
 
 void Space::SetName(std::string name) {
   name_ = std::move(name);
@@ -143,6 +157,9 @@ void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {
   }
   browser_ = nullptr;
   browser_closed_subscription_ = {};
+  if (devtools_client_) {
+    devtools_client_->ForceDetachAll();
+  }
   SpaceService::GetInstance()->OnSpaceBrowserClosed(id_);
 }
 

@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include <memory>
+
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/values.h"
@@ -18,6 +20,8 @@ class WebContents;
 }
 
 namespace browseokay {
+
+class SpaceDevToolsClient;
 
 // Ownership mirrors ego: "agent" | "user". created_by is sticky.
 class Space {
@@ -43,6 +47,9 @@ class Space {
   const std::string& profile_name() const { return profile_name_; }
   bool user_in_control() const { return user_in_control_; }
   BrowserWindowInterface* browser() const { return browser_; }
+
+  SpaceDevToolsClient& devtools_client();
+  const SpaceDevToolsClient& devtools_client() const;
 
   void SetName(std::string name);
   void SetOwnership(std::string ownership);
@@ -71,6 +78,8 @@ class Space {
   std::string agent_task_state_;
   raw_ptr<BrowserWindowInterface> browser_ = nullptr;
   base::CallbackListSubscription browser_closed_subscription_;
+  // Owned by Space so AttachClient survives AgentConnection disconnect (§5.3).
+  std::unique_ptr<SpaceDevToolsClient> devtools_client_;
 };
 
 }  // namespace browseokay
