@@ -4,6 +4,7 @@
 
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
@@ -11,6 +12,26 @@
 #include "components/version_info/version_info.h"
 
 namespace browseokay {
+namespace {
+
+// Reads params[index] as string when present; nullopt if missing.
+std::optional<std::string> OptionalStringParam(const base::ListValue& params,
+                                               size_t index) {
+  if (index >= params.size() || !params[index].is_string()) {
+    return std::nullopt;
+  }
+  return params[index].GetString();
+}
+
+std::optional<int> OptionalIntParam(const base::ListValue& params,
+                                    size_t index) {
+  if (index >= params.size() || !params[index].is_int()) {
+    return std::nullopt;
+  }
+  return params[index].GetInt();
+}
+
+}  // namespace
 
 EgoCommandDispatcher::EgoCommandDispatcher() = default;
 EgoCommandDispatcher::~EgoCommandDispatcher() = default;
@@ -22,7 +43,7 @@ void EgoCommandDispatcher::SetSelectedSpaceId(std::optional<int> space_id) {
 base::Value EgoCommandDispatcher::ErrorResult(
     const std::string& message,
     const std::string& error_code) const {
-  base::Value::Dict dict;
+  base::DictValue dict;
   dict.Set("error", message);
   dict.Set("error_code", error_code);
   return base::Value(std::move(dict));
@@ -32,7 +53,7 @@ base::Value EgoCommandDispatcher::RejectResult(
     const std::string& message,
     const std::string& error_code) const {
   // Helper maps this sentinel into a rejected Promise for snapshot().
-  base::Value::Dict dict;
+  base::DictValue dict;
   dict.Set("__reject__", true);
   dict.Set("message", message);
   dict.Set("error_code", error_code);
@@ -46,7 +67,7 @@ base::Value EgoCommandDispatcher::NotImplemented(
 }
 
 base::Value EgoCommandDispatcher::GetBrowserVersion() {
-  base::Value::Dict dict;
+  base::DictValue dict;
   dict.Set("currentVersion", std::string(version_info::GetVersionNumber()));
   dict.Set("updateAvailable", false);
   return base::Value(std::move(dict));
@@ -62,12 +83,12 @@ base::Value EgoCommandDispatcher::ListProfiles() {
   std::vector<ProfileAttributesEntry*> entries =
       storage.GetAllProfilesAttributesSortedByNameWithCheck();
 
-  base::Value::List profiles;
+  base::ListValue profiles;
   for (ProfileAttributesEntry* entry : entries) {
     if (!entry) {
       continue;
     }
-    base::Value::Dict profile;
+    base::DictValue profile;
     // ego uses directory basename as id (e.g. "Default", "Profile 1").
     profile.Set("id", entry->GetPath().BaseName().AsUTF8Unsafe());
     profile.Set("name", base::UTF16ToUTF8(entry->GetName()));
@@ -77,29 +98,74 @@ base::Value EgoCommandDispatcher::ListProfiles() {
     profiles.Append(std::move(profile));
   }
 
-  base::Value::Dict result;
+  base::DictValue result;
   result.Set("profiles", std::move(profiles));
   return base::Value(std::move(result));
 }
 
 base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
-                                           const base::Value::List& params) {
+                                           const base::ListValue& params) {
+  SpaceService* spaces = SpaceService::GetInstance();
+
   if (name == "getBrowserVersion") {
     return GetBrowserVersion();
   }
   if (name == "listProfiles") {
     return ListProfiles();
   }
-  if (name == "listTaskSpaces" || name == "createTaskSpace" ||
-      name == "claimTaskSpace" || name == "closeTaskSpace" ||
-      name == "completeTaskSpace" || name == "handOffTaskSpace" ||
-      name == "takeOverTaskSpace" || name == "setAgentTaskState" ||
-      name == "createTab" || name == "listTabs" ||
-      name == "animationHighlightMouseToPosition") {
-    // SpaceService not wired yet — faithful error object, not a new API.
+  if (name == "listTaskSpaces") {
+    return spaces->ListTaskSpaces();
+  }
+  if (name == "createTaskSpace") {
+    std::optional<std::string> space_name = OptionalStringParam(params, 0);
+    if (!space_name.has_value()) {
+      return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
+    }
+    return spaces->CreateTaskSpace(*space_name,
+                                   OptionalStringParam(params, 1));
+  }
+  if (name == "claimTaskSpace") {
+    std::optional<int> id = OptionalIntParam(params, 0);
+    if (!id.has_value()) {
+      return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
+    }
+    return spaces->ClaimTaskSpace(*id, OptionalStringParam(params, 1));
+  }
+  if (name == "closeTaskSpace") {
+    return spaces->CloseTaskSpace(selected_space_id_);
+  }
+  if (name == "completeTaskSpace") {
+    return spaces->CompleteTaskSpace(selected_space_id_);
+  }
+  if (name == "handOffTaskSpace") {
+    return spaces->HandOffTaskSpace(selected_space_id_);
+  }
+  if (name == "takeOverTaskSpace") {
+    return spaces->TakeOverTaskSpace(selected_space_id_);
+  }
+  if (name == "setAgentTaskState") {
+    std::optional<std::string> state = OptionalStringParam(params, 0);
+    if (!state.has_value()) {
+      return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
+    }
+    return spaces->SetAgentTaskState(selected_space_id_, *state);
+  }
+  if (name == "createTab") {
+    std::optional<std::string> url = OptionalStringParam(params, 0);
+    if (!url.has_value()) {
+      return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
+    }
+    return spaces->CreateTab(selected_space_id_, *url);
+  }
+  if (name == "listTabs") {
+    return spaces->ListTabs(selected_space_id_);
+  }
+  if (name == "animationHighlightMouseToPosition") {
+    // Overlay UI is M3 — keep faithful stub error until then.
     return NotImplemented(name);
   }
   if (name == "snapshot") {
+    // AnnotatedPageContent snapshot builder is M2.
     return RejectResult("Not implemented: snapshot",
                         ego_errors::kSnapshotFailed);
   }

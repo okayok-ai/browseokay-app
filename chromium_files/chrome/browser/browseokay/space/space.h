@@ -1,0 +1,78 @@
+// Copyright 2026 Okayok AI
+// Phase 1: one Space = one Browser window (design §5.4). Faithful ego fields.
+
+#ifndef CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
+#define CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
+
+#include <string>
+#include <vector>
+
+#include "base/callback_list.h"
+#include "base/memory/raw_ptr.h"
+#include "base/values.h"
+
+class BrowserWindowInterface;
+
+namespace content {
+class WebContents;
+}
+
+namespace browseokay {
+
+// Ownership mirrors ego: "agent" | "user". created_by is sticky.
+class Space {
+ public:
+  Space(int id,
+        std::string name,
+        std::string created_by,
+        std::string ownership,
+        std::string profile_id,
+        std::string profile_name,
+        BrowserWindowInterface* browser);
+  ~Space();
+
+  Space(const Space&) = delete;
+  Space& operator=(const Space&) = delete;
+
+  int id() const { return id_; }
+  const std::string& name() const { return name_; }
+  const std::string& task_id() const { return name_; }
+  const std::string& created_by() const { return created_by_; }
+  const std::string& ownership() const { return ownership_; }
+  const std::string& profile_id() const { return profile_id_; }
+  const std::string& profile_name() const { return profile_name_; }
+  bool user_in_control() const { return user_in_control_; }
+  BrowserWindowInterface* browser() const { return browser_; }
+
+  void SetName(std::string name);
+  void SetOwnership(std::string ownership);
+  void SetUserInControl(bool in_control, std::string reason = {});
+  void SetAgentTaskState(std::string state);
+
+  // Serializes one listTaskSpaces entry.
+  base::DictValue ToListEntry() const;
+
+  // Tab helpers (Space window must still be alive).
+  std::vector<std::string> RecentTabTitles(size_t max_titles) const;
+  base::ListValue ListTabs() const;
+  content::WebContents* ActiveWebContents() const;
+
+ private:
+  void OnBrowserDidClose(BrowserWindowInterface* browser);
+
+  int id_;
+  std::string name_;
+  std::string created_by_;
+  std::string ownership_;
+  std::string profile_id_;
+  std::string profile_name_;
+  bool user_in_control_ = false;
+  std::string user_in_control_reason_;
+  std::string agent_task_state_;
+  raw_ptr<BrowserWindowInterface> browser_ = nullptr;
+  base::CallbackListSubscription browser_closed_subscription_;
+};
+
+}  // namespace browseokay
+
+#endif  // CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
