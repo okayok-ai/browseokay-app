@@ -1,0 +1,53 @@
+// Copyright 2026 Okayok AI
+// Space chrome overlay: status + takeover + mouse highlight (design §5.6).
+
+#ifndef CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_
+#define CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_
+
+#include "base/memory/raw_ptr.h"
+#include "base/timer/timer.h"
+#include "ui/views/view.h"
+
+namespace views {
+class Label;
+class LabelButton;
+}  // namespace views
+
+namespace browseokay {
+
+class Space;
+
+// Child of the browser contents region for agent-owned Space windows.
+class SpaceOverlayView : public views::View {
+  METADATA_HEADER(SpaceOverlayView, views::View)
+
+ public:
+  explicit SpaceOverlayView(int space_id);
+  ~SpaceOverlayView() override;
+
+  SpaceOverlayView(const SpaceOverlayView&) = delete;
+  SpaceOverlayView& operator=(const SpaceOverlayView&) = delete;
+
+  int space_id() const { return space_id_; }
+
+  void RefreshFromSpace(const Space& space);
+  void ShowMouseHighlight(double x, double y);
+
+  // views::View:
+  void Layout(PassKey) override;
+
+ private:
+  void OnTakeOverPressed();
+  void HideMouseHighlight();
+
+  int space_id_ = 0;
+  raw_ptr<views::View> control_bar_ = nullptr;
+  raw_ptr<views::Label> status_label_ = nullptr;
+  raw_ptr<views::LabelButton> takeover_button_ = nullptr;
+  raw_ptr<views::View> mouse_ring_ = nullptr;
+  base::OneShotTimer mouse_hide_timer_;
+};
+
+}  // namespace browseokay
+
+#endif  // CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_

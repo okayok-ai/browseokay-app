@@ -1,0 +1,32 @@
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index 43789a4c66..7f74ff0648 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -40,6 +40,8 @@
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
++#include "chrome/browser/browseokay/space/space_service.h"
++#include "chrome/browser/browseokay/ui/space_overlay_hooks.h"
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
+@@ -5136,6 +5138,18 @@ void BrowserView::AddedToWidget() {
+   frame_view->UpdateMinimumSize();
+   using_native_frame_ = browser_widget_->ShouldUseNativeFrame();
+ 
++  // Browseokay: register Space overlay attach hook + attach if Space exists.
++  browseokay::SetAttachSpaceOverlayFn([](BrowserWindowInterface* browser) {
++    BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser);
++    if (!bv) {
++      return;
++    }
++    browseokay::SpaceService::GetInstance()->MaybeAttachOverlayViews(
++        browser, bv->contents_container());
++  });
++  browseokay::SpaceService::GetInstance()->MaybeAttachOverlayViews(
++      browser(), contents_container());
++
+   // Want to show this promo, but not right at startup.
+   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+       FROM_HERE,

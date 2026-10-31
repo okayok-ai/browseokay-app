@@ -14,7 +14,16 @@
 #include "base/no_destructor.h"
 #include "base/values.h"
 
+class BrowserWindowInterface;
 class Profile;
+
+namespace content {
+class WebContents;
+}
+
+namespace views {
+class View;
+}
 
 namespace browseokay {
 
@@ -56,7 +65,7 @@ class SpaceService {
                     SnapshotOptions options,
                     ValueCallback callback);
 
-  // M3: mouse highlight at CSS viewport coords (page overlay via JS).
+  // M3: mouse highlight at CSS viewport coords (chrome overlay preferred).
   base::Value AnimationHighlightMouseToPosition(
       std::optional<int> selected_space_id,
       double x,
@@ -64,9 +73,30 @@ class SpaceService {
 
   Space* FindSpace(int id);
   const Space* FindSpace(int id) const;
+  Space* FindSpaceByBrowser(BrowserWindowInterface* browser);
 
   // Called when a BrowserWindowInterface registered to a Space is destroyed.
   void OnSpaceBrowserClosed(int id);
+
+  // Persist / restore Space ids via SessionService window extra_data (§5.4).
+  void PersistSpace(const Space& space);
+  void AdoptRestoredBrowser(
+      BrowserWindowInterface* browser,
+      const std::map<std::string, std::string>& extra_data);
+
+  // browser_view InitViews hook: parent overlay under contents region.
+  void MaybeAttachOverlayViews(BrowserWindowInterface* browser,
+                               views::View* contents_parent);
+
+  // Overlay takeover button → manual_takeover / takeOver / claim.
+  void HandleOverlayTakeOverPressed(int space_id);
+
+  // UserControlTracker / state mutations that need session + overlay sync.
+  void OnSpaceControlChanged(Space& space);
+
+  // Device chooser UI hook (bluetooth/usb/serial/hid).
+  void NotifyDeviceChooserShown(content::WebContents* contents,
+                                const std::string& reason);
 
  private:
   friend class base::NoDestructor<SpaceService>;
@@ -87,6 +117,14 @@ class SpaceService {
   Profile* ResolveProfile(const std::optional<std::string>& profile_id,
                           base::Value* error_out);
   bool IsNameInUse(const std::string& name, std::optional<int> except_id) const;
+
+  Space* RegisterSpace(int id,
+                       std::string name,
+                       std::string created_by,
+                       std::string ownership,
+                       std::string profile_basename,
+                       std::string profile_display_name,
+                       BrowserWindowInterface* browser);
 
   int next_id_ = 1;
   std::map<int, std::unique_ptr<Space>> spaces_;

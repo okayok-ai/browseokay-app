@@ -9,20 +9,27 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/handoff/user_control_tracker.h"
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space.h"
+#include "chrome/browser/browseokay/space/space_session_keys.h"
+#include "chrome/browser/browseokay/ui/space_overlay_hooks.h"
+#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/browser_process.h"
-#include "chrome/common/chrome_isolated_world_ids.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/sessions/session_service.h"
+#include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
+#include "components/sessions/core/session_id.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
@@ -31,6 +38,7 @@
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
+#include "ui/views/view.h"
 #include "url/gurl.h"
 
 namespace browseokay {
@@ -54,6 +62,17 @@ base::DictValue MakeTabDescriptor(content::WebContents* contents,
   }
   tab.Set("active", active);
   return tab;
+}
+
+std::string ProfileDisplayName(Profile* profile) {
+  if (!profile || !g_browser_process || !g_browser_process->profile_manager()) {
+    return std::string();
+  }
+  ProfileAttributesEntry* entry =
+      g_browser_process->profile_manager()
+          ->GetProfileAttributesStorage()
+          .GetProfileAttributesWithPath(profile->GetPath());
+  return entry ? base::UTF16ToUTF8(entry->GetName()) : std::string();
 }
 
 }  // namespace
@@ -102,9 +121,19 @@ const Space* SpaceService::FindSpace(int id) const {
   return it == spaces_.end() ? nullptr : it->second.get();
 }
 
+Space* SpaceService::FindSpaceByBrowser(BrowserWindowInterface* browser) {
+  if (!browser) {
+    return nullptr;
+  }
+  for (auto& [id, space] : spaces_) {
+    if (space && space->browser() == browser) {
+      return space.get();
+    }
+  }
+  return nullptr;
+}
+
 void SpaceService::OnSpaceBrowserClosed(int id) {
-  // Keep the Space entry if ownership is user (completed); drop agent spaces
-  // whose window was closed externally so listTaskSpaces stays accurate.
   Space* space = FindSpace(id);
   if (!space) {
     return;
@@ -125,6 +154,163 @@ bool SpaceService::IsNameInUse(const std::string& name,
     }
   }
   return false;
+}
+
+void SpaceService::PersistSpace(const Space& space) {
+  BrowserWindowInterface* browser = space.browser();
+  if (!browser) {
+    return;
+  }
+  Profile* profile = browser->GetProfile();
+  if (!profile) {
+    return;
+  }
+  SessionService* session = SessionServiceFactory::GetForProfile(profile);
+  if (!session) {
+    return;
+  }
+  const SessionID window_id = browser->GetSessionID();
+  using space_session::kSpaceCreatedByKey;
+  using space_session::kSpaceIdKey;
+  using space_session::kSpaceNameKey;
+  using space_session::kSpaceOwnershipKey;
+  session->AddWindowExtraData(window_id, kSpaceIdKey,
+                              base::NumberToString(space.id()));
+  session->AddWindowExtraData(window_id, kSpaceNameKey, space.name());
+  session->AddWindowExtraData(window_id, kSpaceCreatedByKey, space.created_by());
+  session->AddWindowExtraData(window_id, kSpaceOwnershipKey, space.ownership());
+}
+
+Space* SpaceService::RegisterSpace(int id,
+                                   std::string name,
+                                   std::string created_by,
+                                   std::string ownership,
+                                   std::string profile_basename,
+                                   std::string profile_display_name,
+                                   BrowserWindowInterface* browser) {
+  auto space = std::make_unique<Space>(
+      id, std::move(name), std::move(created_by), std::move(ownership),
+      std::move(profile_basename), std::move(profile_display_name), browser);
+  Space* raw = space.get();
+  spaces_[id] = std::move(space);
+  if (id >= next_id_) {
+    next_id_ = id + 1;
+  }
+  PersistSpace(*raw);
+  // BrowserView registers the attach hook; no-op until InitViews / hook set.
+  RequestAttachSpaceOverlay(browser);
+  return raw;
+}
+
+void SpaceService::AdoptRestoredBrowser(
+    BrowserWindowInterface* browser,
+    const std::map<std::string, std::string>& extra_data) {
+  if (!browser) {
+    return;
+  }
+  auto id_it = extra_data.find(space_session::kSpaceIdKey);
+  if (id_it == extra_data.end()) {
+    return;
+  }
+  int space_id = 0;
+  if (!base::StringToInt(id_it->second, &space_id) || space_id <= 0) {
+    return;
+  }
+  if (FindSpace(space_id) || FindSpaceByBrowser(browser)) {
+    return;
+  }
+
+  std::string name;
+  auto name_it = extra_data.find(space_session::kSpaceNameKey);
+  if (name_it != extra_data.end()) {
+    name = name_it->second;
+  }
+  if (name.empty()) {
+    name = "restored-" + base::NumberToString(space_id);
+  }
+
+  std::string created_by = "agent";
+  auto created_it = extra_data.find(space_session::kSpaceCreatedByKey);
+  if (created_it != extra_data.end() && !created_it->second.empty()) {
+    created_by = created_it->second;
+  }
+
+  std::string ownership = "user";
+  auto own_it = extra_data.find(space_session::kSpaceOwnershipKey);
+  if (own_it != extra_data.end() && !own_it->second.empty()) {
+    ownership = own_it->second;
+  }
+
+  Profile* profile = browser->GetProfile();
+  const std::string profile_basename =
+      profile ? profile->GetPath().BaseName().AsUTF8Unsafe() : std::string();
+  Space* space =
+      RegisterSpace(space_id, std::move(name), std::move(created_by),
+                    std::move(ownership), profile_basename,
+                    ProfileDisplayName(profile), browser);
+  // Overlay attach happens from BrowserView::InitViews (already done during
+  // restore) — retry attach if a contents parent was registered later.
+  PersistSpace(*space);
+}
+
+void SpaceService::MaybeAttachOverlayViews(BrowserWindowInterface* browser,
+                                           views::View* contents_parent) {
+  if (!browser || !contents_parent) {
+    return;
+  }
+  Space* space = FindSpaceByBrowser(browser);
+  if (!space || space->overlay()) {
+    return;
+  }
+  auto* overlay = contents_parent->AddChildView(
+      std::make_unique<SpaceOverlayView>(space->id()));
+  // Fill the contents parent so Layout can place the control bar.
+  overlay->SetBoundsRect(contents_parent->GetLocalBounds());
+  space->SetOverlay(overlay);
+}
+
+void SpaceService::HandleOverlayTakeOverPressed(int space_id) {
+  Space* space = FindSpace(space_id);
+  if (!space) {
+    return;
+  }
+  if (space->user_in_control()) {
+    // "Give back" → agent resumes.
+    space->SetOwnership("agent");
+    space->SetUserInControl(false);
+  } else if (space->ownership() == "agent") {
+    space->SetUserInControl(true, "manual_takeover");
+  } else {
+    // Completed/user Space: claim for agent.
+    space->SetOwnership("agent");
+    space->SetUserInControl(false);
+  }
+  OnSpaceControlChanged(*space);
+}
+
+void SpaceService::OnSpaceControlChanged(Space& space) {
+  PersistSpace(space);
+}
+
+void SpaceService::NotifyDeviceChooserShown(content::WebContents* contents,
+                                            const std::string& reason) {
+  if (!contents || reason.empty()) {
+    return;
+  }
+  for (auto& [id, space] : spaces_) {
+    if (!space || !space->browser()) {
+      continue;
+    }
+    TabStripModel* model = space->browser()->GetTabStripModel();
+    if (!model ||
+        model->GetIndexOfWebContents(contents) == TabStripModel::kNoTab) {
+      continue;
+    }
+    if (space->user_control_tracker()) {
+      space->user_control_tracker()->OnDeviceChooserPrompt(contents, reason);
+    }
+    return;
+  }
 }
 
 Profile* SpaceService::ResolveProfile(
@@ -149,12 +335,10 @@ Profile* SpaceService::ResolveProfile(
     return profile;
   }
 
-  // listProfiles exposes directory basename as id (e.g. "Default").
   const base::FilePath user_data = manager->user_data_dir();
   const base::FilePath path = user_data.AppendASCII(*profile_id);
   Profile* profile = manager->GetProfileByPath(path);
   if (!profile) {
-    // Try loading by matching attributes entry path basename.
     ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
     for (ProfileAttributesEntry* entry :
          storage.GetAllProfilesAttributesSortedByNameWithCheck()) {
@@ -212,7 +396,6 @@ base::Value SpaceService::ListTaskSpaces() {
     if (!space) {
       continue;
     }
-    // Skip agent spaces whose window already died (defensive).
     if (space->ownership() == "agent" && !space->browser()) {
       continue;
     }
@@ -242,8 +425,8 @@ base::Value SpaceService::CreateTaskSpace(
 
   BrowserWindowCreateParams create_params(profile, /*from_user_gesture=*/false);
   create_params.should_trigger_session_restore = false;
-  // Phase 1: in-memory ids only. SessionService persistence = M2 (documented).
-  create_params.omit_from_session_restore = true;
+  // Tracked by SessionService so Space id survives restart (design §5.4).
+  create_params.omit_from_session_restore = false;
   create_params.initial_show_state = ui::mojom::WindowShowState::kInactive;
 
   BrowserWindowInterface* browser = CreateBrowserWindow(std::move(create_params));
@@ -253,8 +436,7 @@ base::Value SpaceService::CreateTaskSpace(
   if (ui::BaseWindow* window = browser->GetWindow()) {
     window->ShowInactive();
   }
-  // Faithful: ego task spaces start with one blank tab. CreateBrowserWindow with
-  // omit_from_session_restore can leave an empty strip; seed about:blank.
+  // Faithful: ego task spaces start with one blank tab.
   if (TabStripModel* model = browser->GetTabStripModel();
       !model || model->count() == 0) {
     NavigateParams blank(browser, GURL("about:blank"),
@@ -265,23 +447,10 @@ base::Value SpaceService::CreateTaskSpace(
 
   const std::string profile_basename =
       profile->GetPath().BaseName().AsUTF8Unsafe();
-  std::string profile_display_name;
-  if (g_browser_process && g_browser_process->profile_manager()) {
-    ProfileAttributesEntry* entry =
-        g_browser_process->profile_manager()
-            ->GetProfileAttributesStorage()
-            .GetProfileAttributesWithPath(profile->GetPath());
-    if (entry) {
-      profile_display_name = base::UTF16ToUTF8(entry->GetName());
-    }
-  }
-
   const int id = next_id_++;
-  auto space = std::make_unique<Space>(id, name, /*created_by=*/"agent",
-                                       /*ownership=*/"agent", profile_basename,
-                                       profile_display_name, browser);
-  Space* raw = space.get();
-  spaces_[id] = std::move(space);
+  Space* raw =
+      RegisterSpace(id, name, /*created_by=*/"agent", /*ownership=*/"agent",
+                    profile_basename, ProfileDisplayName(profile), browser);
   return SuccessTask(*raw);
 }
 
@@ -305,6 +474,7 @@ base::Value SpaceService::ClaimTaskSpace(
   }
   space->SetOwnership("agent");
   space->SetUserInControl(false);
+  PersistSpace(*space);
   return SuccessTask(*space);
 }
 
@@ -340,6 +510,7 @@ base::Value SpaceService::CompleteTaskSpace(
   space->SetOwnership("user");
   space->SetUserInControl(false);
   space->SetAgentTaskState({});
+  PersistSpace(*space);
   return base::Value(base::NumberToString(space->id()) +
                      " task space completed.");
 }
@@ -352,6 +523,7 @@ base::Value SpaceService::HandOffTaskSpace(
     return error;
   }
   space->SetUserInControl(true, "hand_off");
+  PersistSpace(*space);
   return base::Value(base::NumberToString(space->id()) +
                      " has been handed off to the user.");
 }
@@ -365,6 +537,7 @@ base::Value SpaceService::TakeOverTaskSpace(
   }
   space->SetOwnership("agent");
   space->SetUserInControl(false);
+  PersistSpace(*space);
   return base::Value(base::NumberToString(space->id()) +
                      " has been taken over by the agent.");
 }
@@ -426,7 +599,6 @@ void SpaceService::TakeSnapshot(std::optional<int> selected_space_id,
   base::Value error;
   Space* space = RequireSelectedSpace(selected_space_id, &error);
   if (!space) {
-    // Snapshot rejects (not resolve-error) for selection failures.
     const base::DictValue& err = error.GetDict();
     const std::string* msg = err.FindString("error");
     const std::string* code = err.FindString("error_code");
@@ -506,6 +678,13 @@ base::Value SpaceService::AnimationHighlightMouseToPosition(
     return error;
   }
 
+  // Prefer Space chrome overlay (design §5.6); fall back to page JS ring.
+  if (SpaceOverlayView* overlay = space->overlay()) {
+    overlay->ShowMouseHighlight(x, y);
+    return base::Value(base::NumberToString(space->id()) +
+                       " mouse highlight shown.");
+  }
+
   content::WebContents* contents = space->ActiveWebContents();
   if (!contents || !contents->GetPrimaryMainFrame() ||
       !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
@@ -513,8 +692,6 @@ base::Value SpaceService::AnimationHighlightMouseToPosition(
                        ego_errors::kWebContentsUnavailable);
   }
 
-  // Phase 1 M3: page-level highlight (Space chrome overlay = later polish).
-  // Isolated world shares DOM; allowed on https pages (unlike ExecuteJavaScript).
   const std::u16string script = base::UTF8ToUTF16(base::StringPrintf(
       R"((function(x,y){
   try {
