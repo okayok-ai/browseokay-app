@@ -95,6 +95,8 @@ export function startFakeAgentChannelServer(options) {
             createdBy: s.ownership === "agent" ? "agent" : "user",
             ownership: s.ownership,
             profileId: s.profileId,
+            // Golden ego App 0.6.2.5 includes profileName alongside profileId.
+            profileName: s.profileId === "Default" ? "Personal" : s.profileId,
             recentTabTitles: [],
           })),
         });
