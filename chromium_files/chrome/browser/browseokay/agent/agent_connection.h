@@ -9,8 +9,10 @@
 #include <string>
 
 #include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/browseokay/agent/ego_command_dispatcher.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 
@@ -24,37 +26,47 @@ namespace browseokay {
 
 class Space;
 
-class AgentConnection : public SpaceDevToolsClient::Sink {
+// RefCountedThreadSafe: socket I/O on AgentChannel IO thread; Profile/Space/CDP
+// on UI. Tasks capture scoped_refptr to keep |this| alive across hops.
+class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
+                        public SpaceDevToolsClient::Sink {
  public:
-  AgentConnection(std::unique_ptr<net::StreamSocket> socket,
-                  EgoCommandDispatcher* dispatcher);
-  ~AgentConnection() override;
-
-  AgentConnection(const AgentConnection&) = delete;
-  AgentConnection& operator=(const AgentConnection&) = delete;
+  static scoped_refptr<AgentConnection> Create(
+      std::unique_ptr<net::StreamSocket> socket,
+      EgoCommandDispatcher* dispatcher,
+      scoped_refptr<base::SingleThreadTaskRunner> io_runner);
 
   void Start();
   void Close();
 
   bool is_closed() const { return closed_; }
 
-  // SpaceDevToolsClient::Sink:
+  // SpaceDevToolsClient::Sink (DevTools delivers on UI):
   void OnCdpMessage(const std::string& json) override;
 
  private:
+  friend class base::RefCountedThreadSafe<AgentConnection>;
+
+  AgentConnection(std::unique_ptr<net::StreamSocket> socket,
+                  EgoCommandDispatcher* dispatcher,
+                  scoped_refptr<base::SingleThreadTaskRunner> io_runner);
+  ~AgentConnection() override;
+
   void DoRead();
   void OnRead(int result);
   void HandleLine(const std::string& line);
-  void HandleCdp(const std::string& cdp_json);
-  void PushCdpErr(const std::string& message, const std::string& code);
-  void BindToSpace(Space* space);
-  void UnbindFromSpace();
+  void HandleLineOnUI(const std::string& line);
+  void HandleCdpOnUI(const std::string& cdp_json);
+  void PushCdpErrOnIO(const std::string& message, const std::string& code);
+  void BindToSpaceOnUI(Space* space);
+  void UnbindFromSpaceOnUI();
   void EnqueueWrite(std::string line);
   void PumpWrite();
   void OnWriteComplete(int result);
 
   std::unique_ptr<net::StreamSocket> socket_;
   raw_ptr<EgoCommandDispatcher> dispatcher_;
+  scoped_refptr<base::SingleThreadTaskRunner> io_runner_;
   raw_ptr<Space> bound_space_ = nullptr;
   std::string read_pending_;
   scoped_refptr<net::IOBuffer> read_buffer_;
@@ -63,6 +75,7 @@ class AgentConnection : public SpaceDevToolsClient::Sink {
   bool writing_ = false;
   bool closed_ = false;
 
+  // WeakPtr only used on the IO thread (factory constructed there via Start).
   base::WeakPtrFactory<AgentConnection> weak_factory_{this};
 };
 

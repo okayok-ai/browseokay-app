@@ -11,6 +11,7 @@
 #include "base/path_service.h"
 #include "base/posix/eintr_wrapper.h"
 #include "build/build_config.h"  // BUILDFLAG(IS_MAC), IS_POSIX
+#include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/browseokay/agent/agent_connection.h"
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
@@ -142,8 +143,9 @@ void AgentChannelServer::OnAccept(int result) {
     return;
   }
   if (result == net::OK && accepted_socket_) {
-    auto connection = std::make_unique<AgentConnection>(
-        std::move(accepted_socket_), &dispatcher_);
+    scoped_refptr<AgentConnection> connection = AgentConnection::Create(
+        std::move(accepted_socket_), &dispatcher_,
+        base::SingleThreadTaskRunner::GetCurrentDefault());
     connection->Start();
     connections_.push_back(std::move(connection));
   } else if (result != net::OK) {
@@ -155,7 +157,7 @@ void AgentChannelServer::OnAccept(int result) {
 }
 
 void AgentChannelServer::PruneClosedConnections() {
-  std::erase_if(connections_, [](const std::unique_ptr<AgentConnection>& c) {
+  std::erase_if(connections_, [](const scoped_refptr<AgentConnection>& c) {
     return !c || c->is_closed();
   });
 }

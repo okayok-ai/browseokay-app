@@ -8,11 +8,13 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
 #include "chrome/browser/browseokay/cdp/space_cdp_router.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "content/public/browser/browser_thread.h"
 #include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
@@ -43,12 +45,29 @@ net::NetworkTrafficAnnotationTag AgentChannelTrafficAnnotation() {
 
 }  // namespace
 
-AgentConnection::AgentConnection(std::unique_ptr<net::StreamSocket> socket,
-                                 EgoCommandDispatcher* dispatcher)
-    : socket_(std::move(socket)), dispatcher_(dispatcher) {}
+// static
+scoped_refptr<AgentConnection> AgentConnection::Create(
+    std::unique_ptr<net::StreamSocket> socket,
+    EgoCommandDispatcher* dispatcher,
+    scoped_refptr<base::SingleThreadTaskRunner> io_runner) {
+  return base::WrapRefCounted(
+      new AgentConnection(std::move(socket), dispatcher, std::move(io_runner)));
+}
+
+AgentConnection::AgentConnection(
+    std::unique_ptr<net::StreamSocket> socket,
+    EgoCommandDispatcher* dispatcher,
+    scoped_refptr<base::SingleThreadTaskRunner> io_runner)
+    : socket_(std::move(socket)),
+      dispatcher_(dispatcher),
+      io_runner_(std::move(io_runner)) {}
 
 AgentConnection::~AgentConnection() {
-  Close();
+  // Prefer Close() on the IO thread before dropping the last ref.
+  if (bound_space_) {
+    bound_space_->devtools_client().UnbindSink(this);
+    bound_space_ = nullptr;
+  }
 }
 
 void AgentConnection::Start() {
@@ -60,7 +79,10 @@ void AgentConnection::Close() {
     return;
   }
   closed_ = true;
-  UnbindFromSpace();
+  scoped_refptr<AgentConnection> self(this);
+  content::GetUIThreadTaskRunner({})->PostTask(
+      FROM_HERE,
+      base::BindOnce(&AgentConnection::UnbindFromSpaceOnUI, std::move(self)));
   write_queue_.clear();
   write_buffer_.reset();
   if (socket_) {
@@ -68,39 +90,50 @@ void AgentConnection::Close() {
   }
 }
 
-void AgentConnection::BindToSpace(Space* space) {
+void AgentConnection::BindToSpaceOnUI(Space* space) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (bound_space_ == space) {
     return;
   }
-  UnbindFromSpace();
+  UnbindFromSpaceOnUI();
   bound_space_ = space;
   if (bound_space_) {
     bound_space_->devtools_client().BindSink(this);
   }
 }
 
-void AgentConnection::UnbindFromSpace() {
+void AgentConnection::UnbindFromSpaceOnUI() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (!bound_space_) {
     return;
   }
-  // Unbind only — do NOT DetachClient (dialogs survive across connections).
   bound_space_->devtools_client().UnbindSink(this);
   bound_space_ = nullptr;
 }
 
 void AgentConnection::OnCdpMessage(const std::string& json) {
-  if (closed_) {
+  if (!io_runner_) {
     return;
   }
-  base::DictValue push;
-  push.Set("cdp", json);
-  std::string out;
-  base::JSONWriter::Write(base::Value(std::move(push)), &out);
-  EnqueueWrite(std::move(out));
+  scoped_refptr<AgentConnection> self(this);
+  io_runner_->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](scoped_refptr<AgentConnection> self, std::string json) {
+            if (!self || self->closed_) {
+              return;
+            }
+            base::DictValue push;
+            push.Set("cdp", std::move(json));
+            std::string out;
+            base::JSONWriter::Write(base::Value(std::move(push)), &out);
+            self->EnqueueWrite(std::move(out));
+          },
+          std::move(self), json));
 }
 
-void AgentConnection::PushCdpErr(const std::string& message,
-                                 const std::string& code) {
+void AgentConnection::PushCdpErrOnIO(const std::string& message,
+                                     const std::string& code) {
   base::ListValue err;
   err.Append(message);
   err.Append(code);
@@ -111,30 +144,46 @@ void AgentConnection::PushCdpErr(const std::string& message,
   EnqueueWrite(std::move(out));
 }
 
-void AgentConnection::HandleCdp(const std::string& cdp_json) {
+void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  scoped_refptr<AgentConnection> self(this);
   const std::optional<int> space_id = dispatcher_->selected_space_id();
   if (!space_id.has_value()) {
-    PushCdpErr("Task space not selected", ego_errors::kTaskSpaceNotSelected);
+    io_runner_->PostTask(
+        FROM_HERE, base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
+                                  "Task space not selected",
+                                  std::string(ego_errors::kTaskSpaceNotSelected)));
     return;
   }
   Space* space = SpaceService::GetInstance()->FindSpace(*space_id);
   if (!space || !space->browser()) {
-    PushCdpErr("Task space not found", ego_errors::kTaskSpaceNotFound);
+    io_runner_->PostTask(
+        FROM_HERE,
+        base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
+                       "Task space not found",
+                       std::string(ego_errors::kTaskSpaceNotFound)));
     return;
   }
   if (space->user_in_control() || space->ownership() != "agent") {
-    PushCdpErr("Task space is under user control",
-               ego_errors::kTaskSpaceUserInControl);
+    io_runner_->PostTask(
+        FROM_HERE,
+        base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
+                       "Task space is under user control",
+                       std::string(ego_errors::kTaskSpaceUserInControl)));
     return;
   }
 
-  BindToSpace(space);
+  BindToSpaceOnUI(space);
   SpaceCdpResult routed = HandleSpaceCdpMessage(*space, cdp_json);
   if (!routed.ok) {
-    PushCdpErr(routed.error_message.empty() ? "CDP send failed"
-                                            : routed.error_message,
-               routed.error_code.empty() ? ego_errors::kCdpSendFailed
-                                         : routed.error_code);
+    io_runner_->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            &AgentConnection::PushCdpErrOnIO, self,
+            routed.error_message.empty() ? "CDP send failed"
+                                         : routed.error_message,
+            routed.error_code.empty() ? std::string(ego_errors::kCdpSendFailed)
+                                      : routed.error_code));
   }
 }
 
@@ -145,7 +194,9 @@ void AgentConnection::DoRead() {
   read_buffer_ = base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize);
   int rv = socket_->Read(
       read_buffer_.get(), kReadBufferSize,
-      base::BindOnce(&AgentConnection::OnRead, weak_factory_.GetWeakPtr()));
+      base::BindOnce(&AgentConnection::OnRead, base::Unretained(this)));
+  // Keep |this| alive for the async read via an owning callback binding:
+  // callers hold a scoped_refptr in AgentChannelServer::connections_.
   if (rv != net::ERR_IO_PENDING) {
     OnRead(rv);
   }
@@ -172,6 +223,17 @@ void AgentConnection::OnRead(int result) {
 }
 
 void AgentConnection::HandleLine(const std::string& line) {
+  scoped_refptr<AgentConnection> self(this);
+  content::GetUIThreadTaskRunner({})->PostTask(
+      FROM_HERE,
+      base::BindOnce(&AgentConnection::HandleLineOnUI, std::move(self), line));
+}
+
+void AgentConnection::HandleLineOnUI(const std::string& line) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (closed_) {
+    return;
+  }
   auto parsed = base::JSONReader::ReadAndReturnValueWithError(
       line, base::JSON_PARSE_RFC);
   if (!parsed.has_value() || !parsed->is_dict()) {
@@ -184,7 +246,7 @@ void AgentConnection::HandleLine(const std::string& line) {
     if (dict.FindInt("space").has_value()) {
       dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
     }
-    HandleCdp(*cdp);
+    HandleCdpOnUI(*cdp);
     return;
   }
 
@@ -217,7 +279,10 @@ void AgentConnection::HandleLine(const std::string& line) {
   }
   std::string out;
   base::JSONWriter::Write(base::Value(std::move(response)), &out);
-  EnqueueWrite(std::move(out));
+  scoped_refptr<AgentConnection> self(this);
+  io_runner_->PostTask(FROM_HERE,
+                       base::BindOnce(&AgentConnection::EnqueueWrite,
+                                      std::move(self), std::move(out)));
 }
 
 void AgentConnection::EnqueueWrite(std::string line) {
@@ -241,8 +306,7 @@ void AgentConnection::PumpWrite() {
       string_buf, string_buf->size());
   int rv = socket_->Write(
       write_buffer_.get(), write_buffer_->BytesRemaining(),
-      base::BindOnce(&AgentConnection::OnWriteComplete,
-                     weak_factory_.GetWeakPtr()),
+      base::BindOnce(&AgentConnection::OnWriteComplete, base::Unretained(this)),
       AgentChannelTrafficAnnotation());
   if (rv != net::ERR_IO_PENDING) {
     OnWriteComplete(rv);
@@ -264,7 +328,7 @@ void AgentConnection::OnWriteComplete(int result) {
     int rv = socket_->Write(
         write_buffer_.get(), write_buffer_->BytesRemaining(),
         base::BindOnce(&AgentConnection::OnWriteComplete,
-                       weak_factory_.GetWeakPtr()),
+                       base::Unretained(this)),
         AgentChannelTrafficAnnotation());
     if (rv != net::ERR_IO_PENDING) {
       OnWriteComplete(rv);
