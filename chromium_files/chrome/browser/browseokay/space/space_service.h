@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+#include "base/functional/callback.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
 
@@ -17,6 +19,7 @@ class Profile;
 namespace browseokay {
 
 class Space;
+struct SnapshotOptions;
 
 class SpaceService {
  public:
@@ -24,6 +27,8 @@ class SpaceService {
 
   SpaceService(const SpaceService&) = delete;
   SpaceService& operator=(const SpaceService&) = delete;
+
+  using ValueCallback = base::OnceCallback<void(base::Value)>;
 
   // ego.listTaskSpaces → {taskSpaces:[...]}
   base::Value ListTaskSpaces();
@@ -46,6 +51,17 @@ class SpaceService {
                         const std::string& url);
   base::Value ListTabs(std::optional<int> selected_space_id);
 
+  // M2: async ego.snapshot — callback receives {content,refs} or __reject__.
+  void TakeSnapshot(std::optional<int> selected_space_id,
+                    SnapshotOptions options,
+                    ValueCallback callback);
+
+  // M3: mouse highlight at CSS viewport coords (page overlay via JS).
+  base::Value AnimationHighlightMouseToPosition(
+      std::optional<int> selected_space_id,
+      double x,
+      double y);
+
   Space* FindSpace(int id);
   const Space* FindSpace(int id) const;
 
@@ -59,6 +75,8 @@ class SpaceService {
 
   base::Value ErrorResult(const std::string& message,
                           const std::string& error_code) const;
+  base::Value RejectResult(const std::string& message,
+                           const std::string& error_code) const;
   base::Value SuccessTask(const Space& space) const;
 
   Space* RequireSelectedSpace(std::optional<int> selected_space_id,
@@ -72,6 +90,7 @@ class SpaceService {
 
   int next_id_ = 1;
   std::map<int, std::unique_ptr<Space>> spaces_;
+  base::WeakPtrFactory<SpaceService> weak_factory_{this};
 };
 
 }  // namespace browseokay

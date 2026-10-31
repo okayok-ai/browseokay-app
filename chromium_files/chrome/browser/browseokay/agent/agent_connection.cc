@@ -262,27 +262,43 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
   const base::ListValue* params = dict.FindList("p");
   base::ListValue empty;
   const base::ListValue& args = params ? *params : empty;
-  base::Value result = dispatcher_->Dispatch(*method, args);
+  const int request_id = *id;
+  const std::string method_name = *method;
 
-  base::DictValue response;
-  response.Set("id", *id);
-  if (result.is_dict() &&
-      result.GetDict().FindBool("__reject__").value_or(false)) {
-    const base::DictValue& r = result.GetDict();
-    base::DictValue err;
-    err.Set("message", r.FindString("message") ? *r.FindString("message") : "");
-    err.Set("error_code",
-            r.FindString("error_code") ? *r.FindString("error_code") : "");
-    response.Set("e", std::move(err));
-  } else {
-    response.Set("r", std::move(result));
-  }
-  std::string out;
-  base::JSONWriter::Write(base::Value(std::move(response)), &out);
-  scoped_refptr<AgentConnection> self(this);
-  io_runner_->PostTask(FROM_HERE,
-                       base::BindOnce(&AgentConnection::EnqueueWrite,
+  auto reply = base::BindOnce(
+      [](scoped_refptr<AgentConnection> self, int request_id,
+         base::Value result) {
+        if (!self || self->closed_) {
+          return;
+        }
+        base::DictValue response;
+        response.Set("id", request_id);
+        if (result.is_dict() &&
+            result.GetDict().FindBool("__reject__").value_or(false)) {
+          const base::DictValue& r = result.GetDict();
+          base::DictValue err;
+          err.Set("message",
+                  r.FindString("message") ? *r.FindString("message") : "");
+          err.Set("error_code", r.FindString("error_code")
+                                    ? *r.FindString("error_code")
+                                    : "");
+          response.Set("e", std::move(err));
+        } else {
+          response.Set("r", std::move(result));
+        }
+        std::string out;
+        base::JSONWriter::Write(base::Value(std::move(response)), &out);
+        self->io_runner_->PostTask(
+            FROM_HERE, base::BindOnce(&AgentConnection::EnqueueWrite,
                                       std::move(self), std::move(out)));
+      },
+      scoped_refptr<AgentConnection>(this), request_id);
+
+  if (EgoCommandDispatcher::IsAsyncMethod(method_name)) {
+    dispatcher_->DispatchAsync(method_name, args, std::move(reply));
+    return;
+  }
+  std::move(reply).Run(dispatcher_->Dispatch(method_name, args));
 }
 
 void AgentConnection::EnqueueWrite(std::string line) {
