@@ -13,6 +13,7 @@
 #include "build/build_config.h"  // BUILDFLAG(IS_MAC), IS_POSIX
 #include "chrome/browser/browseokay/agent/agent_connection.h"
 #include "net/base/net_errors.h"
+#include "net/socket/stream_socket.h"
 
 #if BUILDFLAG(IS_MAC)
 #include <sys/stat.h>

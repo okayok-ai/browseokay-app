@@ -1,4 +1,4 @@
-# Phase 1 Browseokay AgentChannel (UDS + ego command dispatch).
+# Phase 1 Browseokay AgentChannel + SpaceService (faithful ego replica).
 # Wired into //chrome/browser:browser via chrome/browser/BUILD.gn.patch.
 
 assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
@@ -14,13 +14,25 @@ source_set("browseokay") {
     "agent/ego_errors.h",
     "browseokay_agent_service.cc",
     "browseokay_agent_service.h",
+    "space/space.cc",
+    "space/space.h",
+    "space/space_service.cc",
+    "space/space_service.h",
   ]
 
   deps = [
     "//base",
     "//chrome/browser:browser_process",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/browser_window:create_browser_window",
+    "//chrome/browser/ui/navigator",
+    "//chrome/browser/ui/tabs:tab_strip",
     "//components/version_info",
+    "//content/public/browser",
     "//net",
+    "//ui/base",
+    "//ui/base/mojom:ui_base_types",
+    "//url",
   ]
 }

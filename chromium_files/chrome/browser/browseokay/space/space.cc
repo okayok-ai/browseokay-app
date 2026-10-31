@@ -1,0 +1,149 @@
+// Copyright 2026 Okayok AI
+
+#include "chrome/browser/browseokay/space/space.h"
+
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/web_contents.h"
+
+namespace browseokay {
+
+Space::Space(int id,
+             std::string name,
+             std::string created_by,
+             std::string ownership,
+             std::string profile_id,
+             std::string profile_name,
+             BrowserWindowInterface* browser)
+    : id_(id),
+      name_(std::move(name)),
+      created_by_(std::move(created_by)),
+      ownership_(std::move(ownership)),
+      profile_id_(std::move(profile_id)),
+      profile_name_(std::move(profile_name)),
+      browser_(browser) {
+  if (browser_) {
+    browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
+        base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));
+  }
+}
+
+Space::~Space() = default;
+
+void Space::SetName(std::string name) {
+  name_ = std::move(name);
+}
+
+void Space::SetOwnership(std::string ownership) {
+  ownership_ = std::move(ownership);
+}
+
+void Space::SetUserInControl(bool in_control, std::string reason) {
+  user_in_control_ = in_control;
+  user_in_control_reason_ = std::move(reason);
+}
+
+void Space::SetAgentTaskState(std::string state) {
+  agent_task_state_ = std::move(state);
+}
+
+base::DictValue Space::ToListEntry() const {
+  base::DictValue entry;
+  entry.Set("id", id_);
+  entry.Set("taskId", name_);
+  entry.Set("name", name_);
+  entry.Set("createdBy", created_by_);
+  entry.Set("ownership", ownership_);
+  if (!profile_id_.empty()) {
+    entry.Set("profileId", profile_id_);
+  }
+  if (!profile_name_.empty()) {
+    entry.Set("profileName", profile_name_);
+  }
+  base::ListValue titles;
+  for (const std::string& t : RecentTabTitles(8)) {
+    titles.Append(t);
+  }
+  entry.Set("recentTabTitles", std::move(titles));
+  return entry;
+}
+
+std::vector<std::string> Space::RecentTabTitles(size_t max_titles) const {
+  std::vector<std::string> out;
+  if (!browser_) {
+    return out;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!model) {
+    return out;
+  }
+  const int n = model->count();
+  for (int i = 0; i < n && out.size() < max_titles; ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (!contents) {
+      continue;
+    }
+    std::string title = base::UTF16ToUTF8(contents->GetTitle());
+    if (title.empty()) {
+      title = contents->GetVisibleURL().spec();
+    }
+    if (!title.empty()) {
+      out.push_back(std::move(title));
+    }
+  }
+  return out;
+}
+
+base::ListValue Space::ListTabs() const {
+  base::ListValue tabs;
+  if (!browser_) {
+    return tabs;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!model) {
+    return tabs;
+  }
+  const int active = model->active_index();
+  const int n = model->count();
+  for (int i = 0; i < n; ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (!contents) {
+      continue;
+    }
+    base::DictValue tab;
+    tab.Set("index", i);
+    tab.Set("url", contents->GetVisibleURL().spec());
+    tab.Set("title", base::UTF16ToUTF8(contents->GetTitle()));
+    tab.Set("active", i == active);
+    scoped_refptr<content::DevToolsAgentHost> host =
+        content::DevToolsAgentHost::GetOrCreateFor(contents);
+    tab.Set("targetId", host ? host->GetId() : std::string());
+    tabs.Append(std::move(tab));
+  }
+  return tabs;
+}
+
+content::WebContents* Space::ActiveWebContents() const {
+  if (!browser_) {
+    return nullptr;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  return model ? model->GetActiveWebContents() : nullptr;
+}
+
+void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {
+  if (browser != browser_) {
+    return;
+  }
+  browser_ = nullptr;
+  browser_closed_subscription_ = {};
+  SpaceService::GetInstance()->OnSpaceBrowserClosed(id_);
+}
+
+}  // namespace browseokay

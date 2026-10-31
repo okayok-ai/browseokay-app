@@ -11,7 +11,7 @@
 #include "chrome/browser/browseokay/agent/ego_errors.h"
 #include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
-#include "net/base/network_traffic_annotation.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "net/socket/stream_socket.h"
 
 namespace browseokay {
@@ -103,16 +103,16 @@ void AgentConnection::HandleLine(const std::string& line) {
     VLOG(1) << "browseokay AgentChannel: invalid JSON line";
     return;
   }
-  const base::Value::Dict& dict = parsed->GetDict();
+  const base::DictValue& dict = parsed->GetDict();
 
   if (const std::string* cdp = dict.FindString("cdp")) {
     if (dict.FindInt("space").has_value()) {
       dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
     }
-    base::Value::List err;
+    base::ListValue err;
     err.Append("CDP router not implemented");
     err.Append(ego_errors::kCdpSendFailed);
-    base::Value::Dict push;
+    base::DictValue push;
     push.Set("cdpErr", std::move(err));
     std::string out;
     base::JSONWriter::Write(base::Value(std::move(push)), &out);
@@ -130,17 +130,17 @@ void AgentConnection::HandleLine(const std::string& line) {
     dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
   }
 
-  const base::Value::List* params = dict.FindList("p");
-  base::Value::List empty;
-  const base::Value::List& args = params ? *params : empty;
+  const base::ListValue* params = dict.FindList("p");
+  base::ListValue empty;
+  const base::ListValue& args = params ? *params : empty;
   base::Value result = dispatcher_->Dispatch(*method, args);
 
-  base::Value::Dict response;
+  base::DictValue response;
   response.Set("id", *id);
   if (result.is_dict() &&
       result.GetDict().FindBool("__reject__").value_or(false)) {
-    const base::Value::Dict& r = result.GetDict();
-    base::Value::Dict err;
+    const base::DictValue& r = result.GetDict();
+    base::DictValue err;
     err.Set("message", r.FindString("message") ? *r.FindString("message") : "");
     err.Set("error_code",
             r.FindString("error_code") ? *r.FindString("error_code") : "");
