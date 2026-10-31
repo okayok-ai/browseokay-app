@@ -6,6 +6,7 @@
 
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
@@ -244,13 +245,28 @@ void SpaceService::AdoptRestoredBrowser(
   Profile* profile = browser->GetProfile();
   const std::string profile_basename =
       profile ? profile->GetPath().BaseName().AsUTF8Unsafe() : std::string();
-  Space* space =
-      RegisterSpace(space_id, std::move(name), std::move(created_by),
-                    std::move(ownership), profile_basename,
-                    ProfileDisplayName(profile), browser);
-  // Overlay attach happens from BrowserView::InitViews (already done during
-  // restore) — retry attach if a contents parent was registered later.
-  PersistSpace(*space);
+
+  // Avoid RegisterSpace→RequestAttachSpaceOverlay during sync SessionRestore:
+  // BrowserView/contents may not be ready; defer overlay attach.
+  auto space = std::make_unique<Space>(
+      space_id, std::move(name), std::move(created_by), std::move(ownership),
+      profile_basename, ProfileDisplayName(profile), browser);
+  Space* raw = space.get();
+  spaces_[space_id] = std::move(space);
+  if (space_id >= next_id_) {
+    next_id_ = space_id + 1;
+  }
+  PersistSpace(*raw);
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<SpaceService> self,
+                        BrowserWindowInterface* browser) {
+                       if (!self || !browser) {
+                         return;
+                       }
+                       RequestAttachSpaceOverlay(browser);
+                     },
+                     weak_factory_.GetWeakPtr(), browser));
 }
 
 void SpaceService::MaybeAttachOverlayViews(BrowserWindowInterface* browser,
