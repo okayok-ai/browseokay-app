@@ -1,17 +1,26 @@
-# Phase 1 scaffold — not wired into chrome/browser/BUILD.gn yet.
-# Faithful AgentChannel per docs/agent-channel-design.md (UDS + ego commands).
-# Do not enable design §7 "better than ego" behaviors here.
+# Phase 1 Browseokay AgentChannel (UDS + ego command dispatch).
+# Wired into //chrome/browser:browser via chrome/browser/BUILD.gn.patch.
 
-import("//build/config/features.gni")
+assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
 
 source_set("browseokay") {
   sources = [
     "agent/agent_channel_server.cc",
     "agent/agent_channel_server.h",
+    "agent/agent_connection.cc",
+    "agent/agent_connection.h",
+    "agent/ego_command_dispatcher.cc",
+    "agent/ego_command_dispatcher.h",
+    "agent/ego_errors.h",
+    "browseokay_agent_service.cc",
+    "browseokay_agent_service.h",
   ]
 
   deps = [
     "//base",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/profiles:profile",
+    "//components/version_info",
     "//net",
   ]
 }

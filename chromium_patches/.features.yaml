@@ -8,3 +8,9 @@ features:
       - chrome/app/theme/chromium/mac/app.icns
       - chrome/app/theme/chromium/product_logo_*.png
       - chrome/app/theme/default_100_percent/chromium/product_logo_*.png
+  agent_channel:
+    description: Phase 1 AgentChannel UDS accept loop + ego command dispatch (faithful ego contract)
+    files:
+      - chrome/browser/browseokay/**
+      - chrome/browser/BUILD.gn
+      - chrome/browser/chrome_browser_main.cc
