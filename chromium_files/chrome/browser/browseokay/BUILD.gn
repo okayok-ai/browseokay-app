@@ -29,6 +29,8 @@ source_set("browseokay") {
     "space/space_service.cc",
     "space/space_service.h",
     "space/space_session_keys.h",
+    "ui/ego_task_icons.cc",
+    "ui/ego_task_icons.h",
     "ui/space_overlay_hooks.cc",
     "ui/space_overlay_hooks.h",
     "ui/space_overlay_view.cc",

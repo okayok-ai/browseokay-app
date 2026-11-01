@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "cc/paint/paint_flags.h"
+#include "chrome/browser/browseokay/ui/ego_task_icons.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "third_party/skia/include/core/SkRect.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -12,6 +13,7 @@
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/skia_conversions.h"
+#include "ui/gfx/paint_vector_icon.h"
 
 namespace browseokay {
 namespace {
@@ -20,6 +22,13 @@ namespace {
 // the call site) and OnPaint (inset by half the stroke, sweep 180).
 constexpr float kStrokeDip = 2.8f;
 constexpr int kRingDip = 16;
+// Status painter passes 20 dip for both kTaskStatusDoneIcon and kErrorIcon.
+constexpr int kMarkDip = 20;
+// Color ids 1695 (done) and 1858 (failed) sit past ego's kColor name table.
+// The glyphs are monochrome, so they use the same greens and reds as the
+// status words. The done check is a hole, not a second paint color.
+constexpr SkColor kDoneMark = SkColorSetRGB(0x81, 0xC9, 0x95);
+constexpr SkColor kFailedMark = SkColorSetRGB(0xF2, 0x8B, 0x82);
 // StartAutomaticAnimation keeps a clock; the painted angle uses this period.
 constexpr double kRevolutionUs = 2000000.0;
 
@@ -56,6 +65,10 @@ void TaskStatusRingView::SetPhase(TaskRingPhase phase) {
     return;
   }
   phase_ = phase;
+  const int dip = (phase == TaskRingPhase::kDone || phase == TaskRingPhase::kFailed)
+                      ? kMarkDip
+                      : kRingDip;
+  SetPreferredSize(gfx::Size(dip, dip));
   if (phase == TaskRingPhase::kSpin) {
     if (spin_start_.is_null()) {
       spin_start_ = base::TimeTicks::Now();
@@ -73,6 +86,15 @@ void TaskStatusRingView::OnTick() {
 }
 
 void TaskStatusRingView::OnPaint(gfx::Canvas* canvas) {
+  if (phase_ == TaskRingPhase::kDone || phase_ == TaskRingPhase::kFailed) {
+    const bool failed = phase_ == TaskRingPhase::kFailed;
+    gfx::PaintVectorIcon(canvas,
+                         failed ? EgoTaskStatusFailedIcon()
+                                : EgoTaskStatusDoneIcon(),
+                         kMarkDip, failed ? kFailedMark : kDoneMark);
+    return;
+  }
+
   gfx::Rect oval = GetLocalBounds();
   const int inset = static_cast<int>(std::ceil(kStrokeDip / 2.0f));
   oval.Inset(inset);
@@ -81,31 +103,6 @@ void TaskStatusRingView::OnPaint(gfx::Canvas* canvas) {
   }
   const SkRect sk_oval = gfx::RectToSkRect(oval);
   const SkColor color = RingColor(*this);
-
-  if (phase_ == TaskRingPhase::kDone || phase_ == TaskRingPhase::kFailed) {
-    // Task-list completion mark replaces the arc. Failed uses the same
-    // stroke weight with a cross so the state is not the done check.
-    const SkColor mark =
-        phase_ == TaskRingPhase::kFailed ? SkColorSetRGB(0xF2, 0x8B, 0x82)
-                                         : SK_ColorWHITE;
-    canvas->sk_canvas()->drawOval(sk_oval, StrokePaint(SkColorSetA(mark, 0x55)));
-    cc::PaintFlags stroke = StrokePaint(mark);
-    const float l = oval.x() + oval.width() * 0.28f;
-    const float r = oval.right() - oval.width() * 0.28f;
-    const float t = oval.y() + oval.height() * 0.28f;
-    const float b = oval.bottom() - oval.height() * 0.28f;
-    const float mid_x = oval.x() + oval.width() * 0.42f;
-    const float mid_y = oval.bottom() - oval.height() * 0.32f;
-    cc::PaintCanvas* sk = canvas->sk_canvas();
-    if (phase_ == TaskRingPhase::kDone) {
-      sk->drawLine(l, oval.y() + oval.height() * 0.52f, mid_x, mid_y, stroke);
-      sk->drawLine(mid_x, mid_y, r, t, stroke);
-    } else {
-      sk->drawLine(l, t, r, b, stroke);
-      sk->drawLine(r, t, l, b, stroke);
-    }
-    return;
-  }
 
   // Dim track. Ego's pill photos read as the sparkle plus a short arc,
   // not a second solid circle, so the track stays well under the arc.

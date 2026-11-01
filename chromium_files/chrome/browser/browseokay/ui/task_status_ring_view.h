@@ -11,8 +11,8 @@
 namespace browseokay {
 
 // Window ring phases. kSpin / kHold use ego's 180 degree arc.
-// kDone switches to the task-list completion check. kFailed is the same
-// ring with a cross, matching the Failed state rather than the check.
+// kDone paints kTaskStatusDoneIcon. kFailed paints kErrorIcon, which is
+// the glyph the status==4 branch loads. Neither is a stroked check or cross.
 enum class TaskRingPhase {
   kSpin,
   kHold,
@@ -33,7 +33,8 @@ class TaskStatusRingView : public views::View {
   TaskStatusRingView(const TaskStatusRingView&) = delete;
   TaskStatusRingView& operator=(const TaskStatusRingView&) = delete;
 
-  // kSpin keeps repainting. kHold freezes the arc. kDone / kFailed replace it.
+  // kSpin keeps repainting. kHold freezes the arc. kDone / kFailed
+  // replace the arc with the extracted vector icon at 20 dip.
   void SetPhase(TaskRingPhase phase);
 
  protected:

@@ -3,22 +3,22 @@
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/browseokay/ui/ego_task_icons.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
 #include "chrome/grit/generated_resources.h"
 #include "third_party/skia/include/core/SkColor.h"
-#include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/compositor/layer.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font.h"
+#include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
@@ -39,13 +39,28 @@ constexpr SkColor kTakeOverFill = SkColorSetRGB(0xE8, 0xEA, 0xED);
 constexpr SkColor kTakeOverText = SkColorSetRGB(0x20, 0x21, 0x24);
 constexpr SkColor kStopFill = SkColorSetRGB(0xE2, 0x5C, 0x4A);
 constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
-// Outer edge of the blue Space wash in the live ego window crop.
-constexpr SkColor kSpaceEdge = SkColorSetARGB(0xCC, 0x9E, 0xC0, 0xF9);
 
 constexpr int kPillBottomMargin = 18;
 constexpr int kPillSideMargin = 24;
 constexpr int kButtonHeight = 28;
-constexpr int kIconDip = 16;
+// ego's bar paint site passes 28 dip for kAgentTaskBarIcon.
+constexpr int kIconDip = 28;
+
+// Straight left edge of ego-lite-hn-space-live.webp (y=280..700). The wash
+// runs x16..x46, 2px per stop, and the page itself starts at x48. Pak has
+// no gradient stops; these are the sampled pixels.
+constexpr SkColor kPageEdgeStops[] = {
+    SkColorSetRGB(0xA2, 0xBD, 0xE9), SkColorSetRGB(0xA2, 0xC2, 0xF9),
+    SkColorSetRGB(0xAC, 0xC8, 0xFC), SkColorSetRGB(0xB2, 0xCA, 0xFB),
+    SkColorSetRGB(0xB7, 0xCD, 0xFC), SkColorSetRGB(0xBC, 0xD2, 0xFD),
+    SkColorSetRGB(0xC0, 0xD8, 0xFD), SkColorSetRGB(0xC7, 0xDC, 0xFE),
+    SkColorSetRGB(0xCD, 0xDF, 0xFE), SkColorSetRGB(0xD3, 0xE1, 0xFC),
+    SkColorSetRGB(0xDA, 0xE6, 0xFE), SkColorSetRGB(0xDE, 0xE9, 0xFC),
+    SkColorSetRGB(0xE6, 0xEE, 0xFE), SkColorSetRGB(0xEB, 0xF2, 0xFF),
+    SkColorSetRGB(0xF0, 0xF3, 0xFF), SkColorSetRGB(0xF8, 0xF8, 0xFF),
+};
+constexpr float kPageEdgeBandDip = 2.f;
+constexpr float kPageEdgeRadius = 18.f;
 
 // ego kAgentTaskBarIcon reads as a white four-point sparkle on the pill.
 class AgentTaskIconView : public views::View {
@@ -58,28 +73,8 @@ class AgentTaskIconView : public views::View {
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    const float cx = width() / 2.f;
-    const float cy = height() / 2.f;
-    const float outer = std::min(width(), height()) * 0.46f;
-    const float inner = outer * 0.28f;
-    SkPathBuilder path;
-    for (int i = 0; i < 8; ++i) {
-      const float angle = static_cast<float>(i) * 3.14159265f / 4.f - 1.5708f;
-      const float radius = (i % 2 == 0) ? outer : inner;
-      const float x = cx + std::cos(angle) * radius;
-      const float y = cy + std::sin(angle) * radius;
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    path.close();
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setStyle(cc::PaintFlags::kFill_Style);
-    flags.setColor(SK_ColorWHITE);
-    canvas->sk_canvas()->drawPath(path.detach(), flags);
+    // Color id 1700 is outside ego's kColor name table. The live crop is white.
+    gfx::PaintVectorIcon(canvas, EgoAgentTaskBarIcon(), kIconDip, SK_ColorWHITE);
   }
 };
 
@@ -98,14 +93,26 @@ class SpaceEdgeView : public views::View {
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    gfx::RectF rect(GetLocalBounds());
-    rect.Inset(7.f);
+    // Sixteen 2 dip bands. A single stroke cannot follow the sampled ramp.
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setStyle(cc::PaintFlags::kStroke_Style);
-    flags.setStrokeWidth(12.f);
-    flags.setColor(kSpaceEdge);
-    canvas->DrawRoundRect(rect, 18.f, flags);
+    flags.setStrokeWidth(kPageEdgeBandDip);
+    const gfx::RectF bounds(GetLocalBounds());
+    size_t band = 0;
+    for (const SkColor color : kPageEdgeStops) {
+      const float inset =
+          kPageEdgeBandDip * (0.5f + static_cast<float>(band));
+      ++band;
+      gfx::RectF rect = bounds;
+      rect.Inset(inset);
+      if (rect.width() <= 0.f || rect.height() <= 0.f) {
+        break;
+      }
+      const float radius = std::max(0.f, kPageEdgeRadius - inset);
+      flags.setColor(color);
+      canvas->DrawRoundRect(rect, radius, flags);
+    }
   }
 };
 
