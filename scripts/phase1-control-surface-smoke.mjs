@@ -78,25 +78,18 @@ print(best)
  * `imagePath` is a screencapture -l of that window (2x on this display).
  */
 function clickStopButton(fragment, imagePath) {
-  execFileSync("osascript", ["-e", `
-tell application "System Events"
-  tell process "Browseokay"
-    set frontmost to true
-    set w to first window whose name contains ${JSON.stringify(fragment)}
-    perform action "AXRaise" of w
-    set frontmost to true
-    delay 0.4
-  end tell
-end tell
-`]);
+  // AXTitle on this build is the app name for every window, so a name
+  // match cannot raise the stop window. Match the CGWindow frame instead.
   const swift = `
 import AppKit
+import ApplicationServices
 import CoreGraphics
 let frag = CommandLine.arguments[1]
 let imagePath = CommandLine.arguments[2]
 let opts = CGWindowListOption(arrayLiteral: .optionOnScreenOnly, .excludeDesktopElements)
 let info = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] ?? []
 var wx: CGFloat = 0, wy: CGFloat = 0, ww: CGFloat = 0
+var pid: pid_t = 0
 var found = false
 for w in info {
   let owner = w[kCGWindowOwnerName as String] as? String ?? ""
@@ -106,11 +99,34 @@ for w in info {
     wx = b["X"] as? CGFloat ?? 0
     wy = b["Y"] as? CGFloat ?? 0
     ww = b["Width"] as? CGFloat ?? 0
+    pid = w[kCGWindowOwnerPID as String] as? pid_t ?? 0
     found = true
     break
   }
 }
 if !found || ww < 1 { fputs("no-window\\n", stderr); exit(2) }
+let app = AXUIElementCreateApplication(pid)
+var axWindows: CFTypeRef?
+if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &axWindows) == .success,
+   let elements = axWindows as? [AXUIElement] {
+  for el in elements {
+    var posRef: CFTypeRef?
+    var sizeRef: CFTypeRef?
+    AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &posRef)
+    AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &sizeRef)
+    var pos = CGPoint.zero
+    var size = CGSize.zero
+    if let posRef, let sizeRef,
+       AXValueGetValue(posRef as! AXValue, .cgPoint, &pos),
+       AXValueGetValue(sizeRef as! AXValue, .cgSize, &size),
+       abs(pos.x - wx) < 8, abs(pos.y - wy) < 8,
+       abs(size.width - ww) < 8 {
+      AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+      break
+    }
+  }
+}
+usleep(400_000)
 guard let img = NSImage(contentsOfFile: imagePath),
       let rep = NSBitmapImageRep(data: img.tiffRepresentation!) else {
   fputs("no-image\\n", stderr); exit(3)
@@ -286,16 +302,23 @@ try {
   if (String(done).includes("completed") && doneShot.id) ok("done", { done, doneShot });
   else fail("done", new Error(JSON.stringify({ done, doneShot })));
 
+  // The done window sits on the same frame as the next one. Close it so the
+  // stop click raises the window whose CGWindow name carries the stamp.
+  await ego.closeTaskSpace();
+  await sleep(300);
+
   const stopped = await ego.createTaskSpace(`stop-${stamp}`);
   ego.useTaskSpace(stopped.id);
   const stopSession = cdp(client, stopped.id);
   const stopSid = await attachPage(stopSession);
   await stopSession.send("Page.enable", {}, stopSid);
+  await stopSession.send("Page.navigate", { url: "https://example.com/" }, stopSid);
+  await waitLoad(stopSession.events);
   await stopSession.send("Runtime.evaluate", {
     expression: `document.title='bo-stop-${stamp}'`,
     returnByValue: true,
   }, stopSid);
-  await sleep(500);
+  await sleep(800);
   const stopTitle = `bo-stop-${stamp}`;
   const before = captureWindow(stopTitle, "stop-before.png");
   // The pill is a views layer above the web contents. CDP Input hits the
@@ -304,7 +327,12 @@ try {
   await sleep(500);
   const after = captureWindow(stopTitle, "stop-after.png");
   const stillRed = after.dest && fs.existsSync(after.dest) ? redButtonPresent(after.dest) : true;
-  if (before.id && after.id && clicked.ok && !stillRed) {
+  const afterSize = after.dest && fs.existsSync(after.dest)
+    ? execFileSync("sips", ["-g", "pixelWidth", after.dest], { encoding: "utf8" })
+    : "";
+  const afterWide = /pixelWidth: (\d+)/.exec(afterSize);
+  const afterWidth = afterWide ? Number(afterWide[1]) : 0;
+  if (before.id && after.id && clicked.ok && !stillRed && afterWidth > 1000) {
     ok("stop-click", { before, after, clicked });
   } else {
     fail("stop-click", new Error(JSON.stringify({ before, after, clicked, stillRed })));
