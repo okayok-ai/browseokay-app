@@ -12,6 +12,7 @@
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
+#include "ui/native_theme/native_theme.h"
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/paint_vector_icon.h"
 
@@ -24,13 +25,25 @@ constexpr float kStrokeDip = 2.8f;
 constexpr int kRingDip = 16;
 // Status painter passes 20 dip for both kTaskStatusDoneIcon and kErrorIcon.
 constexpr int kMarkDip = 20;
-// Color ids 1695 (done) and 1858 (failed) sit past ego's kColor name table.
-// The glyphs are monochrome, so they use the same greens and reds as the
-// status words. The done check is a hole, not a second paint color.
-constexpr SkColor kDoneMark = SkColorSetRGB(0x81, 0xC9, 0x95);
-constexpr SkColor kFailedMark = SkColorSetRGB(0xF2, 0x8B, 0x82);
+// Color id 1858 is the SkColor literal 0x8C000000. Mixer key 0x397b68c
+// stores it through the same SkColor thunk (0x26261e0).
+constexpr SkColor kFailedMark = SkColorSetARGB(0x8C, 0x00, 0x00, 0x00);
 // StartAutomaticAnimation keeps a clock; the painted angle uses this period.
 constexpr double kRevolutionUs = 2000000.0;
+
+// Color id 1695 = SetAlpha(color 1694, 0xB2). The SetAlpha thunk at
+// 0x3d652dc loads the inner color and does bfi w20, w21, #24, #8.
+// 1694 itself is 0xFFFFFFFF when ColorProviderKey.color_mode == kDark
+// (the word at [key] compared with 1 at 0x39e36c4) and 0xFF000000 otherwise.
+SkColor DoneMarkColor(const views::View& view) {
+  const ui::NativeTheme* theme = view.GetNativeTheme();
+  // Same test the mixer uses: color_mode is kDark only when the scheme is
+  // kDark. kLight and kNoPreference both take the black foreground.
+  const bool dark =
+      theme && theme->preferred_color_scheme() ==
+                   ui::NativeTheme::PreferredColorScheme::kDark;
+  return SkColorSetA(dark ? SK_ColorWHITE : SK_ColorBLACK, 0xB2);
+}
 
 SkColor RingColor(const views::View& view) {
   if (const ui::ColorProvider* provider = view.GetColorProvider()) {
@@ -91,7 +104,7 @@ void TaskStatusRingView::OnPaint(gfx::Canvas* canvas) {
     gfx::PaintVectorIcon(canvas,
                          failed ? EgoTaskStatusFailedIcon()
                                 : EgoTaskStatusDoneIcon(),
-                         kMarkDip, failed ? kFailedMark : kDoneMark);
+                         kMarkDip, failed ? kFailedMark : DoneMarkColor(*this));
     return;
   }
 

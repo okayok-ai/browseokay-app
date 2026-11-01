@@ -2,7 +2,7 @@
 
 **Host:** LOCAL Mac Mini · `/Volumes/Data1/workspace/okayok`  
 **Started:** 2026-11-01 ~00:48 CST  
-**Updated:** 2026-11-02 ~00:40 CST
+**Updated:** 2026-11-02 ~01:25 CST
 **Constraints:** no push · no user questions · website = separate worker  
 **This machine owns:** **Mac Mini track**  
 **Windows track:** runs **separately in parallel** (another worker/owner) — Mac does not block on Win; Win does not block on Mac. Sync only via Git later (still **no push tonight**).
@@ -198,17 +198,17 @@ Ring and device-chooser slice (`scripts/phase1-ring-device-smoke.mjs`, `/tmp/bro
 
 Chromium has no product launch flag that fakes Bluetooth, USB, serial, or HID. `--use-fake-device-for-media-stream` is camera/microphone only and was not used here. This Mac had real devices, so all four choosers were clicked live. None of the four was left unexercised.
 
-Control-surface slice (`scripts/phase1-control-surface-smoke.mjs`, `/tmp/browseokay-control-smoke/results.json`). Proxy inherit. Encryption on. No `--disable-features`. Verdict **PASS**. Side-by-side of the three extracted pieces: `/tmp/browseokay-control-smoke/icons-edge-vs-ego.png`. Earlier capsule shot remains `/tmp/browseokay-control-smoke/pill-vs-ego.png`.
+Control-surface slice (`scripts/phase1-control-surface-smoke.mjs`, `/tmp/browseokay-control-smoke/results.json`). Proxy inherit. Encryption on. No `--disable-features`. Verdict **PASS** on the 2026-11-02 ~01:20 rebuild (running, handoff, done, and a real stop click; `stop-after.png` is 2200×1800). Comparison of this build against `hn-bottom.png`: `/tmp/browseokay-control-smoke/pill-colors-vs-ego.png`. Earlier path/wash shot remains `/tmp/browseokay-control-smoke/icons-edge-vs-ego.png`.
 
 | Check | Result |
 |-------|--------|
-| Running pill | **PASS** — bottom capsule, space name, blue **Agent 正在控制**, task line `Waiting for checkout page` on its own row, **接管**, **终止任务**, extracted `kAgentTaskBarIcon` at 28 dip (white), 16 dip ring, 32 dip page-edge wash |
+| Running pill | **PASS** — bottom pill, space name, blue **Agent 正在控制**, task line `Waiting for checkout page` on its own row, **接管**, red **终止任务** text (no filled capsule), `kAgentTaskBarIcon` at 28 dip in `#FFFFFFFF`, 16 dip ring, 32 dip page-edge wash. Corner is 24 dip: the live left edge matches a 48 px quarter-circle. With the third line the pill is 152 px (76 dip) tall |
 | `handOff` | **PASS** — edge drops, **你正在控制**, button **交还给 Agent**, task line stays |
-| `completeTaskSpace` | **PASS** — `kTaskStatusDoneIcon` at 20 dip: green disc, check is the even-odd hole. Green **已完成**. **终止任务** hidden |
-| Stop click | **PASS** — real window click (not CDP) on the red button. Pill shows `kErrorIcon` (circle and exclamation) and **已失败**. **终止任务** is gone. **接管** stays |
+| `completeTaskSpace` | **PASS** — `kTaskStatusDoneIcon` at 20 dip. Light mode paints `#B2000000`; the disc is 24×24 px and its darkest pixel is `#101011`. The check is the even-odd hole. **已完成** stays `#81C995`. **终止任务** hidden |
+| Stop click | **PASS** — real window click (not CDP) on the red **终止任务** word (`clicked 1490.0 945.5 red=279`). Pill shows `kErrorIcon` in `#8C000000` (32×32 px, darkest `#181819` on pill `#353638`) and **已失败**. **终止任务** is gone. **接管** stays |
 | Page edge | **PASS** — 16 stops sampled from `ego-lite-hn-space-live.webp` x16..x46, 2 dip each. Live capture ramps about 64 px (32 dip) from `#99B5E3` into the page at `#EBEBEB`, not a 12 dip `#9EC0F9` stroke |
 
-The pill is ego's bottom capsule, sampled against `legacy-ego-controller-detail.webp` and `ego-lite-hn-space-live.webp`. Fill reads ~`#36383A`. Take over ~`#E8E8EA` / dark text. Stop is coral (`#E25C4A`). Status blue is `#8AB4F8`. Title is semibold, two points above the status line. Pak strings on the pill: 60066 Agent 任务, 60067 is not the window sentence (see gaps), 60068 你正在控制, 60069 Agent 正在控制, 60070 接管, 60071 交还给 Agent, 60072 终止任务, 60084 需要你处理, 60085 已完成, 60086 已失败.
+Color ids, from ego's mixer, not from the screenshot: 1700 is the SkColor literal `#FFFFFFFF` (key `0x39e3e5c`, thunk `0x26261e0`). 1695 is `SetAlpha(1694, 0xB2)` (thunk `0x3d652dc`); 1694 is white in dark mode and black otherwise (`0x39e36c4`), so this Mac's light scheme paints `#B2000000`. 1858 is the SkColor literal `#8C000000` (key `0x397b68c`, same thunk). Fill reads `#353638` from `#3C3E40`. Take over is a light capsule (`#E8EAED` / dark text). Stop is the pak word in `#F28B82` (palette entry `0xd73f4cc`, same family as status `#8AB4F8` / `#81C995`); `hn-bottom.png` shows that word on pill gray, and the old filled `#E25C4A` capsule is gone. Title stays semibold, two points above the status line. Icon paint sizes stay the binary immediates (28 dip bar, 20 dip marks). This is not a pixel match: ego's two-line `hn-bottom` pill is about 135–146 px tall, and its JPEG Stop glyphs are softer than `#F28B82`. Pak strings on the pill: 60066 Agent 任务, 60067 is not the window sentence (see gaps), 60068 你正在控制, 60069 Agent 正在控制, 60070 接管, 60071 交还给 Agent, 60072 终止任务, 60084 需要你处理, 60085 已完成, 60086 已失败.
 
 Not claimed: full ego parity. Remaining items, each with the blocker:
 
@@ -218,7 +218,6 @@ Not claimed: full ego parity. Remaining items, each with the blocker:
 | Close-space confirmation (pak 60075–60082) | Design §5.4 closes immediately. Those strings are not a §1 command |
 | Settings toggle, connection indicator, claim confirm | Design §5.2, parked Phase 2 (D9). Not a skipped kernel method |
 | Browser-level `Target.setAutoAttach` | Returns an empty success. Page-session `setAutoAttach` is forwarded. Design §5.3 treats child sessions as content's |
-| Done / failed / sparkle colors | Paths are the ego bytes (`kTaskStatusDoneIcon` 0xd8fc650, failed = `kErrorIcon` 0xdc0db94, `kAgentTaskBarIcon` 0xd8f3cd4). Color ids 1695, 1700, and 1858 are past ego's kColor name table. Sparkle is white because the crop is white. Done and failed use the same `#81C995` / `#F28B82` as the status words. Not claimed as the unresolved color-id values |
 | `§1` methods | Wired: getBrowserVersion, useTaskSpace (helper-local), listProfiles, listTaskSpaces, create/claim/close/complete, handOff, takeOver, setAgentTaskState, createTab, listTabs, snapshot, animationHighlightMouseToPosition, sendCDPMessage. Unknown names hit `NotImplemented` |
 
 ### SpaceService H3 (earlier)

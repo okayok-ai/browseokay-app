@@ -59,7 +59,7 @@ class SpaceOverlayView : public views::View,
   void OnStopPressed();
   void HideMouseHighlight();
   void SyncBoundsToParent();
-  void UpdatePillChrome(int height);
+  void UpdatePillChrome();
 
   int space_id_ = 0;
   base::ScopedObservation<views::View, views::ViewObserver> parent_observation_{
