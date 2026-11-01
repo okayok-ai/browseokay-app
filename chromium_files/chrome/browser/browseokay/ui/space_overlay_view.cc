@@ -35,8 +35,13 @@ namespace {
 // Sampled from ego lite's floating control pill (legacy-ego-controller crop).
 constexpr SkColor kPillFill = SkColorSetRGB(0x3C, 0x3E, 0x40);
 constexpr SkColor kStatusBlue = SkColorSetRGB(0x8A, 0xB4, 0xF8);
-constexpr SkColor kTakeOverFill = SkColorSetRGB(0xE8, 0xEA, 0xED);
-constexpr SkColor kTakeOverText = SkColorSetRGB(0x20, 0x21, 0x24);
+// hn-bottom's Take over plate is a gray step above the pill, not a light
+// chip. Pill center in that JPEG is (70,71,69); the plate away from the
+// glyphs is (100,100,98), about +30. The live capture darkens this plate
+// a few levels more than the pill, so the authored color sits a step
+// above the +30 shift onto kPillFill.
+constexpr SkColor kTakeOverFill = SkColorSetRGB(0x5E, 0x5F, 0x61);
+constexpr SkColor kTakeOverText = SK_ColorWHITE;
 // Stop is the pak word in the error red, not a filled capsule. hn-bottom.png
 // keeps pill gray (#696A67 in that JPEG) through the whole control; the only
 // red pixels are the glyphs. #F28B82 is the same palette entry ego stores at
@@ -46,9 +51,13 @@ constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
 
 constexpr int kPillBottomMargin = 18;
 constexpr int kPillSideMargin = 24;
-// hn-bottom.png is 2x. The takeover chip's light rows are about 27 px tall,
-// so the hit target is a short capsule, not a 28 dip one.
-constexpr int kButtonCornerRadius = 8;
+// Take over's background helper is called with radius 12 (fmov s0, #12
+// at 0x4492a68). The plate in hn-bottom runs about y364..y444, 81 px at
+// 2x. Vertical inset 13 paints an 83 px plate on the live 2x capture.
+// Horizontal inset stays 10, matching the empty border at 0x4492898.
+constexpr int kButtonCornerRadius = 12;
+constexpr int kTakeOverInsetH = 10;
+constexpr int kTakeOverInsetV = 13;
 // The same crop's left edge matches a 48 px quarter-circle (24 dip). Its
 // two-line pill is y331..475, 145 px. Vertical insets and the title size
 // below are what make a two-line pill land on that height; a third line
@@ -61,6 +70,10 @@ constexpr int kTitleSizeDelta = 4;
 // luminance threshold is 44 px and a 28 dip slot renders 38 px. 32 dip
 // scales that ink onto the crop.
 constexpr int kIconDip = 32;
+// Pause bars sit in their own 20 dip slot left of the sparkle. The slot
+// matches a 20-canvas pause glyph so the empty padding on its right,
+// plus the row gap, lands on the gap in hn-bottom.
+constexpr int kPauseSlotDip = 20;
 
 // Straight left edge of ego-lite-hn-space-live.webp (y=280..700). The wash
 // runs x16..x46, 2px per stop, and the page itself starts at x48. Pak has
@@ -97,6 +110,74 @@ class AgentTaskIconView : public views::View {
 
 BEGIN_METADATA(AgentTaskIconView)
 END_METADATA
+
+// Two vertical bars to the left of the sparkle in hn-bottom.png. They are
+// not part of kAgentTaskBarIcon. Bright cores are about 4 px wide and 24 px
+// tall at 2x, with about 6 px between them, so on the 20 dip slot that is
+// a 2 by 12 dip bar and a 3 dip gap. The right edge sits at 14.5, which is
+// where a 20-canvas pause glyph ends, and that is the gap to the sparkle.
+class PauseBarsView : public views::View {
+  METADATA_HEADER(PauseBarsView, views::View)
+
+ public:
+  PauseBarsView() {
+    SetPreferredSize(gfx::Size(kPauseSlotDip, kPauseSlotDip));
+    SetCanProcessEventsWithinSubtree(false);
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    const float scale = static_cast<float>(width()) / 20.f;
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    // Same white as the sparkle. The JPEG cores land near (116,117,114)
+    // because a 2 dip bar never fills a pixel the way the sparkle does.
+    flags.setColor(SK_ColorWHITE);
+    DrawBar(canvas, flags, scale, 7.5f);
+    DrawBar(canvas, flags, scale, 12.5f);
+  }
+
+ private:
+  static void DrawBar(gfx::Canvas* canvas,
+                      const cc::PaintFlags& flags,
+                      float scale,
+                      float x) {
+    constexpr float kBarWidth = 2.f;
+    constexpr float kBarHeight = 12.f;
+    constexpr float kBarTop = 4.f;
+    canvas->DrawRoundRect(
+        gfx::RectF(x * scale, kBarTop * scale, kBarWidth * scale,
+                   kBarHeight * scale),
+        (kBarWidth * scale) / 2.f, flags);
+  }
+};
+
+BEGIN_METADATA(PauseBarsView)
+END_METADATA
+
+// The two-line row at 14/15 dip insets measures 144 px. hn-bottom's band is
+// 145. Views layout is integer DIP, so the plate is painted one physical
+// pixel shorter than the view and the extra dip of the view is empty.
+// color() stays opaque so Label's subpixel DCHECK accepts the pill layer.
+class PillBackground : public views::Background {
+ public:
+  PillBackground() { set_color(kPillFill); }
+
+  void Paint(gfx::Canvas* canvas, views::View* view) const override {
+    const float scale = std::max(canvas->image_scale(), 1.f);
+    const float painted_height =
+        static_cast<float>(view->height()) - (1.f / scale);
+    if (painted_height <= 0.f || view->width() <= 0) {
+      return;
+    }
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setStyle(cc::PaintFlags::kFill_Style);
+    flags.setColor(kPillFill);
+    canvas->DrawRoundRect(
+        gfx::RectF(0.f, 0.f, static_cast<float>(view->width()), painted_height),
+        static_cast<float>(kPillCornerRadius), flags);
+  }
+};
 
 // Soft blue edge around the page while the agent is actually driving.
 class SpaceEdgeView : public views::View {
@@ -156,16 +237,19 @@ views::Label* MakePillLabel(views::View* parent, SkColor color, bool medium) {
 
 void StylePillButton(views::LabelButton* button, SkColor fill, SkColor text) {
   button->SetEnabledTextColors(text);
+  // An inactive window paints STATE_DISABLED and would gray the label out.
+  button->SetTextColor(views::Button::STATE_DISABLED, text);
   button->SetBackground(
       views::CreateRoundedRectBackground(fill, kButtonCornerRadius));
-  // hn-bottom's Take over chip is ~27 px tall at 2x. A 6 dip vertical pad
-  // made a 56 px capsule.
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 12)));
+  // Horizontal 10 matches ego's empty border. Vertical 13 is the inset
+  // that measured 83 px in the 2x capture, next to the crop's 81 px.
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(
+      kTakeOverInsetV, kTakeOverInsetH, kTakeOverInsetV, kTakeOverInsetH)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
-// Ego's Stop sits on the pill fill. Same insets as the takeover chip so the
-// word stays on that line, without a second rounded rect.
+// Ego's Stop sits on the pill fill. No second rounded rect; the word stays
+// on the text line.
 void StyleStopLabel(views::LabelButton* button) {
   button->SetEnabledTextColors(kStopText);
   // An inactive window paints STATE_DISABLED. The enabled-only setter would
@@ -244,16 +328,16 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   pill_ = AddChildView(std::make_unique<views::View>());
   pill_->SetPaintToLayer();
   pill_->layer()->SetFillsBoundsOpaquely(false);
-  pill_->SetBackground(
-      views::CreateRoundedRectBackground(kPillFill, kPillCornerRadius));
-  // 14 dip vertical: two-line hn-bottom pill is 145 px at 2x, and 8 dip left
-  // the live two-line pill at 112 px. 2 dip between the text lines is the
-  // extra gap between ego's title ink and the status ink.
+  pill_->SetBackground(std::make_unique<PillBackground>());
+  // hn-bottom's two-line pill is y331..475, 145 px. 14/15 dip insets
+  // measured 144. PillBackground paints one physical pixel less than the
+  // view, and Layout adds the dip that holds that pixel.
   auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(14, 12),
-      8));
+      views::BoxLayout::Orientation::kHorizontal,
+      gfx::Insets::TLBR(14, 12, 15, 12), 8));
   row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
+  pill_->AddChildView(std::make_unique<PauseBarsView>());
   task_icon_ = pill_->AddChildView(std::make_unique<AgentTaskIconView>());
   status_ring_ = pill_->AddChildView(std::make_unique<TaskStatusRingView>());
 
@@ -391,7 +475,7 @@ void SpaceOverlayView::UpdatePillChrome() {
     return;
   }
   const float radius = static_cast<float>(kPillCornerRadius);
-  pill_->SetBackground(views::CreateRoundedRectBackground(kPillFill, radius));
+  pill_->SetBackground(std::make_unique<PillBackground>());
   if (pill_->layer()) {
     pill_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(radius));
   }
@@ -406,7 +490,9 @@ void SpaceOverlayView::Layout(PassKey) {
     const gfx::Size preferred = pill_->GetPreferredSize();
     const int max_width = std::max(120, bounds.width() - kPillSideMargin * 2);
     const int width = std::min(preferred.width(), max_width);
-    const int height = std::max(preferred.height(), 48);
+    // +1 dip is the slot for the physical pixel PillBackground leaves
+    // unpainted, so a 144 px row becomes 145.
+    const int height = std::max(preferred.height(), 48) + 1;
     const int x = bounds.x() + (bounds.width() - width) / 2;
     const int y = bounds.bottom() - height - kPillBottomMargin;
     UpdatePillChrome();
