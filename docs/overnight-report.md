@@ -198,7 +198,7 @@ Ring and device-chooser slice (`scripts/phase1-ring-device-smoke.mjs`, `/tmp/bro
 
 Chromium has no product launch flag that fakes Bluetooth, USB, serial, or HID. `--use-fake-device-for-media-stream` is camera/microphone only and was not used here. This Mac had real devices, so all four choosers were clicked live. None of the four was left unexercised.
 
-Control-surface slice (`scripts/phase1-control-surface-smoke.mjs`, `/tmp/browseokay-control-smoke/results.json`). Proxy inherit. Encryption on. No `--disable-features`. Verdict **PASS** on the 2026-11-02 ~01:20 rebuild (running, handoff, done, and a real stop click; `stop-after.png` is 2200×1800). Comparison of this build against `hn-bottom.png`: `/tmp/browseokay-control-smoke/pill-colors-vs-ego.png`. Earlier path/wash shot remains `/tmp/browseokay-control-smoke/icons-edge-vs-ego.png`.
+Control-surface slice (`scripts/phase1-control-surface-smoke.mjs`, `/tmp/browseokay-control-smoke/results.json`). Proxy inherit. Encryption on. No `--disable-features`. Verdict **PASS** on the 2026-11-02 ~01:32 rebuild (running, handoff, done, and a real stop click; captures are 2200×1800). Row comparison against `hn-bottom.png`: `/tmp/browseokay-control-smoke/pill-rows-vs-ego.png`. Earlier color shot remains `/tmp/browseokay-control-smoke/pill-colors-vs-ego.png`.
 
 | Check | Result |
 |-------|--------|
