@@ -53,11 +53,14 @@ constexpr int kPillBottomMargin = 18;
 constexpr int kPillSideMargin = 24;
 // Take over's background helper is called with radius 12 (fmov s0, #12
 // at 0x4492a68). The plate in hn-bottom runs about y364..y444, 81 px at
-// 2x. Vertical inset 13 paints an 83 px plate on the live 2x capture.
+// 2x. Equal 13 dip insets painted 83 px; dropping one bottom dip left 82.
+// The plate is then painted one physical pixel short of the button.
 // Horizontal inset stays 10, matching the empty border at 0x4492898.
+// The Chinese label is not padded out to the English "Take over" width.
 constexpr int kButtonCornerRadius = 12;
 constexpr int kTakeOverInsetH = 10;
-constexpr int kTakeOverInsetV = 13;
+constexpr int kTakeOverInsetTop = 13;
+constexpr int kTakeOverInsetBottom = 12;
 // The same crop's left edge matches a 48 px quarter-circle (24 dip). Its
 // two-line pill is y331..475, 145 px. Vertical insets and the title size
 // below are what make a two-line pill land on that height; a third line
@@ -179,6 +182,29 @@ class PillBackground : public views::Background {
   }
 };
 
+// 13/12 dip insets measured 82 px. hn-bottom's plate is 81. The rounded
+// rect stops one physical pixel above the button's bottom edge.
+class TakeOverPlateBackground : public views::Background {
+ public:
+  explicit TakeOverPlateBackground(SkColor color) { set_color(color); }
+
+  void Paint(gfx::Canvas* canvas, views::View* view) const override {
+    const float scale = std::max(canvas->image_scale(), 1.f);
+    const float painted_height =
+        static_cast<float>(view->height()) - (1.f / scale);
+    if (painted_height <= 0.f || view->width() <= 0) {
+      return;
+    }
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setStyle(cc::PaintFlags::kFill_Style);
+    flags.setColor(color().ResolveToSkColor(view->GetColorProvider()));
+    canvas->DrawRoundRect(
+        gfx::RectF(0.f, 0.f, static_cast<float>(view->width()), painted_height),
+        static_cast<float>(kButtonCornerRadius), flags);
+  }
+};
+
 // Soft blue edge around the page while the agent is actually driving.
 class SpaceEdgeView : public views::View {
   METADATA_HEADER(SpaceEdgeView, views::View)
@@ -239,12 +265,12 @@ void StylePillButton(views::LabelButton* button, SkColor fill, SkColor text) {
   button->SetEnabledTextColors(text);
   // An inactive window paints STATE_DISABLED and would gray the label out.
   button->SetTextColor(views::Button::STATE_DISABLED, text);
-  button->SetBackground(
-      views::CreateRoundedRectBackground(fill, kButtonCornerRadius));
-  // Horizontal 10 matches ego's empty border. Vertical 13 is the inset
-  // that measured 83 px in the 2x capture, next to the crop's 81 px.
+  button->SetBackground(std::make_unique<TakeOverPlateBackground>(fill));
+  // Horizontal 10 matches ego's empty border. Top 13 and bottom 12, then
+  // one unpainted physical pixel, are what the 82 px plate was short.
   button->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(
-      kTakeOverInsetV, kTakeOverInsetH, kTakeOverInsetV, kTakeOverInsetH)));
+      kTakeOverInsetTop, kTakeOverInsetH, kTakeOverInsetBottom,
+      kTakeOverInsetH)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
