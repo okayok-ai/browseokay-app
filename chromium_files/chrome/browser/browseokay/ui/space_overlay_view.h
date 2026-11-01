@@ -17,6 +17,8 @@ class LabelButton;
 
 namespace browseokay {
 
+class TaskStatusRingView;
+
 class Space;
 
 // Child of the browser contents region for agent-owned Space windows.
@@ -54,8 +56,13 @@ class SpaceOverlayView : public views::View, public views::ViewObserver {
   base::ScopedObservation<views::View, views::ViewObserver> parent_observation_{
       this};
   raw_ptr<views::View> control_bar_ = nullptr;
+  raw_ptr<views::View> control_line_ = nullptr;
+  raw_ptr<views::View> task_line_ = nullptr;
   raw_ptr<views::Label> status_label_ = nullptr;
+  raw_ptr<views::Label> task_title_ = nullptr;
+  raw_ptr<views::Label> task_state_ = nullptr;
   raw_ptr<views::LabelButton> takeover_button_ = nullptr;
+  raw_ptr<TaskStatusRingView> status_ring_ = nullptr;
   raw_ptr<views::View> mouse_ring_ = nullptr;
   base::OneShotTimer mouse_hide_timer_;
 };

@@ -33,10 +33,13 @@ source_set("browseokay") {
     "ui/space_overlay_hooks.h",
     "ui/space_overlay_view.cc",
     "ui/space_overlay_view.h",
+    "ui/task_status_ring_view.cc",
+    "ui/task_status_ring_view.h",
   ]
 
   deps = [
     "//base",
+    "//cc/paint",
     "//chrome/app:generated_resources",
     "//chrome/browser:browser_process",
     "//chrome/browser/profiles:profile",
@@ -55,6 +58,7 @@ source_set("browseokay") {
     "//net",
     "//skia",
     "//ui/base",
+    "//ui/color:color_headers",
     "//ui/base/mojom:ui_base_types",
     "//ui/gfx",
     "//ui/views",

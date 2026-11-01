@@ -186,7 +186,19 @@ Follow-up slice (`scripts/phase1-handoff-smoke.mjs`, `/tmp/browseokay-handoff-sm
 
 Camera and microphone are `PermissionRequestManager` requests (`kCameraStream` / `kMicStream`), not `ShowDeviceChooserDialog`. A chooser whose title contains camera/microphone/摄像头/麦克风 uses the same reason keys. Without a fake device, `getUserMedia` returned `NotFoundError` and did not hand off.
 
-Not claimed: full ego parity. The bar is the existing top overlay with ego lite copy (pak 60068–60071, 60084). `setAgentTaskState` text still replaces the agent status when set. Mouse ring is unchanged. No task-status ring.
+Ring and device-chooser slice (`scripts/phase1-ring-device-smoke.mjs`, `/tmp/browseokay-ring-smoke/results.json`). Proxy inherit. Encryption on. No `--disable-features`. Verdict **PASS**.
+
+| Check | Result |
+|-------|--------|
+| Ring + `setAgentTaskState` | **PASS** — row 1 stays **Agent 正在控制** / **接管**. Row 2 shows the 180° task ring, **Agent 任务**, and `Waiting for checkout page`. `setAgentTaskState` returned `1 state updated.` and did not replace the sentence |
+| Bluetooth click | **PASS** — `{error:"bluetooth", error_code:"EGO_TASK_SPACE_USER_IN_CONTROL"}`. Chooser `example.com 希望与以下所选设备配对` listed real nearby devices (AirPods, Beats, iPhone, MacBook Air, and others). Bar **需要你处理** / **交还给 Agent**, subtitle **正在浏览网页** |
+| USB click | **PASS** — `{error:"usb", error_code:"EGO_TASK_SPACE_USER_IN_CONTROL"}`. `example.org 希望连接到以下所选设备` listed Air100 V3 Dongle and Inphic KP 8K |
+| Serial click | **PASS** — `{error:"serial", error_code:"EGO_TASK_SPACE_USER_IN_CONTROL"}`. `example.net 想连接到串行端口` listed `cu.Bluetooth-Incoming-Port` and `cu.debug-console` |
+| HID click | **PASS** — `{error:"hid", error_code:"EGO_TASK_SPACE_USER_IN_CONTROL"}`. `www.iana.org 想连接到 HID 设备` listed Inphic KP 8K, Air100 V3 Dongle, Headset, wakehint, and BTM |
+
+Chromium has no product launch flag that fakes Bluetooth, USB, serial, or HID. `--use-fake-device-for-media-stream` is camera/microphone only and was not used here. This Mac had real devices, so all four choosers were clicked live. None of the four was left unexercised.
+
+Not claimed: full ego parity. The window ring follows ego `TaskStatusRingView` OnPaint (stroke 2.8 dip, inset by half the stroke, dim track, 180° arc, one revolution per 2s) inside a 16 dip box; the binary did not expose a size literal. That window ring does not switch to the task-list done icon. Task-list Running / Done / Failed, the Stop button, and the rest of ego chrome are still out of scope. Mouse ring is unchanged.
 
 ### SpaceService H3 (earlier)
 
@@ -218,7 +230,7 @@ Not claimed: full ego parity. The bar is the existing top overlay with ego lite 
 | D15 | Snapshot text is APC-derived ego-like tree; not bit-identical to ego AX serializer | **Shape/golden fixture PASS overnight** (heading/button/link/textbox). Bit-identical AX text still out of scope / morning compare vs ego if needed |
 | D16 | Overnight https hang under Clash. Fixed: smoke inherits system proxy (no default `--no-proxy-server`). Clash-ON inherit **PASS** (`Example Domain`, len=1135) | Gate closed; prefer inherit / explicit proxy |
 | D17 | Browser `selected_space_id` is process-global (one dispatcher) across UDS connections | Matches ego process-level selection; connection-local = Phase 2 §7 |
-| D18 | Device chooser reason uses title substring map (no RTTI/`dynamic_cast` in Chromium) | Faithful ego keys; brittle if chooser copy changes |
+| D18 | Device chooser reason uses title substring map (no RTTI/`dynamic_cast` in Chromium). zh-CN bluetooth/usb titles omit the English device word; serial and HID are matched before generic “连接” | Live click PASS for bluetooth, usb, serial, hid. Brittle if chooser copy changes |
 | D19 | ~~EncryptSessionStorage disabled in smoke~~ | **closed on this Mac.** `crypto/apple/keychain_v2.mm` fails closed if Keychain would show UI. Restart smoke with encryption on PASS. `SessionRestoreInfobar` is enabled again; the 20:50 restart did not hang |
 
 ## Task breakdown (Mac)

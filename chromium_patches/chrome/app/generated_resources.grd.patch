@@ -1,8 +1,8 @@
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index 4d72289fef..a94aebafeb 100644
+index 4d72289fef..6a8de09129 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -16054,6 +16054,24 @@ Please help our engineers fix this problem. Tell us what happened right before y
+@@ -16054,6 +16054,30 @@ Please help our engineers fix this problem. Tell us what happened right before y
          <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
            New Window
          </message>
@@ -23,6 +23,12 @@ index 4d72289fef..a94aebafeb 100644
 +        </message>
 +        <message name="IDS_BROWSEOKAY_NEED_YOUR_ACTION" desc="Space overlay status when a permission or device prompt needs the user.">
 +          Need your action
++        </message>
++        <message name="IDS_BROWSEOKAY_AGENT_TASK" desc="Space overlay title beside the ego task-status ring.">
++          Agent task
++        </message>
++        <message name="IDS_BROWSEOKAY_BROWSING_THE_WEB" desc="Space overlay subtitle when setAgentTaskState has no text.">
++          Browsing the web
 +        </message>
          <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
            New Incognito Window
