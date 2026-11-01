@@ -46,14 +46,21 @@ constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
 
 constexpr int kPillBottomMargin = 18;
 constexpr int kPillSideMargin = 24;
-constexpr int kButtonHeight = 28;
-// hn-bottom.png is a 2x crop of the live pill. The left edge matches a
-// 48 px quarter-circle, so the corner is 24 dip. The pill is about 146 px
-// tall there; height/2 would still be inset at 40 px from the top, and the
-// crop is already flat.
+// hn-bottom.png is 2x. The takeover chip's light rows are about 27 px tall,
+// so the hit target is a short capsule, not a 28 dip one.
+constexpr int kButtonCornerRadius = 8;
+// The same crop's left edge matches a 48 px quarter-circle (24 dip). Its
+// two-line pill is y331..475, 145 px. Vertical insets and the title size
+// below are what make a two-line pill land on that height; a third line
+// only adds its own label.
 constexpr int kPillCornerRadius = 24;
-// ego's bar paint site passes 28 dip for kAgentTaskBarIcon.
-constexpr int kIconDip = 28;
+// Title cap in that crop is ~24 px (12 dip). Default UI is 13 px; +4 reaches
+// a cap near 12 dip. The status line stays the default size (~22 px ink).
+constexpr int kTitleSizeDelta = 4;
+// The bar paint site passes 28 dip, but hn-bottom's sparkle at the same
+// luminance threshold is 44 px and a 28 dip slot renders 38 px. 32 dip
+// scales that ink onto the crop.
+constexpr int kIconDip = 32;
 
 // Straight left edge of ego-lite-hn-space-live.webp (y=280..700). The wash
 // runs x16..x46, 2px per stop, and the page itself starts at x48. Pak has
@@ -138,7 +145,8 @@ views::Label* MakePillLabel(views::View* parent, SkColor color, bool medium) {
   label->SetElideBehavior(gfx::ELIDE_TAIL);
   // Title is the heavier white line in ego's pill; the status line stays
   // the default UI size.
-  gfx::FontList font = gfx::FontList().DeriveWithSizeDelta(medium ? 2 : 0);
+  gfx::FontList font =
+      gfx::FontList().DeriveWithSizeDelta(medium ? kTitleSizeDelta : 0);
   if (medium) {
     font = font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
   }
@@ -149,9 +157,10 @@ views::Label* MakePillLabel(views::View* parent, SkColor color, bool medium) {
 void StylePillButton(views::LabelButton* button, SkColor fill, SkColor text) {
   button->SetEnabledTextColors(text);
   button->SetBackground(
-      views::CreateRoundedRectBackground(fill, kButtonHeight / 2.f));
-  // Vertical padding plus the label line reaches ego's ~28 dip pill buttons.
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 14)));
+      views::CreateRoundedRectBackground(fill, kButtonCornerRadius));
+  // hn-bottom's Take over chip is ~27 px tall at 2x. A 6 dip vertical pad
+  // made a 56 px capsule.
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 12)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
@@ -163,7 +172,7 @@ void StyleStopLabel(views::LabelButton* button) {
   // leave the theme gray, which disappears on the pill.
   button->SetTextColor(views::Button::STATE_DISABLED, kStopText);
   button->SetBackground(nullptr);
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 8)));
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 8)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
@@ -237,8 +246,12 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   pill_->layer()->SetFillsBoundsOpaquely(false);
   pill_->SetBackground(
       views::CreateRoundedRectBackground(kPillFill, kPillCornerRadius));
+  // 14 dip vertical: two-line hn-bottom pill is 145 px at 2x, and 8 dip left
+  // the live two-line pill at 112 px. 2 dip between the text lines is the
+  // extra gap between ego's title ink and the status ink.
   auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(8, 12), 8));
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(14, 12),
+      8));
   row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
   task_icon_ = pill_->AddChildView(std::make_unique<AgentTaskIconView>());
@@ -246,7 +259,7 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
 
   auto* text = pill_->AddChildView(std::make_unique<views::View>());
   auto* text_col = text->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 0));
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
   title_label_ = MakePillLabel(text, SK_ColorWHITE, true);
   status_label_ = MakePillLabel(text, kStatusBlue, false);
   task_state_ = MakePillLabel(text, kTaskStateText, false);

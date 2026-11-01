@@ -2,7 +2,7 @@
 
 **Host:** LOCAL Mac Mini · `/Volumes/Data1/workspace/okayok`  
 **Started:** 2026-11-01 ~00:48 CST  
-**Updated:** 2026-11-02 ~01:25 CST
+**Updated:** 2026-11-02 ~01:35 CST
 **Constraints:** no push · no user questions · website = separate worker  
 **This machine owns:** **Mac Mini track**  
 **Windows track:** runs **separately in parallel** (another worker/owner) — Mac does not block on Win; Win does not block on Mac. Sync only via Git later (still **no push tonight**).
@@ -202,13 +202,13 @@ Control-surface slice (`scripts/phase1-control-surface-smoke.mjs`, `/tmp/browseo
 
 | Check | Result |
 |-------|--------|
-| Running pill | **PASS** — bottom pill, space name, blue **Agent 正在控制**, task line `Waiting for checkout page` on its own row, **接管**, red **终止任务** text (no filled capsule), `kAgentTaskBarIcon` at 28 dip in `#FFFFFFFF`, 16 dip ring, 32 dip page-edge wash. Corner is 24 dip: the live left edge matches a 48 px quarter-circle. With the third line the pill is 152 px (76 dip) tall |
+| Running pill | **PASS** — three lines, 186 px tall (`running.png` y1578..1763). That is the 142 px two-line pill plus 44 px for the task line. Blue **Agent 正在控制**, task line on its own row, **接管**, red **终止任务** text. Sparkle ink is 44×45 px, same box as `hn-bottom` at luminance 230. Corner still 24 dip |
 | `handOff` | **PASS** — edge drops, **你正在控制**, button **交还给 Agent**, task line stays |
-| `completeTaskSpace` | **PASS** — `kTaskStatusDoneIcon` at 20 dip. Light mode paints `#B2000000`; the disc is 24×24 px and its darkest pixel is `#101011`. The check is the even-odd hole. **已完成** stays `#81C995`. **终止任务** hidden |
+| `completeTaskSpace` | **PASS** — two-line pill is 142 px (`done.png` y1622..1763). `hn-bottom` two-line pill is 145 px (y331..475). `kTaskStatusDoneIcon` at 20 dip, light mode `#B2000000`. **已完成** stays `#81C995`. **终止任务** hidden |
 | Stop click | **PASS** — real window click (not CDP) on the red **终止任务** word (`clicked 1490.0 945.5 red=279`). Pill shows `kErrorIcon` in `#8C000000` (32×32 px, darkest `#181819` on pill `#353638`) and **已失败**. **终止任务** is gone. **接管** stays |
 | Page edge | **PASS** — 16 stops sampled from `ego-lite-hn-space-live.webp` x16..x46, 2 dip each. Live capture ramps about 64 px (32 dip) from `#99B5E3` into the page at `#EBEBEB`, not a 12 dip `#9EC0F9` stroke |
 
-Color ids, from ego's mixer, not from the screenshot: 1700 is the SkColor literal `#FFFFFFFF` (key `0x39e3e5c`, thunk `0x26261e0`). 1695 is `SetAlpha(1694, 0xB2)` (thunk `0x3d652dc`); 1694 is white in dark mode and black otherwise (`0x39e36c4`), so this Mac's light scheme paints `#B2000000`. 1858 is the SkColor literal `#8C000000` (key `0x397b68c`, same thunk). Fill reads `#353638` from `#3C3E40`. Take over is a light capsule (`#E8EAED` / dark text). Stop is the pak word in `#F28B82` (palette entry `0xd73f4cc`, same family as status `#8AB4F8` / `#81C995`); `hn-bottom.png` shows that word on pill gray, and the old filled `#E25C4A` capsule is gone. Title stays semibold, two points above the status line. Icon paint sizes stay the binary immediates (28 dip bar, 20 dip marks). This is not a pixel match: ego's two-line `hn-bottom` pill is about 135–146 px tall, and its JPEG Stop glyphs are softer than `#F28B82`. Pak strings on the pill: 60066 Agent 任务, 60067 is not the window sentence (see gaps), 60068 你正在控制, 60069 Agent 正在控制, 60070 接管, 60071 交还给 Agent, 60072 终止任务, 60084 需要你处理, 60085 已完成, 60086 已失败.
+Row metrics after the color slice, measured on this rebuild: vertical inset 14 dip, 2 dip between text lines, title size-delta +4 (cap about 22 px at 2x; ego's title ink is about 24 px). Two-line height 142 px versus ego 145 px. Three-line height 186 px, which is those 142 px plus one line. Corner stays 24 dip; the live left edge still matches a 48 px quarter-circle. Sparkle paint is 32 dip so the ink matches the crop's 44×45 px (the paint site immediate is 28 dip, and that slot was rendering 38 px). Take over fill at one interior column is 18 px tall (`#E5E7EA`); ego's light rows in the JPEG are about 18–27 px. Comparison: `/tmp/browseokay-control-smoke/pill-rows-vs-ego.png`. This is not a pixel match. The 3 px height gap, the JPEG on ego's chip, and ego's pause bars to the left of the sparkle are still visible in that image. Pak strings on the pill are unchanged.
 
 Not claimed: full ego parity. Remaining items, each with the blocker:
 
