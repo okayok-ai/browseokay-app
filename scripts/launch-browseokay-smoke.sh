@@ -105,7 +105,7 @@ launch_cmd=(
   --user-data-dir="$UDD"
   --no-first-run
   --no-default-browser-check
-  --disable-features=EncryptSessionStorage,SessionRestoreInfobar
+  --disable-features=SessionRestoreInfobar
 )
 if ((${#proxy_args[@]})); then
   launch_cmd+=("${proxy_args[@]}")
@@ -118,7 +118,9 @@ if (($#)); then
 fi
 
 # Keep parent alive so SIGHUP does not kill the browser.
-# D19 workaround kept until EncryptSessionStorage root-cause is fixed.
+# EncryptSessionStorage stays on. Keychain queries fail closed if UI auth
+# would block startup (crypto/apple/keychain_v2.mm). SessionRestoreInfobar
+# stays disabled so a restored window is not covered by that infobar.
 nohup "${launch_cmd[@]}" \
   >"$LOGDIR/chrome-out.log" 2>"$LOGDIR/chrome-err.log" &
 echo $! >"$LOGDIR/chrome.pid"

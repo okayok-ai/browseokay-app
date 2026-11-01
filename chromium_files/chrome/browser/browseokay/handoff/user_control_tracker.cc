@@ -12,6 +12,23 @@
 #include "content/public/browser/web_contents.h"
 
 namespace browseokay {
+
+std::string EgoControlErrorMessage(const std::string& reason) {
+  // Keys the ego SDK maps in nativeErrorText.
+  static constexpr const char* kKeys[] = {
+      "notifications", "location",           "camera",
+      "microphone",    "pan_tilt_zoom_microphone", "midi",
+      "bluetooth",     "usb",                "serial",
+      "hid",           "protocol_handler",   "manual_takeover",
+  };
+  for (const char* key : kKeys) {
+    if (reason == key) {
+      return reason;
+    }
+  }
+  return "Task space is under user control";
+}
+
 namespace {
 
 // Map Chrome RequestType → ego USER_CONTROL_REASON keys (ego-errors.ts).
@@ -91,6 +108,14 @@ void UserControlTracker::OnTabStripModelChanged(
     UntrackWebContents(replace->old_contents);
     TrackWebContents(replace->new_contents);
   }
+}
+
+void UserControlTracker::OnPromptCreationFailedHiddenTab() {
+  OnPromptAdded();
+}
+
+void UserControlTracker::OnPromptRecreateViewFailed() {
+  OnPromptAdded();
 }
 
 void UserControlTracker::OnPromptAdded() {

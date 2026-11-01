@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
@@ -46,6 +47,9 @@ class SpaceDevToolsClient : public content::DevToolsAgentHostClient {
   void DispatchToSession(const std::string& session_id,
                          const std::string& json_message);
 
+  // Open Page.javascriptDialog* events, replayed after the next Page.enable.
+  void ReplayOpenDialogs(const std::string& session_id);
+
   // Detach all hosts (Space closing). Does not require sinks.
   void ForceDetachAll();
 
@@ -64,12 +68,21 @@ class SpaceDevToolsClient : public content::DevToolsAgentHostClient {
   std::string GetTypeForMetrics() override;
 
  private:
+  struct OpenDialog {
+    std::string session_id;
+    std::string json;
+  };
+
   void FanOut(const std::string& json);
+  void NoteDialogEvent(const std::string& session_id,
+                       const std::string& method,
+                       const std::string& json);
   std::string AllocateSessionId();
   std::string SessionIdForHost(content::DevToolsAgentHost* host) const;
 
   int next_session_seq_ = 1;
   std::map<std::string, scoped_refptr<content::DevToolsAgentHost>> sessions_;
+  std::vector<OpenDialog> open_dialogs_;
   std::set<raw_ptr<Sink>> sinks_;
   base::WeakPtrFactory<SpaceDevToolsClient> weak_factory_{this};
 };

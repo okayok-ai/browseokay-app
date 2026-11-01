@@ -16,6 +16,7 @@
 
 class BrowserWindowInterface;
 class Profile;
+struct NavigateParams;
 
 namespace content {
 class WebContents;
@@ -77,6 +78,12 @@ class SpaceService {
 
   // Called when a BrowserWindowInterface registered to a Space is destroyed.
   void OnSpaceBrowserClosed(int id);
+
+  // File > New Space. User-owned window, shown and activated.
+  BrowserWindowInterface* CreateUserSpace(Profile* profile);
+
+  // Keep window.open / new-window navigations inside the Space window.
+  void ContainSpaceNavigation(NavigateParams* params);
 
   // Persist / restore Space ids via SessionService window extra_data (§5.4).
   void PersistSpace(const Space& space);

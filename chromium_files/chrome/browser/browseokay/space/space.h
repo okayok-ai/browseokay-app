@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/callback_list.h"
+#include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/values.h"
 
@@ -23,6 +24,14 @@ namespace browseokay {
 class SpaceDevToolsClient;
 class SpaceOverlayView;
 class UserControlTracker;
+
+// Where a Space writes downloads. Default is the Space-private directory.
+enum class SpaceDownloadBehavior {
+  kDefault,
+  kAllow,
+  kAllowAndName,
+  kDeny,
+};
 
 // Ownership mirrors ego: "agent" | "user". created_by is sticky.
 class Space {
@@ -67,6 +76,17 @@ class Space {
   void SetUserInControl(bool in_control, std::string reason = {});
   void SetAgentTaskState(std::string state);
 
+  // Download policy is per Space so one invocation cannot retarget another.
+  void SetDownloadBehavior(SpaceDownloadBehavior behavior, std::string path);
+  SpaceDownloadBehavior download_behavior() const { return download_behavior_; }
+  const std::string& explicit_download_path() const {
+    return explicit_download_path_;
+  }
+  void SetPrivateDownloadDirectory(base::FilePath directory);
+  const base::FilePath& private_download_directory() const {
+    return private_download_directory_;
+  }
+
   // Serializes one listTaskSpaces entry.
   base::DictValue ToListEntry() const;
 
@@ -88,6 +108,9 @@ class Space {
   bool user_in_control_ = false;
   std::string user_in_control_reason_;
   std::string agent_task_state_;
+  SpaceDownloadBehavior download_behavior_ = SpaceDownloadBehavior::kDefault;
+  std::string explicit_download_path_;
+  base::FilePath private_download_directory_;
   raw_ptr<BrowserWindowInterface> browser_ = nullptr;
   base::CallbackListSubscription browser_closed_subscription_;
   // Owned by Space so AttachClient survives AgentConnection disconnect (§5.3).

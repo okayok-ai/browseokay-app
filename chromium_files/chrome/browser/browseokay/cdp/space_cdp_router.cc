@@ -8,6 +8,7 @@
 #include "base/json/json_writer.h"
 #include "base/strings/string_number_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/download/space_download.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -131,6 +132,18 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
       session_id_ptr ? std::optional<std::string>(*session_id_ptr)
                      : std::nullopt;
 
+  // Page.setDownloadBehavior is session-scoped in CDP but profile-wide in
+  // content. Keep it on the Space so Spaces do not clobber each other.
+  if (method && *method == "Page.setDownloadBehavior") {
+    ApplySpaceDownloadBehavior(space, dict);
+    if (id.has_value()) {
+      PushJsonToSinks(
+          space, MakeCdpSuccess(*id, base::DictValue(), session_id));
+    }
+    result.ok = true;
+    return result;
+  }
+
   // Session-scoped messages → forward to attached host (content handles domains).
   if (session_id.has_value() &&
       space.devtools_client().HasSession(*session_id)) {
@@ -176,9 +189,19 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
     return result;
   }
 
-  if (*method == "Browser.setDownloadBehavior" ||
-      *method == "Browser.cancelDownload") {
-    // M1: acknowledge; per-Space download isolation is M3.
+  if (*method == "Browser.setDownloadBehavior") {
+    ApplySpaceDownloadBehavior(space, dict);
+    reply_ok(base::DictValue());
+    return result;
+  }
+
+  if (*method == "Browser.cancelDownload") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* guid = params ? params->FindString("guid") : nullptr;
+    if (!guid || !CancelSpaceDownload(space, *guid)) {
+      reply_err(kCdpInternalError, "Download not found");
+      return result;
+    }
     reply_ok(base::DictValue());
     return result;
   }

@@ -2,10 +2,14 @@
 
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
+#include "base/task/sequenced_task_runner.h"
+
 #include "base/containers/span.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
@@ -101,6 +105,16 @@ void SpaceDevToolsClient::DispatchToSession(const std::string& session_id,
   std::string to_send = json_message;
   if (parsed && parsed->is_dict()) {
     base::DictValue& dict = parsed->GetDict();
+    const std::string* method = dict.FindString("method");
+    if (method && *method == "Page.enable") {
+      // Replay before the renderer answers. An open modal blocks the page
+      // agent, so the enable response may never arrive until the dialog is
+      // handled — and the next invocation needs the opening event first.
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(&SpaceDevToolsClient::ReplayOpenDialogs,
+                         weak_factory_.GetWeakPtr(), session_id));
+    }
     const std::string* sid = dict.FindString("sessionId");
     if (sid && *sid == session_id) {
       dict.Remove("sessionId");
@@ -112,6 +126,31 @@ void SpaceDevToolsClient::DispatchToSession(const std::string& session_id,
   host->DispatchProtocolMessage(this, base::as_byte_span(to_send));
 }
 
+void SpaceDevToolsClient::NoteDialogEvent(const std::string& session_id,
+                                          const std::string& method,
+                                          const std::string& json) {
+  if (method == "Page.javascriptDialogOpening") {
+    std::erase_if(open_dialogs_, [&](const OpenDialog& dialog) {
+      return dialog.session_id == session_id;
+    });
+    open_dialogs_.push_back(OpenDialog{session_id, json});
+    return;
+  }
+  if (method == "Page.javascriptDialogClosed") {
+    std::erase_if(open_dialogs_, [&](const OpenDialog& dialog) {
+      return dialog.session_id == session_id;
+    });
+  }
+}
+
+void SpaceDevToolsClient::ReplayOpenDialogs(const std::string& session_id) {
+  for (const OpenDialog& dialog : open_dialogs_) {
+    if (dialog.session_id == session_id) {
+      FanOut(dialog.json);
+    }
+  }
+}
+
 void SpaceDevToolsClient::ForceDetachAll() {
   for (auto& [session_id, host] : sessions_) {
     if (host) {
@@ -119,6 +158,7 @@ void SpaceDevToolsClient::ForceDetachAll() {
     }
   }
   sessions_.clear();
+  open_dialogs_.clear();
 }
 
 void SpaceDevToolsClient::PushCdpJson(const std::string& json) {
@@ -148,11 +188,31 @@ void SpaceDevToolsClient::DispatchProtocolMessage(
   auto parsed = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
   if (parsed && parsed->is_dict()) {
     base::DictValue& dict = parsed->GetDict();
+    const std::string session_id = [&] {
+      if (const std::string* existing = dict.FindString("sessionId")) {
+        return *existing;
+      }
+      return root_session;
+    }();
+    if (const std::string* method = dict.FindString("method")) {
+      if (*method == "Page.javascriptDialogOpening" ||
+          *method == "Page.javascriptDialogClosed") {
+        if (!dict.FindString("sessionId") && !session_id.empty()) {
+          dict.Set("sessionId", session_id);
+        }
+        std::string wrapped;
+        if (base::JSONWriter::Write(base::Value(dict.Clone()), &wrapped)) {
+          NoteDialogEvent(session_id, *method, wrapped);
+          FanOut(wrapped);
+          return;
+        }
+      }
+    }
     // Child flat sessions already carry sessionId from content.
     if (!dict.FindString("sessionId") && !root_session.empty()) {
       dict.Set("sessionId", root_session);
       std::string wrapped;
-      if (base::JSONWriter::Write(base::Value(std::move(dict)), &wrapped)) {
+      if (base::JSONWriter::Write(base::Value(dict.Clone()), &wrapped)) {
         FanOut(wrapped);
         return;
       }
@@ -166,6 +226,9 @@ void SpaceDevToolsClient::AgentHostClosed(
   const std::string session_id = SessionIdForHost(agent_host);
   if (!session_id.empty()) {
     sessions_.erase(session_id);
+    std::erase_if(open_dialogs_, [&](const OpenDialog& dialog) {
+      return dialog.session_id == session_id;
+    });
   }
 }
 

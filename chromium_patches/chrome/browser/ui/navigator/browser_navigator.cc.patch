@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index 1e98a3d7cb..62ca09ccf0 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ 
++#include "chrome/browser/browseokay/space/space_service.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <optional>
+@@ -1144,6 +1146,9 @@ base::WeakPtr<content::NavigationHandle> ShowTabModalPopup(
+ }  // namespace internal
+ 
+ base::WeakPtr<content::NavigationHandle> Navigate(NavigateParams* params) {
++  if (params) {
++    browseokay::SpaceService::GetInstance()->ContainSpaceNavigation(params);
++  }
+   AdditionalParams additional_params;
+   return internal::NavigateImpl(params, additional_params);
+ }

@@ -47,8 +47,10 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   // non-opaque (ui/views/controls/label.cc).
 
   control_bar_ = AddChildView(std::make_unique<views::View>());
+  // Fully opaque. A translucent bar lets Label's subpixel DCHECK walk up to
+  // a non-opaque layer and fatal during BrowserView paint (activate / popup).
   control_bar_->SetBackground(
-      views::CreateSolidBackground(SkColorSetARGB(0xE6, 0x1A, 0x1A, 0x1A)));
+      views::CreateSolidBackground(SkColorSetARGB(0xFF, 0x1A, 0x1A, 0x1A)));
   auto* bar_layout =
       control_bar_->SetLayoutManager(std::make_unique<views::BoxLayout>(
           views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 10),
@@ -60,6 +62,7 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
       control_bar_->AddChildView(std::make_unique<views::Label>(u""));
   status_label_->SetEnabledColor(SK_ColorWHITE);
   status_label_->SetAutoColorReadabilityEnabled(false);
+  status_label_->SetSkipSubpixelRenderingOpacityCheck(true);
   status_label_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   bar_layout->SetFlexForView(status_label_, 1);
 

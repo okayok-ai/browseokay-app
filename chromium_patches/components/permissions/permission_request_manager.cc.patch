@@ -1,0 +1,18 @@
+diff --git a/components/permissions/permission_request_manager.cc b/components/permissions/permission_request_manager.cc
+index f331f4df78..aabf6e2fb9 100644
+--- a/components/permissions/permission_request_manager.cc
++++ b/components/permissions/permission_request_manager.cc
+@@ -1108,6 +1108,13 @@ void PermissionRequestManager::DequeueRequestIfNeeded() {
+     }
+   }
+ 
++  // Browseokay: inactive Space windows never get a bubble, and permission UI
++  // selectors can delay ShowPrompt. Notify as soon as the request is live so
++  // the Space hands off without waiting for that bubble.
++  if (!tab_is_active_ && IsRequestInProgress()) {
++    NotifyPromptCreationFailedHiddenTab();
++  }
++
+   // If the "PermissionsGestureGatedPrompts" feature is enabled, we ensure that
+   // specific permission requests (currently Notifications and Geolocation) are
+   // accompanied by a valid user gesture. If the user gesture is lacking we mute

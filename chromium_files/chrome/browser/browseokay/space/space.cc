@@ -81,6 +81,16 @@ void Space::SetAgentTaskState(std::string state) {
   NotifyOverlay();
 }
 
+void Space::SetDownloadBehavior(SpaceDownloadBehavior behavior,
+                                std::string path) {
+  download_behavior_ = behavior;
+  explicit_download_path_ = std::move(path);
+}
+
+void Space::SetPrivateDownloadDirectory(base::FilePath directory) {
+  private_download_directory_ = std::move(directory);
+}
+
 void Space::NotifyOverlay() {
   if (overlay_) {
     overlay_->RefreshFromSpace(*this);

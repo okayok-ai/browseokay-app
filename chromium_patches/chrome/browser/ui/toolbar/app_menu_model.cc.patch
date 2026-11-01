@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 6a53aac935..0f54d8e1ae 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2094,6 +2094,7 @@ void AppMenuModel::Build() {
+   AddItemWithStringIdAndVectorIcon(
+       this, IDC_NEW_WINDOW, IDS_NEW_WINDOW,
+       features::IsRoundedIconsEnabled() ? kNewWindowIcon : kNewWindowOldIcon);
++  AddItem(IDC_NEW_BROWSEOKAY_SPACE, u"New Space");
+ 
+   // This menu item is not visible in Guest Mode. If incognito mode is not
+   // available, it will be shown in disabled state. (crbug.com/40703208)
