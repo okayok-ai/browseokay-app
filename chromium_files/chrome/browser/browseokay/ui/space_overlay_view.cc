@@ -2,36 +2,156 @@
 
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "base/strings/utf_string_conversions.h"
+#include "cc/paint/paint_flags.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
 #include "chrome/grit/generated_resources.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/compositor/layer.h"
+#include "ui/gfx/canvas.h"
+#include "ui/gfx/font.h"
+#include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/insets.h"
+#include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/layout/box_layout.h"
-#include "ui/views/layout/fill_layout.h"
+#include "ui/views/view_targeter.h"
 
 namespace browseokay {
 namespace {
 
-constexpr int kControlBarHeight = 36;
-constexpr int kTaskRowHeight = 36;
-constexpr int kMouseRingSize = 28;
+// Sampled from ego lite's floating control pill (legacy-ego-controller crop).
+constexpr SkColor kPillFill = SkColorSetRGB(0x3C, 0x3E, 0x40);
+constexpr SkColor kStatusBlue = SkColorSetRGB(0x8A, 0xB4, 0xF8);
+constexpr SkColor kTakeOverFill = SkColorSetRGB(0xE8, 0xEA, 0xED);
+constexpr SkColor kTakeOverText = SkColorSetRGB(0x20, 0x21, 0x24);
+constexpr SkColor kStopFill = SkColorSetRGB(0xE2, 0x5C, 0x4A);
+constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
+// Outer edge of the blue Space wash in the live ego window crop.
+constexpr SkColor kSpaceEdge = SkColorSetARGB(0xCC, 0x9E, 0xC0, 0xF9);
 
-// ego lite ControlBarView only. handOff (manual_takeover) is "You're in
-// control" / 你正在控制. A permission or device-chooser handoff is
-// "Need your action" / 需要你处理. Agent control is "Agent is in control"
-// / Agent 正在控制. setAgentTaskState does not replace this sentence.
-std::u16string StatusTextFor(const Space& space) {
+constexpr int kPillBottomMargin = 18;
+constexpr int kPillSideMargin = 24;
+constexpr int kButtonHeight = 28;
+constexpr int kIconDip = 16;
+
+// ego kAgentTaskBarIcon reads as a white four-point sparkle on the pill.
+class AgentTaskIconView : public views::View {
+  METADATA_HEADER(AgentTaskIconView, views::View)
+
+ public:
+  AgentTaskIconView() {
+    SetPreferredSize(gfx::Size(kIconDip, kIconDip));
+    SetCanProcessEventsWithinSubtree(false);
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    const float cx = width() / 2.f;
+    const float cy = height() / 2.f;
+    const float outer = std::min(width(), height()) * 0.46f;
+    const float inner = outer * 0.28f;
+    SkPathBuilder path;
+    for (int i = 0; i < 8; ++i) {
+      const float angle = static_cast<float>(i) * 3.14159265f / 4.f - 1.5708f;
+      const float radius = (i % 2 == 0) ? outer : inner;
+      const float x = cx + std::cos(angle) * radius;
+      const float y = cy + std::sin(angle) * radius;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    path.close();
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setStyle(cc::PaintFlags::kFill_Style);
+    flags.setColor(SK_ColorWHITE);
+    canvas->sk_canvas()->drawPath(path.detach(), flags);
+  }
+};
+
+BEGIN_METADATA(AgentTaskIconView)
+END_METADATA
+
+// Soft blue edge around the page while the agent is actually driving.
+class SpaceEdgeView : public views::View {
+  METADATA_HEADER(SpaceEdgeView, views::View)
+
+ public:
+  SpaceEdgeView() {
+    SetCanProcessEventsWithinSubtree(false);
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    gfx::RectF rect(GetLocalBounds());
+    rect.Inset(7.f);
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setStyle(cc::PaintFlags::kStroke_Style);
+    flags.setStrokeWidth(12.f);
+    flags.setColor(kSpaceEdge);
+    canvas->DrawRoundRect(rect, 18.f, flags);
+  }
+};
+
+BEGIN_METADATA(SpaceEdgeView)
+END_METADATA
+
+views::Label* MakePillLabel(views::View* parent, SkColor color, bool medium) {
+  auto* label = parent->AddChildView(std::make_unique<views::Label>(u""));
+  label->SetEnabledColor(color);
+  label->SetAutoColorReadabilityEnabled(false);
+  label->SetSkipSubpixelRenderingOpacityCheck(true);
+  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  label->SetElideBehavior(gfx::ELIDE_TAIL);
+  // Title is the heavier white line in ego's pill; the status line stays
+  // the default UI size.
+  gfx::FontList font = gfx::FontList().DeriveWithSizeDelta(medium ? 2 : 0);
+  if (medium) {
+    font = font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
+  }
+  label->SetFontList(font);
+  return label;
+}
+
+void StylePillButton(views::LabelButton* button, SkColor fill, SkColor text) {
+  button->SetEnabledTextColors(text);
+  button->SetBackground(
+      views::CreateRoundedRectBackground(fill, kButtonHeight / 2.f));
+  // Vertical padding plus the label line reaches ego's ~28 dip pill buttons.
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 14)));
+  button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+}
+
+// Blue line on the pill. Running keeps ego's "Agent is in control" sentence.
+// Done / Failed switch to those pak strings. setAgentTaskState is a third line.
+std::u16string StatusLineFor(const Space& space) {
+  switch (space.task_status()) {
+    case TaskStatus::kDone:
+      return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_DONE);
+    case TaskStatus::kFailed:
+      return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_FAILED);
+    case TaskStatus::kNeedAction:
+      return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_NEED_YOUR_ACTION);
+    case TaskStatus::kRunning:
+    case TaskStatus::kNone:
+      break;
+  }
   if (space.user_in_control()) {
     const std::string& reason = space.user_in_control_reason();
     if (reason.empty() || reason == "manual_takeover") {
@@ -42,102 +162,87 @@ std::u16string StatusTextFor(const Space& space) {
   return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_IN_CONTROL);
 }
 
-// ego subtitle under "Agent task". Empty setAgentTaskState falls back to
-// "Browsing the web" / 正在浏览网页. The string is a second line, not the bar.
-std::u16string TaskStateText(const Space& space) {
-  if (!space.agent_task_state().empty()) {
-    return base::UTF8ToUTF16(space.agent_task_state());
+SkColor StatusColorFor(const Space& space) {
+  if (space.task_status() == TaskStatus::kFailed) {
+    return SkColorSetRGB(0xF2, 0x8B, 0x82);
   }
-  return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_BROWSING_THE_WEB);
+  if (space.task_status() == TaskStatus::kDone) {
+    return SkColorSetRGB(0x81, 0xC9, 0x95);
+  }
+  return kStatusBlue;
 }
 
-views::Label* MakeBarLabel(views::View* parent, bool dim) {
-  auto* label = parent->AddChildView(std::make_unique<views::Label>(u""));
-  label->SetEnabledColor(dim ? SkColorSetARGB(0xCC, 0xFF, 0xFF, 0xFF)
-                             : SK_ColorWHITE);
-  label->SetAutoColorReadabilityEnabled(false);
-  label->SetSkipSubpixelRenderingOpacityCheck(true);
-  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  label->SetElideBehavior(gfx::ELIDE_TAIL);
-  return label;
+TaskRingPhase RingPhaseFor(const Space& space) {
+  if (space.task_status() == TaskStatus::kDone) {
+    return TaskRingPhase::kDone;
+  }
+  if (space.task_status() == TaskStatus::kFailed) {
+    return TaskRingPhase::kFailed;
+  }
+  if (space.ownership() == "agent" && !space.user_in_control() &&
+      space.task_status() == TaskStatus::kRunning) {
+    return TaskRingPhase::kSpin;
+  }
+  return TaskRingPhase::kHold;
 }
 
-std::u16string TakeOverButtonText(const Space& space) {
-  if (space.user_in_control()) {
-    return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_RETURN_TO_AGENT);
-  }
-  return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER);
+bool PillVisibleFor(const Space& space) {
+  return space.ownership() == "agent" || space.user_in_control() ||
+         space.task_status() == TaskStatus::kDone ||
+         space.task_status() == TaskStatus::kFailed ||
+         !space.agent_task_state().empty();
 }
 
 }  // namespace
 
 SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   SetCanProcessEventsWithinSubtree(true);
-  // No PaintToLayer on this root: Labels DCHECK when parent layer is
-  // non-opaque (ui/views/controls/label.cc).
+  // Clicks outside the pill fall through to the page.
+  SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
 
-  control_bar_ = AddChildView(std::make_unique<views::View>());
-  // Fully opaque. A translucent bar lets Label's subpixel DCHECK walk up to
-  // a non-opaque layer and fatal during BrowserView paint (activate / popup).
-  control_bar_->SetBackground(
-      views::CreateSolidBackground(SkColorSetARGB(0xFF, 0x1A, 0x1A, 0x1A)));
-  // Layer so the bar composites above the web contents. The root stays
-  // unlayered; a translucent ancestor layer trips Label's subpixel DCHECK.
-  control_bar_->SetPaintToLayer();
-  control_bar_->layer()->SetFillsBoundsOpaquely(true);
-  auto* bar_column =
-      control_bar_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kVertical));
-  bar_column->set_cross_axis_alignment(
-      views::BoxLayout::CrossAxisAlignment::kStretch);
+  border_ = AddChildView(std::make_unique<SpaceEdgeView>());
+  border_->SetVisible(false);
 
-  // Row 1: takeover sentence + button. Never the setAgentTaskState string.
-  control_line_ = control_bar_->AddChildView(std::make_unique<views::View>());
-  control_line_->SetPreferredSize(gfx::Size(1, kControlBarHeight));
-  auto* bar_layout =
-      control_line_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 10),
-          8));
-  bar_layout->set_cross_axis_alignment(
-      views::BoxLayout::CrossAxisAlignment::kCenter);
+  pill_ = AddChildView(std::make_unique<views::View>());
+  pill_->SetPaintToLayer();
+  pill_->layer()->SetFillsBoundsOpaquely(false);
+  pill_->SetBackground(
+      views::CreateRoundedRectBackground(kPillFill, kButtonHeight));
+  auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(8, 12), 8));
+  row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
-  status_label_ = MakeBarLabel(control_line_, false);
-  bar_layout->SetFlexForView(status_label_, 1);
+  task_icon_ = pill_->AddChildView(std::make_unique<AgentTaskIconView>());
+  status_ring_ = pill_->AddChildView(std::make_unique<TaskStatusRingView>());
 
-  takeover_button_ = control_line_->AddChildView(
-      std::make_unique<views::LabelButton>(
-          base::BindRepeating(&SpaceOverlayView::OnTakeOverPressed,
-                              base::Unretained(this)),
-          l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
-  takeover_button_->SetEnabledTextColors(SK_ColorWHITE);
-  takeover_button_->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(2, 8)));
+  auto* text = pill_->AddChildView(std::make_unique<views::View>());
+  auto* text_col = text->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 0));
+  title_label_ = MakePillLabel(text, SK_ColorWHITE, true);
+  status_label_ = MakePillLabel(text, kStatusBlue, false);
+  task_state_ = MakePillLabel(text, kTaskStateText, false);
+  text_col->SetFlexForView(title_label_, 1);
+  row->SetFlexForView(text, 1);
 
-  // Row 2: ego task cluster. Ring + "Agent task" + state / "Browsing the web".
-  task_line_ = control_bar_->AddChildView(std::make_unique<views::View>());
-  task_line_->SetPreferredSize(gfx::Size(1, kTaskRowHeight));
-  auto* task_layout =
-      task_line_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(2, 10),
-          8));
-  task_layout->set_cross_axis_alignment(
-      views::BoxLayout::CrossAxisAlignment::kCenter);
-  status_ring_ =
-      task_line_->AddChildView(std::make_unique<TaskStatusRingView>());
-  auto* task_text = task_line_->AddChildView(std::make_unique<views::View>());
-  auto* text_column =
-      task_text->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kVertical));
-  task_title_ = MakeBarLabel(task_text, true);
-  task_title_->SetText(l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_TASK));
-  task_state_ = MakeBarLabel(task_text, false);
-  task_layout->SetFlexForView(task_text, 1);
-  text_column->SetFlexForView(task_state_, 1);
+  takeover_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
+      base::BindRepeating(&SpaceOverlayView::OnTakeOverPressed,
+                          base::Unretained(this)),
+      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
+  StylePillButton(takeover_button_, kTakeOverFill, kTakeOverText);
+
+  stop_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
+      base::BindRepeating(&SpaceOverlayView::OnStopPressed,
+                          base::Unretained(this)),
+      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_STOP)));
+  StylePillButton(stop_button_, kStopFill, SK_ColorWHITE);
 
   mouse_ring_ = AddChildView(std::make_unique<views::View>());
+  mouse_ring_->SetPaintToLayer();
+  mouse_ring_->layer()->SetFillsBoundsOpaquely(false);
   mouse_ring_->SetBackground(views::CreateRoundedRectBackground(
-      SkColorSetARGB(0x59, 0xFF, 0x6A, 0x00), kMouseRingSize / 2));
+      SkColorSetARGB(0x59, 0xFF, 0x6A, 0x00), 14));
   mouse_ring_->SetBorder(views::CreateRoundedRectBorder(
-      2, kMouseRingSize / 2, SkColorSetRGB(0xFF, 0x6A, 0x00)));
+      2, 14, SkColorSetRGB(0xFF, 0x6A, 0x00)));
   mouse_ring_->SetVisible(false);
   mouse_ring_->SetCanProcessEventsWithinSubtree(false);
 }
@@ -145,29 +250,45 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
 SpaceOverlayView::~SpaceOverlayView() = default;
 
 void SpaceOverlayView::RefreshFromSpace(const Space& space) {
+  if (title_label_) {
+    const std::u16string name = space.name().empty()
+                                    ? l10n_util::GetStringUTF16(
+                                          IDS_BROWSEOKAY_AGENT_TASK)
+                                    : base::UTF8ToUTF16(space.name());
+    title_label_->SetText(name);
+  }
   if (status_label_) {
-    status_label_->SetText(StatusTextFor(space));
+    status_label_->SetText(StatusLineFor(space));
+    status_label_->SetEnabledColor(StatusColorFor(space));
   }
   if (task_state_) {
-    task_state_->SetText(TaskStateText(space));
+    const bool has_state = !space.agent_task_state().empty();
+    task_state_->SetVisible(has_state);
+    if (has_state) {
+      task_state_->SetText(base::UTF8ToUTF16(space.agent_task_state()));
+    }
   }
   if (status_ring_) {
-    // Spin only while the agent is working. User control holds the arc.
-    status_ring_->SetSpinning(space.ownership() == "agent" &&
-                              !space.user_in_control());
+    status_ring_->SetPhase(RingPhaseFor(space));
   }
   if (takeover_button_) {
-    takeover_button_->SetText(TakeOverButtonText(space));
-    // Hide bar chrome when Space is a plain user window with no agent state.
-    const bool show_bar =
-        space.ownership() == "agent" || space.user_in_control() ||
-        !space.agent_task_state().empty();
-    if (control_bar_) {
-      control_bar_->SetVisible(show_bar);
-    }
-    if (task_line_) {
-      task_line_->SetVisible(show_bar);
-    }
+    const bool give_back = space.user_in_control();
+    takeover_button_->SetText(l10n_util::GetStringUTF16(
+        give_back ? IDS_BROWSEOKAY_RETURN_TO_AGENT
+                  : IDS_BROWSEOKAY_TAKE_OVER));
+  }
+  if (stop_button_) {
+    const bool ended = space.task_status() == TaskStatus::kDone ||
+                       space.task_status() == TaskStatus::kFailed;
+    stop_button_->SetVisible(!ended);
+  }
+  show_border_ = space.ownership() == "agent" && !space.user_in_control() &&
+                 space.task_status() == TaskStatus::kRunning;
+  if (border_) {
+    border_->SetVisible(show_border_);
+  }
+  if (pill_) {
+    pill_->SetVisible(PillVisibleFor(space));
   }
   InvalidateLayout();
 }
@@ -176,6 +297,7 @@ void SpaceOverlayView::ShowMouseHighlight(double x, double y) {
   if (!mouse_ring_) {
     return;
   }
+  constexpr int kMouseRingSize = 28;
   const int left = static_cast<int>(x) - kMouseRingSize / 2;
   const int top = static_cast<int>(y) - kMouseRingSize / 2;
   mouse_ring_->SetBounds(left, top, kMouseRingSize, kMouseRingSize);
@@ -222,20 +344,49 @@ void SpaceOverlayView::SyncBoundsToParent() {
   SetBoundsRect(parent()->GetLocalBounds());
 }
 
+void SpaceOverlayView::UpdatePillChrome(int height) {
+  if (!pill_) {
+    return;
+  }
+  const float radius = height / 2.f;
+  pill_->SetBackground(views::CreateRoundedRectBackground(kPillFill, radius));
+  if (pill_->layer()) {
+    pill_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(radius));
+  }
+}
+
 void SpaceOverlayView::Layout(PassKey) {
   const gfx::Rect bounds = GetLocalBounds();
-  if (control_bar_ && control_bar_->GetVisible()) {
-    int height = kControlBarHeight;
-    if (task_line_ && task_line_->GetVisible()) {
-      height += kTaskRowHeight;
-    }
-    control_bar_->SetBounds(0, 0, bounds.width(), height);
+  if (border_) {
+    border_->SetBoundsRect(bounds);
   }
-  // mouse_ring_ keeps absolute bounds set in ShowMouseHighlight.
+  if (pill_ && pill_->GetVisible()) {
+    const gfx::Size preferred = pill_->GetPreferredSize();
+    const int max_width = std::max(120, bounds.width() - kPillSideMargin * 2);
+    const int width = std::min(preferred.width(), max_width);
+    const int height = std::max(preferred.height(), 48);
+    const int x = bounds.x() + (bounds.width() - width) / 2;
+    const int y = bounds.bottom() - height - kPillBottomMargin;
+    UpdatePillChrome(height);
+    pill_->SetBounds(x, y, width, height);
+  }
+}
+
+bool SpaceOverlayView::DoesIntersectRect(const views::View* target,
+                                         const gfx::Rect& rect) const {
+  DCHECK_EQ(target, this);
+  if (!GetVisible() || !pill_ || !pill_->GetVisible()) {
+    return false;
+  }
+  return pill_->bounds().Intersects(rect);
 }
 
 void SpaceOverlayView::OnTakeOverPressed() {
   SpaceService::GetInstance()->HandleOverlayTakeOverPressed(space_id_);
+}
+
+void SpaceOverlayView::OnStopPressed() {
+  SpaceService::GetInstance()->HandleOverlayStopPressed(space_id_);
 }
 
 BEGIN_METADATA(SpaceOverlayView)

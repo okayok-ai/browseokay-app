@@ -10,6 +10,16 @@
 
 namespace browseokay {
 
+// Window ring phases. kSpin / kHold use ego's 180 degree arc.
+// kDone switches to the task-list completion check. kFailed is the same
+// ring with a cross, matching the Failed state rather than the check.
+enum class TaskRingPhase {
+  kSpin,
+  kHold,
+  kDone,
+  kFailed,
+};
+
 // Painted copy of ego lite task_status_ring_view.cc OnPaint /
 // StartAutomaticAnimation. The arc start angle is elapsed microseconds
 // divided by 2e6, times 360. Sweep stays 180 degrees.
@@ -23,8 +33,8 @@ class TaskStatusRingView : public views::View {
   TaskStatusRingView(const TaskStatusRingView&) = delete;
   TaskStatusRingView& operator=(const TaskStatusRingView&) = delete;
 
-  // Agent working: keep repainting. User in control: hold the arc still.
-  void SetSpinning(bool spinning);
+  // kSpin keeps repainting. kHold freezes the arc. kDone / kFailed replace it.
+  void SetPhase(TaskRingPhase phase);
 
  protected:
   void OnPaint(gfx::Canvas* canvas) override;
@@ -32,7 +42,7 @@ class TaskStatusRingView : public views::View {
  private:
   void OnTick();
 
-  bool spinning_ = false;
+  TaskRingPhase phase_ = TaskRingPhase::kHold;
   base::TimeTicks spin_start_;
   base::RepeatingTimer timer_;
 };

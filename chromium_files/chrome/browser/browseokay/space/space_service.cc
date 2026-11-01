@@ -300,15 +300,34 @@ void SpaceService::HandleOverlayTakeOverPressed(int space_id) {
   }
   if (space->user_in_control()) {
     // "Give back" → agent resumes.
+    space->SetTaskStatus(TaskStatus::kRunning);
     space->SetOwnership("agent");
     space->SetUserInControl(false);
-  } else if (space->ownership() == "agent") {
+  } else if (space->ownership() == "agent" &&
+             space->task_status() != TaskStatus::kDone &&
+             space->task_status() != TaskStatus::kFailed) {
     space->SetUserInControl(true, "manual_takeover");
   } else {
-    // Completed/user Space: claim for agent.
+    // Completed, stopped, or user Space: claim for agent.
+    space->SetTaskStatus(TaskStatus::kRunning);
     space->SetOwnership("agent");
     space->SetUserInControl(false);
   }
+  OnSpaceControlChanged(*space);
+}
+
+void SpaceService::HandleOverlayStopPressed(int space_id) {
+  Space* space = FindSpace(space_id);
+  if (!space) {
+    return;
+  }
+  if (space->task_status() == TaskStatus::kDone ||
+      space->task_status() == TaskStatus::kFailed) {
+    return;
+  }
+  space->SetTaskStatus(TaskStatus::kFailed);
+  space->SetUserInControl(false);
+  space->SetOwnership("user");
   OnSpaceControlChanged(*space);
 }
 
@@ -564,6 +583,7 @@ base::Value SpaceService::ClaimTaskSpace(
     }
     space->SetName(*name);
   }
+  space->SetTaskStatus(TaskStatus::kRunning);
   space->SetOwnership("agent");
   space->SetUserInControl(false);
   PersistSpace(*space);
@@ -600,6 +620,7 @@ base::Value SpaceService::CompleteTaskSpace(
   if (!EnsureAgentControl(*space, &error)) {
     return error;
   }
+  space->SetTaskStatus(TaskStatus::kDone);
   space->SetOwnership("user");
   space->SetUserInControl(false);
   space->SetAgentTaskState({});
@@ -628,6 +649,7 @@ base::Value SpaceService::TakeOverTaskSpace(
   if (!space) {
     return error;
   }
+  space->SetTaskStatus(TaskStatus::kRunning);
   space->SetOwnership("agent");
   space->SetUserInControl(false);
   PersistSpace(*space);

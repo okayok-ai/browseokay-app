@@ -36,6 +36,10 @@ Space::Space(int id,
     browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
         base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));
   }
+  // Agent-created spaces start Running. A user New Space stays kNone.
+  if (ownership_ == "agent") {
+    task_status_ = TaskStatus::kRunning;
+  }
   // Start permission → user_in_control tracking (design §5.6).
   user_control_tracker_ = std::make_unique<UserControlTracker>(this);
 }
@@ -73,6 +77,24 @@ void Space::SetOwnership(std::string ownership) {
 void Space::SetUserInControl(bool in_control, std::string reason) {
   user_in_control_ = in_control;
   user_in_control_reason_ = std::move(reason);
+  // Done / Failed stay put. A permission handoff is Need your action.
+  // Manual takeover keeps Running; the bar copy changes, the ring holds.
+  if (task_status_ != TaskStatus::kDone &&
+      task_status_ != TaskStatus::kFailed) {
+    if (in_control && !user_in_control_reason_.empty() &&
+        user_in_control_reason_ != "manual_takeover") {
+      task_status_ = TaskStatus::kNeedAction;
+    } else if (!in_control && task_status_ == TaskStatus::kNeedAction) {
+      task_status_ = TaskStatus::kRunning;
+    } else if (ownership_ == "agent" && task_status_ == TaskStatus::kNone) {
+      task_status_ = TaskStatus::kRunning;
+    }
+  }
+  NotifyOverlay();
+}
+
+void Space::SetTaskStatus(TaskStatus status) {
+  task_status_ = status;
   NotifyOverlay();
 }
 
