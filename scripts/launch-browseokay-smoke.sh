@@ -105,7 +105,6 @@ launch_cmd=(
   --user-data-dir="$UDD"
   --no-first-run
   --no-default-browser-check
-  --disable-features=SessionRestoreInfobar
 )
 if ((${#proxy_args[@]})); then
   launch_cmd+=("${proxy_args[@]}")
@@ -120,7 +119,7 @@ fi
 # Keep parent alive so SIGHUP does not kill the browser.
 # EncryptSessionStorage stays on. Keychain queries fail closed if UI auth
 # would block startup (crypto/apple/keychain_v2.mm). SessionRestoreInfobar
-# stays disabled so a restored window is not covered by that infobar.
+# stays on; MaybeShowInfoBar skips a non-default restore_on_startup pref.
 nohup "${launch_cmd[@]}" \
   >"$LOGDIR/chrome-out.log" 2>"$LOGDIR/chrome-err.log" &
 echo $! >"$LOGDIR/chrome.pid"

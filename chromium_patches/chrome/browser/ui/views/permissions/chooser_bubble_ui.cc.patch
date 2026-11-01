@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
-index 6f672ac21a..e00467c4d0 100644
+index 6f672ac21a..9705adcb2a 100644
 --- a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
 +++ b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
 @@ -5,9 +5,12 @@
@@ -15,7 +15,7 @@ index 6f672ac21a..e00467c4d0 100644
  #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
  #include "chrome/browser/platform_util.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
-@@ -326,6 +329,35 @@ base::OnceClosure ShowDeviceChooserDialogForExtension(
+@@ -326,6 +329,45 @@ base::OnceClosure ShowDeviceChooserDialogForExtension(
  
  }  // namespace
  
@@ -43,6 +43,16 @@ index 6f672ac21a..e00467c4d0 100644
 +  if (lower.find("hid") != std::string::npos) {
 +    return "hid";
 +  }
++  // Camera / microphone are normally PermissionRequestManager requests.
++  // A chooser titled with those devices uses the same ego reason keys.
++  if (lower.find("microphone") != std::string::npos ||
++      t.find("麦克风") != std::string::npos) {
++    return "microphone";
++  }
++  if (lower.find("camera") != std::string::npos ||
++      t.find("摄像头") != std::string::npos) {
++    return "camera";
++  }
 +  return std::string();
 +}
 +
@@ -51,7 +61,7 @@ index 6f672ac21a..e00467c4d0 100644
  base::OnceClosure ShowDeviceChooserDialog(
      content::RenderFrameHost* owner,
      std::unique_ptr<permissions::ChooserController> controller) {
-@@ -362,6 +394,13 @@ base::OnceClosure ShowDeviceChooserDialog(
+@@ -362,6 +404,13 @@ base::OnceClosure ShowDeviceChooserDialog(
    }
    BrowserWindowInterface* browser = host->browser;
  

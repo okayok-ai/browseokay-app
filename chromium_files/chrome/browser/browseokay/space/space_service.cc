@@ -141,10 +141,10 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
   if (!space) {
     return;
   }
+  // User-closed windows leave the registry too. Private download dir
+  // deletion stays; explicit allow/allowAndName paths are not this directory.
   DeletePrivateDownloadDirectory(*space);
-  if (space->ownership() == "agent") {
-    spaces_.erase(id);
-  }
+  spaces_.erase(id);
 }
 
 bool SpaceService::IsNameInUse(const std::string& name,

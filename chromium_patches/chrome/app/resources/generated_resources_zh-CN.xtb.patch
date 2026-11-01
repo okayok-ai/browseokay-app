@@ -1,0 +1,16 @@
+diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
+index 604a0f0738..0415226bae 100644
+--- a/chrome/app/resources/generated_resources_zh-CN.xtb
++++ b/chrome/app/resources/generated_resources_zh-CN.xtb
+@@ -10839,4 +10839,10 @@
+ <translation id="998347228911661591">同步标签页分组</translation>
+ <translation id="998747458861718449">检查(&amp;N)</translation>
+ <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
++<translation id="3778003001552564357">新建空间</translation>
++<translation id="8633644927576416769">你正在控制</translation>
++<translation id="6203411062793340858">Agent 正在控制</translation>
++<translation id="2527290720861418465">接管</translation>
++<translation id="6528352842906245268">交还给 Agent</translation>
++<translation id="7993105768167558929">需要你处理</translation>
+ </translationbundle>
+\ No newline at end of file

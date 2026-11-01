@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 61c244e9db..0a4a21133b 100644
+index 61c244e9db..e1fd2a0316 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -22,6 +22,7 @@
@@ -31,7 +31,7 @@ index 61c244e9db..0a4a21133b 100644
 +              bwi))
 +          .SetActionId(kActionNewBrowseokaySpace)
 +          .SetEnabled(true)
-+          .SetText(u"New Space")
++          .SetText(l10n_util::GetStringUTF16(IDS_NEW_BROWSEOKAY_SPACE))
 +          .Build());
    root_action_item_->AddChild(
        actions::ActionItem::Builder(

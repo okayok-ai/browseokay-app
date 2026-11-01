@@ -1,0 +1,29 @@
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 4d72289fef..a94aebafeb 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -16054,6 +16054,24 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
+           New Window
+         </message>
++        <message name="IDS_NEW_BROWSEOKAY_SPACE" desc="In Title Case: The Mac menu item for opening a new Browseokay Space in the file menu.">
++          New Space
++        </message>
++        <message name="IDS_BROWSEOKAY_USER_IN_CONTROL" desc="Space overlay status when the user has taken control from the agent.">
++          You're in control
++        </message>
++        <message name="IDS_BROWSEOKAY_AGENT_IN_CONTROL" desc="Space overlay status when the agent is controlling the Space.">
++          Agent is in control
++        </message>
++        <message name="IDS_BROWSEOKAY_TAKE_OVER" desc="Space overlay button that gives control of the Space to the user.">
++          Take over
++        </message>
++        <message name="IDS_BROWSEOKAY_RETURN_TO_AGENT" desc="Space overlay button that returns control of the Space to the agent.">
++          Return to agent
++        </message>
++        <message name="IDS_BROWSEOKAY_NEED_YOUR_ACTION" desc="Space overlay status when a permission or device prompt needs the user.">
++          Need your action
++        </message>
+         <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
+           New Incognito Window
+         </message>
