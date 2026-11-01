@@ -140,7 +140,7 @@
 4. `handOffTaskSpace` → snapshot rejects `EGO_TASK_SPACE_USER_IN_CONTROL`; `takeOverTaskSpace` restores snapshot
 5. **Restart Space id + claim + snapshot** — **PASS** (see above)
 
-**HTTPS under proxy / bypass (D16 residual this slice):** still **FAIL** — see Deviations D16 + residual section below. `data:` / `file:` APC OK.
+**HTTPS under proxy / bypass (D16 residual this slice):** overnight **FAIL**; afternoon `--no-proxy-server` re-run PASS (~16:46); **Clash-ON inherit fix PASS** (2026-11-01 ~16:54) — default smoke **no longer** forces `--no-proxy-server`; Chromium inherits macOS system HTTP(S) proxy like Chrome. Title `Example Domain`, APC snapshot len=1135 with `dig=198.18.0.4` + sysproxy `127.0.0.1:7897`. Scripts: `scripts/launch-browseokay-smoke.sh` (`BROWSEOKAY_PROXY_MODE=inherit|explicit|off`), `scripts/d16-https-smoke.mjs`. Artifacts `/tmp/browseokay-d16-proxy-smoke/`.
 
 ### Residual Phase 1 — D15 / D16 / D19 (this slice)
 
@@ -149,12 +149,13 @@ Artifacts: `/tmp/browseokay-d15-d16/` (`results-bypass.json`, `results-map.json`
 | Item | Result | Notes |
 |------|--------|-------|
 | **D15** golden APC text | **Shape PASS** (feasible overnight) | Encoded `data:` fixture → ego-like tree with `Golden Heading` / button / link / textbox refs (`contentLen≈239`, `refs=3`). **Not** bit-identical to ego AX serializer (D15 remains documented deviation). |
-| **D16** https proxy off | **Blocked** | `--no-proxy-server` + Clash **fake-ip** DNS (`example.com` → `198.18.0.228`) + DIRECT → `ERR_ADDRESS_UNREACHABLE` (prior netlog). System DNS also returns fake-ip. |
-| **D16** https bypass | **FAIL** (attempted) | Explicit `--proxy-server=http://127.0.0.1:7897` + `--proxy-bypass-list=<-loopback>` + `--host-resolver-rules=MAP example.com <real CF A>` (DoH via Clash: `172.66.147.243` / `104.20.23.154`). Tab URL becomes `https://example.com/` but **title stays empty** ≥45s; APC stays `root\n`. Same hang for `http://127.0.0.1:<port>/` despite loopback bypass + `LocalNetworkAccessChecks` disabled. Host `curl -x 127.0.0.1:7897 https://example.com/` → **200**. |
+| **D16** https + Clash inherit | Overnight **Blocked**; **PASS** (16:54) | Default smoke now **inherits system proxy** (no `--no-proxy-server`). Clash ON: fake-ip `198.18.0.4`, sysproxy 7897, curl `-x` 200 → title **Example Domain**, snapshot **len=1135**. Launcher: `scripts/launch-browseokay-smoke.sh`. |
+| **D16** https proxy off / `--no-proxy-server` | Overnight hang; afternoon PASS; evening short control also got title | Escape hatch only (`BROWSEOKAY_PROXY_MODE=off`). Do **not** default to it — Chrome-like inherit is the faithful path under Clash. Artifacts `/tmp/browseokay-d16-rerun/`, `/tmp/browseokay-d16-noproxy-control/`. |
+| **D16** https bypass | Overnight **FAIL** (attempted) | Proxy/`MAP` overnight empty title. Superseded by inherit-system-proxy PASS under Clash. |
 | **D16** non-network control | **PASS** | `file://` fixture snapshot non-empty; `data:` golden OK. |
 | **D19** | **Noted** | Restart E2E still requires `--disable-features=EncryptSessionStorage` (hangs sync SessionRestore before AgentChannel on this Mac). No overnight root-cause beyond that; morning OSCrypt/async. |
 
-**Faithful disposition:** do not claim https sock smoke PASS. D16 stays open (environment: Clash fake-ip + Chromium network load hang under Browseokay; not a snapshot-serializer defect — non-network APC works).
+**Faithful disposition:** overnight did **not** claim https PASS. Clash-ON inherit smoke **PASS**; D16 title+snapshot gate closed with Chrome-like proxy. D19 / D11 remain open.
 
 ### SpaceService H3 (earlier)
 
@@ -184,7 +185,7 @@ Artifacts: `/tmp/browseokay-d15-d16/` (`results-bypass.json`, `results-map.json`
 | D11 | Full app link still on App Store Xcode 27B52 (locked ZT2T not mounted) | Morning: relink under locked toolchain if available |
 | D14 | ~~JS-only highlight~~ → chrome overlay preferred; JS fallback remains if overlay not attached | Faithful API string |
 | D15 | Snapshot text is APC-derived ego-like tree; not bit-identical to ego AX serializer | **Shape/golden fixture PASS overnight** (heading/button/link/textbox). Bit-identical AX text still out of scope / morning compare vs ego if needed |
-| D16 | https/`http://127.0.0.1` loads hang under Clash: fake-ip breaks `--no-proxy-server`; proxy/MAP bypass still empty title + APC `root\n` | Use `data:`/`file:` overnight. Morning: turn off Clash/TUN or dig Chromium cert-verifier / network hang (host curl via 7897 OK) |
+| D16 | Overnight https hang under Clash. Fixed: smoke inherits system proxy (no default `--no-proxy-server`). Clash-ON inherit **PASS** (`Example Domain`, len=1135) | Gate closed; prefer inherit / explicit proxy |
 | D17 | Browser `selected_space_id` is process-global (one dispatcher) across UDS connections | Matches ego process-level selection; connection-local = Phase 2 §7 |
 | D18 | Device chooser reason uses title substring map (no RTTI/`dynamic_cast` in Chromium) | Faithful ego keys; brittle if chooser copy changes |
 | D19 | Overnight restart E2E needs `--disable-features=EncryptSessionStorage` | Default-on encrypt path hangs sync SessionRestore before AgentChannel on this host; morning: root-cause OSCrypt/async vs disable permanently for Browseokay |
@@ -232,7 +233,7 @@ Overnight Phase 1 Mac slice is **code-complete for faithful core**. No further o
 
 | ID | Blocker | Why overnight stopped |
 |----|---------|------------------------|
-| **D16** | https + `http://127.0.0.1` document load hang in Browseokay under Clash | `--no-proxy-server` → fake-ip `198.18.0.0/16` DIRECT unreachable; proxy/`MAP` bypass still empty **title** + APC `root\n` (≥45s). Host `curl -x 127.0.0.1:7897 https://example.com/` → 200. `data:`/`file:` APC OK → not serializer-only. |
+| **D16** | Overnight https hang under Clash; **Clash-ON inherit PASS** | Smoke defaults to system proxy inherit; title **Example Domain**, APC **len=1135**. |
 | **D19** | `EncryptSessionStorage` sync restore hang | Restart E2E only with `--disable-features=EncryptSessionStorage[,SessionRestoreInfobar]`. Default-on path blocks AgentChannel before sock on this Mac. |
 | **D11** | Full app link / locked toolchain | Overnight used App Store Xcode 27B52; ZT2T not mounted. |
 | Win track | Parallel owner | Mac does not block. |
@@ -244,13 +245,12 @@ Overnight Phase 1 Mac slice is **code-complete for faithful core**. No further o
 - Confirm helper: `node --test helper/tests/*.mjs` → 6 pass.  
 - Kill leftover Browseokay; clear stale `~/Library/Application Support/Browseokay/agent.sock` if no process.
 
-**1. D16 — https APC (primary blocked item)**  
-1. Prefer **Clash/TUN off** (or system proxy off) so DNS is not fake-ip; *or* keep Clash and skip step 1a.  
-2. Launch Browseokay from `chromium/src/out/Release/Browseokay.app` with isolated `--user-data-dir`, `--no-first-run`, `--disable-features=EncryptSessionStorage,SessionRestoreInfobar` (keep D19 workaround until step 3).  
-3. If Clash stays on: use `--proxy-server=http://127.0.0.1:7897 --proxy-bypass-list=<-loopback>` (do **not** use bare `--no-proxy-server` under fake-ip).  
-4. Sock smoke: `createTaskSpace` → `createTab("https://example.com/")` → wait until **title** contains `Example` → `ego.snapshot({scope:"full_page",includeActionMarks:true})` → expect content length ≫ 5 and Example tokens / refs.  
-5. Control: same on `data:` or `file://` (must still PASS).  
-6. If title still empty: capture `--log-net-log` (Default), check for fake-ip / `ERR_CERT_VERIFIER_CHANGED` / proxy DIRECT; compare to host curl. Root-cause network hang before touching snapshot_builder.
+**1. D16 — https APC (Clash-compatible)**  
+1. Keep Clash / system proxy as the user runs daily — smoke must behave like Chrome.  
+2. Launch via `scripts/launch-browseokay-smoke.sh` (default `BROWSEOKAY_PROXY_MODE=inherit` — **no** `--no-proxy-server`). Optional: `explicit` (scutil → `--proxy-server=…`) or `off` (escape hatch).  
+3. Sock smoke: `node scripts/d16-https-smoke.mjs` → expect title **Example Domain** + snapshot len ≫ 40.  
+4. Control: `data:` / `file://` still PASS; do not require Clash off for D16.  
+5. If title empty: check sysproxy (`scutil --proxy`), `curl -x 127.0.0.1:7897`, capture `--log-net-log`; prefer `explicit` before blaming snapshot_builder.
 
 **2. D15 — optional AX compare (shape already PASS)**  
 1. Same golden `data:` HTML as overnight (`Golden Heading` / `Go Button` / `Next Link` / Search).  
@@ -301,7 +301,7 @@ No Phase 2 (settings default-off, claim confirm, concurrency, WebMCP) without ex
 17. Defer overlay attach after adopt (PostTask) so sync SessionRestore can finish.
 18. Restart E2E on this Mac: disable `EncryptSessionStorage` for sync restore; prefer clean exit + `was.restarted` (post-crash skips auto-restore).
 19. D15: treat APC→ego **shape + fixture tokens** as overnight golden bar; bit-identical AX is explicit deviation.
-20. D16: `--no-proxy-server` unusable under Clash fake-ip; proxy/MAP bypass still does not complete https/http document load in Browseokay tonight — document, do not greenwash.
+20. D16: default smoke must **inherit** macOS system proxy (Chrome-like). Do not force `--no-proxy-server`. Use `scripts/launch-browseokay-smoke.sh` + `scripts/d16-https-smoke.mjs`. Clash-ON inherit PASS 2026-11-01 ~16:54.
 
 ---
 
