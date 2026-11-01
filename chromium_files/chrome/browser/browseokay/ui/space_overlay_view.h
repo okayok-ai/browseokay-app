@@ -1,5 +1,5 @@
 // Copyright 2026 Okayok AI
-// Space chrome overlay: status + takeover + mouse highlight (design §5.6).
+// Space chrome overlay: ego floating control pill, blue space edge, mouse ring.
 
 #ifndef CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_
 #define CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_
@@ -9,6 +9,7 @@
 #include "base/timer/timer.h"
 #include "ui/views/view.h"
 #include "ui/views/view_observer.h"
+#include "ui/views/view_targeter_delegate.h"
 
 namespace views {
 class Label;
@@ -17,12 +18,15 @@ class LabelButton;
 
 namespace browseokay {
 
+class Space;
 class TaskStatusRingView;
 
-class Space;
-
-// Child of the browser contents region for agent-owned Space windows.
-class SpaceOverlayView : public views::View, public views::ViewObserver {
+// Child of the browser contents region. The root is a pass-through except
+// for the bottom control pill. Ego draws that pill over the page, not as a
+// full-width top bar.
+class SpaceOverlayView : public views::View,
+                         public views::ViewObserver,
+                         public views::ViewTargeterDelegate {
   METADATA_HEADER(SpaceOverlayView, views::View)
 
  public:
@@ -42,28 +46,35 @@ class SpaceOverlayView : public views::View, public views::ViewObserver {
   void ViewHierarchyChanged(
       const views::ViewHierarchyChangedDetails& details) override;
 
-  // views::ViewObserver: keep the bar sized to the contents container.
-  // MultiContentsView does not lay out this extra child.
+  // views::ViewObserver: keep the overlay sized to the contents container.
   void OnViewBoundsChanged(views::View* observed_view) override;
   void OnViewIsDeleting(views::View* observed_view) override;
 
+  // views::ViewTargeterDelegate: only the pill takes clicks.
+  bool DoesIntersectRect(const views::View* target,
+                         const gfx::Rect& rect) const override;
+
  private:
   void OnTakeOverPressed();
+  void OnStopPressed();
   void HideMouseHighlight();
   void SyncBoundsToParent();
+  void UpdatePillChrome(int height);
 
   int space_id_ = 0;
   base::ScopedObservation<views::View, views::ViewObserver> parent_observation_{
       this};
-  raw_ptr<views::View> control_bar_ = nullptr;
-  raw_ptr<views::View> control_line_ = nullptr;
-  raw_ptr<views::View> task_line_ = nullptr;
+  raw_ptr<views::View> border_ = nullptr;
+  raw_ptr<views::View> pill_ = nullptr;
+  raw_ptr<views::Label> title_label_ = nullptr;
   raw_ptr<views::Label> status_label_ = nullptr;
-  raw_ptr<views::Label> task_title_ = nullptr;
   raw_ptr<views::Label> task_state_ = nullptr;
   raw_ptr<views::LabelButton> takeover_button_ = nullptr;
+  raw_ptr<views::LabelButton> stop_button_ = nullptr;
   raw_ptr<TaskStatusRingView> status_ring_ = nullptr;
+  raw_ptr<views::View> task_icon_ = nullptr;
   raw_ptr<views::View> mouse_ring_ = nullptr;
+  bool show_border_ = false;
   base::OneShotTimer mouse_hide_timer_;
 };
 

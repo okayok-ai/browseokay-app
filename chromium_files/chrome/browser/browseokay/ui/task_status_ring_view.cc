@@ -51,13 +51,15 @@ TaskStatusRingView::~TaskStatusRingView() {
   timer_.Stop();
 }
 
-void TaskStatusRingView::SetSpinning(bool spinning) {
-  if (spinning == spinning_) {
+void TaskStatusRingView::SetPhase(TaskRingPhase phase) {
+  if (phase == phase_) {
     return;
   }
-  spinning_ = spinning;
-  if (spinning) {
-    spin_start_ = base::TimeTicks::Now();
+  phase_ = phase;
+  if (phase == TaskRingPhase::kSpin) {
+    if (spin_start_.is_null()) {
+      spin_start_ = base::TimeTicks::Now();
+    }
     timer_.Start(FROM_HERE, base::Milliseconds(32), this,
                  &TaskStatusRingView::OnTick);
   } else {
@@ -80,12 +82,38 @@ void TaskStatusRingView::OnPaint(gfx::Canvas* canvas) {
   const SkRect sk_oval = gfx::RectToSkRect(oval);
   const SkColor color = RingColor(*this);
 
-  // Dim full ring, then the 180 degree arc ego draws on top.
+  if (phase_ == TaskRingPhase::kDone || phase_ == TaskRingPhase::kFailed) {
+    // Task-list completion mark replaces the arc. Failed uses the same
+    // stroke weight with a cross so the state is not the done check.
+    const SkColor mark =
+        phase_ == TaskRingPhase::kFailed ? SkColorSetRGB(0xF2, 0x8B, 0x82)
+                                         : SK_ColorWHITE;
+    canvas->sk_canvas()->drawOval(sk_oval, StrokePaint(SkColorSetA(mark, 0x55)));
+    cc::PaintFlags stroke = StrokePaint(mark);
+    const float l = oval.x() + oval.width() * 0.28f;
+    const float r = oval.right() - oval.width() * 0.28f;
+    const float t = oval.y() + oval.height() * 0.28f;
+    const float b = oval.bottom() - oval.height() * 0.28f;
+    const float mid_x = oval.x() + oval.width() * 0.42f;
+    const float mid_y = oval.bottom() - oval.height() * 0.32f;
+    cc::PaintCanvas* sk = canvas->sk_canvas();
+    if (phase_ == TaskRingPhase::kDone) {
+      sk->drawLine(l, oval.y() + oval.height() * 0.52f, mid_x, mid_y, stroke);
+      sk->drawLine(mid_x, mid_y, r, t, stroke);
+    } else {
+      sk->drawLine(l, t, r, b, stroke);
+      sk->drawLine(r, t, l, b, stroke);
+    }
+    return;
+  }
+
+  // Dim track. Ego's pill photos read as the sparkle plus a short arc,
+  // not a second solid circle, so the track stays well under the arc.
   canvas->sk_canvas()->drawOval(sk_oval,
-                                StrokePaint(SkColorSetA(color, 0x55)));
+                                StrokePaint(SkColorSetA(color, 0x28)));
 
   float start_angle = 0.f;
-  if (spinning_ && !spin_start_.is_null()) {
+  if (phase_ == TaskRingPhase::kSpin && !spin_start_.is_null()) {
     const double elapsed_us =
         (base::TimeTicks::Now() - spin_start_).InMicrosecondsF();
     start_angle =

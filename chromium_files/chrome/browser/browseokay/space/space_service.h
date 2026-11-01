@@ -98,6 +98,10 @@ class SpaceService {
   // Overlay takeover button → manual_takeover / takeOver / claim.
   void HandleOverlayTakeOverPressed(int space_id);
 
+  // Overlay Stop button. Ends the task as Failed and returns the Space
+  // to the user. There is no separate ego.* stop command.
+  void HandleOverlayStopPressed(int space_id);
+
   // UserControlTracker / state mutations that need session + overlay sync.
   void OnSpaceControlChanged(Space& space);
 

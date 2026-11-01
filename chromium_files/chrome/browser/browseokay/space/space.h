@@ -25,6 +25,16 @@ class SpaceDevToolsClient;
 class SpaceOverlayView;
 class UserControlTracker;
 
+// Window task phases. 1–4 match ego's task-list status ids
+// (Running, Need your action, Done, Failed). kNone is a plain user window.
+enum class TaskStatus {
+  kNone = 0,
+  kRunning = 1,
+  kNeedAction = 2,
+  kDone = 3,
+  kFailed = 4,
+};
+
 // Where a Space writes downloads. Default is the Space-private directory.
 enum class SpaceDownloadBehavior {
   kDefault,
@@ -60,6 +70,7 @@ class Space {
     return user_in_control_reason_;
   }
   const std::string& agent_task_state() const { return agent_task_state_; }
+  TaskStatus task_status() const { return task_status_; }
   BrowserWindowInterface* browser() const { return browser_; }
 
   SpaceDevToolsClient& devtools_client();
@@ -75,6 +86,7 @@ class Space {
   void SetOwnership(std::string ownership);
   void SetUserInControl(bool in_control, std::string reason = {});
   void SetAgentTaskState(std::string state);
+  void SetTaskStatus(TaskStatus status);
 
   // Download policy is per Space so one invocation cannot retarget another.
   void SetDownloadBehavior(SpaceDownloadBehavior behavior, std::string path);
@@ -108,6 +120,7 @@ class Space {
   bool user_in_control_ = false;
   std::string user_in_control_reason_;
   std::string agent_task_state_;
+  TaskStatus task_status_ = TaskStatus::kNone;
   SpaceDownloadBehavior download_behavior_ = SpaceDownloadBehavior::kDefault;
   std::string explicit_download_path_;
   base::FilePath private_download_directory_;
