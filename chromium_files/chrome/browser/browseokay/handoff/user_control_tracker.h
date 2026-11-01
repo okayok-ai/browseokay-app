@@ -22,6 +22,11 @@ namespace browseokay {
 
 class Space;
 
+// ego `error` text when a Space is under user control. Known reason keys
+// (microphone, location, …) are returned as-is so the SDK can map them.
+// Page JavaScript dialogs are not a reason: they stay with the Space.
+std::string EgoControlErrorMessage(const std::string& reason);
+
 // Observes every tab in a Space window. When a permission bubble appears,
 // maps the request type to an ego reason key and hands control to the user.
 class UserControlTracker
@@ -46,6 +51,10 @@ class UserControlTracker
 
   // PermissionRequestManager::Observer:
   void OnPromptAdded() override;
+  // Agent windows are often inactive, so the bubble may not be created.
+  // The request is still user control.
+  void OnPromptCreationFailedHiddenTab() override;
+  void OnPromptRecreateViewFailed() override;
   void OnPermissionRequestManagerDestructed() override;
 
  private:

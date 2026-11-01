@@ -10,6 +10,7 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/download/space_download.h"
 #include "chrome/browser/browseokay/handoff/user_control_tracker.h"
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space.h"
@@ -24,6 +25,7 @@
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -139,6 +141,7 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
   if (!space) {
     return;
   }
+  DeletePrivateDownloadDirectory(*space);
   if (space->ownership() == "agent") {
     spaces_.erase(id);
   }
@@ -198,6 +201,9 @@ Space* SpaceService::RegisterSpace(int id,
     next_id_ = id + 1;
   }
   PersistSpace(*raw);
+  if (browser && browser->GetProfile()) {
+    AssignPrivateDownloadDirectory(*raw, browser->GetProfile()->GetPath());
+  }
   // BrowserView registers the attach hook; no-op until InitViews / hook set.
   RequestAttachSpaceOverlay(browser);
   return raw;
@@ -256,6 +262,8 @@ void SpaceService::AdoptRestoredBrowser(
   if (space_id >= next_id_) {
     next_id_ = space_id + 1;
   }
+  AssignPrivateDownloadDirectory(*raw, profile ? profile->GetPath()
+                                               : base::FilePath());
   PersistSpace(*raw);
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
@@ -394,7 +402,7 @@ Space* SpaceService::RequireSelectedSpace(std::optional<int> selected_space_id,
 
 bool SpaceService::EnsureAgentControl(Space& space, base::Value* error_out) {
   if (space.user_in_control()) {
-    *error_out = ErrorResult("Task space is under user control",
+    *error_out = ErrorResult(EgoControlErrorMessage(space.user_in_control_reason()),
                              ego_errors::kTaskSpaceUserInControl);
     return false;
   }
@@ -470,6 +478,74 @@ base::Value SpaceService::CreateTaskSpace(
   return SuccessTask(*raw);
 }
 
+BrowserWindowInterface* SpaceService::CreateUserSpace(Profile* profile) {
+  if (!profile) {
+    profile = g_browser_process->profile_manager()->GetLastUsedProfile();
+  }
+  if (!profile) {
+    return nullptr;
+  }
+  std::string name;
+  for (int n = 1; n < 10000; ++n) {
+    name = "Space " + base::NumberToString(n);
+    if (!IsNameInUse(name, std::nullopt)) {
+      break;
+    }
+  }
+  BrowserWindowCreateParams create_params(profile, /*from_user_gesture=*/true);
+  create_params.should_trigger_session_restore = false;
+  create_params.omit_from_session_restore = false;
+  create_params.initial_show_state = ui::mojom::WindowShowState::kNormal;
+  BrowserWindowInterface* browser = CreateBrowserWindow(std::move(create_params));
+  if (!browser) {
+    return nullptr;
+  }
+  if (ui::BaseWindow* window = browser->GetWindow()) {
+    window->Show();
+    window->Activate();
+  }
+  if (TabStripModel* model = browser->GetTabStripModel();
+      !model || model->count() == 0) {
+    NavigateParams blank(browser, GURL("about:blank"),
+                         ui::PAGE_TRANSITION_TYPED);
+    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    Navigate(&blank);
+  }
+  const std::string profile_basename =
+      profile->GetPath().BaseName().AsUTF8Unsafe();
+  const int id = next_id_++;
+  RegisterSpace(id, name, /*created_by=*/"user", /*ownership=*/"user",
+                profile_basename, ProfileDisplayName(profile), browser);
+  return browser;
+}
+
+void SpaceService::ContainSpaceNavigation(NavigateParams* params) {
+  if (!params) {
+    return;
+  }
+  if (params->disposition != WindowOpenDisposition::NEW_WINDOW &&
+      params->disposition != WindowOpenDisposition::NEW_POPUP) {
+    return;
+  }
+  BrowserWindowInterface* browser = params->browser.get();
+  if (!browser && params->source_contents) {
+    browser = GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+        params->source_contents);
+  }
+  Space* space = browser ? FindSpaceByBrowser(browser) : nullptr;
+  if (!space || !space->browser()) {
+    return;
+  }
+  const bool background = space->ownership() == "agent" &&
+                          !space->user_in_control();
+  params->browser = space->browser();
+  params->disposition = background ? WindowOpenDisposition::NEW_BACKGROUND_TAB
+                                   : WindowOpenDisposition::NEW_FOREGROUND_TAB;
+  if (background) {
+    params->window_action = NavigateParams::WindowAction::kNoAction;
+  }
+}
+
 base::Value SpaceService::ClaimTaskSpace(
     int id,
     const std::optional<std::string>& name) {
@@ -506,6 +582,7 @@ base::Value SpaceService::CloseTaskSpace(
   }
   const int id = space->id();
   const std::string msg = base::NumberToString(id) + " task space closed.";
+  DeletePrivateDownloadDirectory(*space);
   if (ui::BaseWindow* window = space->browser()->GetWindow()) {
     window->Close();
   }
@@ -538,7 +615,7 @@ base::Value SpaceService::HandOffTaskSpace(
   if (!space) {
     return error;
   }
-  space->SetUserInControl(true, "hand_off");
+  space->SetUserInControl(true, "manual_takeover");
   PersistSpace(*space);
   return base::Value(base::NumberToString(space->id()) +
                      " has been handed off to the user.");
@@ -665,7 +742,9 @@ void SpaceService::TakeSnapshot(std::optional<int> selected_space_id,
             }
             if (space->user_in_control() || space->ownership() != "agent") {
               std::move(callback).Run(self->RejectResult(
-                  "Task space is under user control",
+                  space->user_in_control()
+                      ? EgoControlErrorMessage(space->user_in_control_reason())
+                      : "Task space is under user control",
                   ego_errors::kTaskSpaceUserInControl));
               return;
             }

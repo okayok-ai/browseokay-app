@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 0476742487..f0696b83c2 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -125,6 +125,9 @@
+                   .remove_if(is_pwa),
+               Item(IDS_NEW_WINDOW_MAC)
+                   .command_id(IDC_NEW_WINDOW),
++              Item(IDS_NEW_WINDOW_MAC)
++                  .command_id(IDC_NEW_BROWSEOKAY_SPACE)
++                  .remove_if(is_pwa),
+               Item(IDS_NEW_INCOGNITO_WINDOW_MAC)
+                   .command_id(IDC_NEW_INCOGNITO_WINDOW)
+                   .remove_if(is_pwa),
+@@ -169,6 +172,12 @@
+           .Build();
+   // clang-format on
+ 
++  // Reuse a string id above, then set the Browseokay title. No new grd entry.
++  if (NSMenuItem* space_item =
++          [item.submenu itemWithTag:IDC_NEW_BROWSEOKAY_SPACE]) {
++    space_item.title = @"New Space";
++  }
++
+   return item;
+ }
+ 

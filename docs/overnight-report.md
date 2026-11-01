@@ -2,7 +2,7 @@
 
 **Host:** LOCAL Mac Mini · `/Volumes/Data1/workspace/okayok`  
 **Started:** 2026-11-01 ~00:48 CST  
-**Updated:** 2026-11-01 ~05:40 CST
+**Updated:** 2026-11-01 ~19:05 CST
 **Constraints:** no push · no user questions · website = separate worker  
 **This machine owns:** **Mac Mini track**  
 **Windows track:** runs **separately in parallel** (another worker/owner) — Mac does not block on Win; Win does not block on Mac. Sync only via Git later (still **no push tonight**).
@@ -32,7 +32,7 @@
 | Agent merge branch | `cursor/upstream-dev-merge-a273` @ `2d1e965` |
 | Diff vs `upstream/dev` | **0 behind** — runtime trees identical |
 | `npm test` / site-skills / App smoke | **PASS** (see earlier) |
-| browseokay-app branch | `cursor/phase1-agent-helper-b032` @ **`f66ade5`** (last code) + overnight docs HEAD (not pushed) |
+| browseokay-app branch | `cursor/phase1-agent-helper-b032` (kernel slice on `d8d55f7`, same PR #1) |
 | Helper unit tests | **PASS 6 / 0 fail** |
 | H2 AgentChannel accept + BUILD.gn | **CODE WIRED** in tree + patches; `gn gen` OK |
 | H2/H3/H4/M2/M3 + persist/UCT/overlay compile + chrome link | **GREEN** |
@@ -118,7 +118,7 @@
 
 1. `AdoptRestoredBrowser` also on `ShouldRestoreToExistingBrowser()` path (first window merges into existing Browser — previously skipped CreateRestoredBrowser).
 2. Adopt registers Space **without** immediate overlay attach; `RequestAttachSpaceOverlay` posted to next UI turn (sync SessionRestore + InitViews race).
-3. E2E launch uses `--disable-features=EncryptSessionStorage,SessionRestoreInfobar` — default-on `EncryptSessionStorage` deadlocks/hangs sync restore before AgentChannel starts on this Mac (D19).
+3. That restart E2E launched with `--disable-features=EncryptSessionStorage,SessionRestoreInfobar`. Later kernel slice removed `EncryptSessionStorage` after the keychain fail-closed fix (D19 closed). `SessionRestoreInfobar` stays disabled.
 4. Restart after **clean** exit (`profile.exit_type=Normal` + `Local State was.restarted=true`). Post-crash launches intentionally skip auto-restore (Chromium crash-loop guard); crash bubble restore is UI-driven.
 
 **PASS checks:**
@@ -153,9 +153,26 @@ Artifacts: `/tmp/browseokay-d15-d16/` (`results-bypass.json`, `results-map.json`
 | **D16** https proxy off / `--no-proxy-server` | Overnight hang; afternoon PASS; evening short control also got title | Escape hatch only (`BROWSEOKAY_PROXY_MODE=off`). Do **not** default to it — Chrome-like inherit is the faithful path under Clash. Artifacts `/tmp/browseokay-d16-rerun/`, `/tmp/browseokay-d16-noproxy-control/`. |
 | **D16** https bypass | Overnight **FAIL** (attempted) | Proxy/`MAP` overnight empty title. Superseded by inherit-system-proxy PASS under Clash. |
 | **D16** non-network control | **PASS** | `file://` fixture snapshot non-empty; `data:` golden OK. |
-| **D19** | **Noted** | Restart E2E still requires `--disable-features=EncryptSessionStorage` (hangs sync SessionRestore before AgentChannel on this Mac). No overnight root-cause beyond that; morning OSCrypt/async. |
+| **D19** | **PASS** (encryption left on) | Keychain queries set `kSecUseAuthenticationUIFail` so a Safe Storage prompt cannot nest a RunLoop during sync restore. Restart with `exit_type=Normal` + `was.restarted` and **without** `--disable-features=EncryptSessionStorage`: sock up, restored user Space id 1 usable, `createTaskSpace` ok. Flag removed from `launch-browseokay-smoke.sh`. `SessionRestoreInfobar` stays disabled. Hang was not reproduced here because the keychain item was already authorized. |
 
-**Faithful disposition:** overnight did **not** claim https PASS. Clash-ON inherit smoke **PASS**; D16 title+snapshot gate closed with Chrome-like proxy. D19 / D11 remain open.
+**Faithful disposition:** overnight did **not** claim https PASS. Clash-ON inherit smoke **PASS**; D16 title+snapshot gate closed with Chrome-like proxy. D19 closed on this Mac (encryption on). D11 remains open.
+
+### Phase 1 kernel slice (downloads, dialogs, permissions, New Space)
+
+Live Unix-socket smoke against `out/Release` Browseokay. Proxy inherit (no `--no-proxy-server`). Encryption **on** (`--disable-features=SessionRestoreInfobar` only). Script: `scripts/phase1-kernel-smoke.mjs`. Result file: `/tmp/browseokay-kernel-smoke/results.json`.
+
+| Check | Result |
+|-------|--------|
+| Two spaces + `Page.setDownloadBehavior` `allowAndName` | **PASS** — guid filenames, `hello-a` / `hello-b` in separate dirs, no cross-leak |
+| `alert()` survives socket disconnect; replay on next `Page.enable` | **PASS** — message `stay-with-space`; accepting it does not set user control |
+| Geolocation click on an inactive agent window | **PASS** — `setAgentTaskState` returns `{error:"location", error_code:"EGO_TASK_SPACE_USER_IN_CONTROL"}`. Inactive tabs notify when the request is dequeued; UI selectors were delaying `ShowPrompt` |
+| File menu New Space | **PASS** — item enabled; click created Space 1 `createdBy=user` `ownership=user` `about:blank` |
+| `window.open(..., 'popup,width=420,height=320')` | **PASS** — second tab in the same space, `active:false`; process stayed up. Plain `window.open` (no features) is a foreground tab in the same window |
+| D19 restart, encryption on | **PASS** — forced `exit_type=Normal`, `restore_on_startup=1`, `was.restarted=true`; sock ready; restored Space 1; `createTaskSpace` ok |
+
+Space downloads complete without a save prompt (`ShouldOpenDownload` short-circuit). Private dir is `<profile>/BrowseokaySpaceDownloads/<space id>` and is deleted off the UI thread on close. Explicit `allow` / `allowAndName` paths are not deleted.
+
+Not claimed: device-chooser prompts were not re-clicked this slice (title map was already wired). User-owned spaces are still kept in the registry when the user closes the window (private download dir is still deleted). `SessionRestoreInfobar` remains disabled. New Space menu title is English because no new grd string was added.
 
 ### SpaceService H3 (earlier)
 
@@ -181,14 +198,14 @@ Artifacts: `/tmp/browseokay-d15-d16/` (`results-bypass.json`, `results-map.json`
 | D9 | AgentChannel **always starts** with browser (no settings toggle) | Matches ego always-on helper; design “default off” = Phase 2 parking |
 | D10 | ~~snapshot / mouse-highlight not implemented~~ → **implemented** M2 + M3 | closed |
 | D12 | ~~in-memory Space ids~~ → **SessionService extra_data + restore adopt** | **closed** — restart E2E PASS (claim stable id) |
-| D13 | No UI “user New Space” yet — `listTaskSpaces` only returns agent-created / completed spaces | User Space UI later; claim works on completed→user spaces |
+| D13 | ~~No UI “user New Space”~~ File menu + app menu **New Space** (English title, no new grd string) creates `createdBy=user` / `ownership=user` | **closed** — 文件 → New Space clicked, `listTaskSpaces` showed Space 1. Command is an Action (`kActionNewBrowseokaySpace`); without that map entry the Mac menu stays disabled |
 | D11 | Full app link still on App Store Xcode 27B52 (locked ZT2T not mounted) | Morning: relink under locked toolchain if available |
 | D14 | ~~JS-only highlight~~ → chrome overlay preferred; JS fallback remains if overlay not attached | Faithful API string |
 | D15 | Snapshot text is APC-derived ego-like tree; not bit-identical to ego AX serializer | **Shape/golden fixture PASS overnight** (heading/button/link/textbox). Bit-identical AX text still out of scope / morning compare vs ego if needed |
 | D16 | Overnight https hang under Clash. Fixed: smoke inherits system proxy (no default `--no-proxy-server`). Clash-ON inherit **PASS** (`Example Domain`, len=1135) | Gate closed; prefer inherit / explicit proxy |
 | D17 | Browser `selected_space_id` is process-global (one dispatcher) across UDS connections | Matches ego process-level selection; connection-local = Phase 2 §7 |
 | D18 | Device chooser reason uses title substring map (no RTTI/`dynamic_cast` in Chromium) | Faithful ego keys; brittle if chooser copy changes |
-| D19 | Overnight restart E2E needs `--disable-features=EncryptSessionStorage` | Default-on encrypt path hangs sync SessionRestore before AgentChannel on this host; morning: root-cause OSCrypt/async vs disable permanently for Browseokay |
+| D19 | ~~EncryptSessionStorage disabled in smoke~~ | **closed on this Mac.** `crypto/apple/keychain_v2.mm` fails closed if Keychain would show UI. Restart smoke with encryption on PASS. `SessionRestoreInfobar` still disabled |
 
 ## Task breakdown (Mac)
 
@@ -227,21 +244,21 @@ Overnight Phase 1 Mac slice is **code-complete for faithful core**. No further o
 | UserControlTracker + overlay | wired; Label DCHECK fixed |
 | D15 golden APC shape | `/tmp/browseokay-d15-d16/` — heading/button/link/textbox |
 | Helper unit tests | **6 / 0 fail** |
-| Docs | this file + local commits; **no push** |
+| Docs | this file; kernel slice pushed to existing PR #1 |
 
 ### Blocked (needs morning / env)
 
 | ID | Blocker | Why overnight stopped |
 |----|---------|------------------------|
 | **D16** | Overnight https hang under Clash; **Clash-ON inherit PASS** | Smoke defaults to system proxy inherit; title **Example Domain**, APC **len=1135**. |
-| **D19** | `EncryptSessionStorage` sync restore hang | Restart E2E only with `--disable-features=EncryptSessionStorage[,SessionRestoreInfobar]`. Default-on path blocks AgentChannel before sock on this Mac. |
+| **D19** | ~~sync restore hang~~ **closed this Mac** | Encryption left on. Keychain auth UI fails closed. Restart sock + restored Space PASS. |
 | **D11** | Full app link / locked toolchain | Overnight used App Store Xcode 27B52; ZT2T not mounted. |
 | Win track | Parallel owner | Mac does not block. |
 
 ### Exact review steps (morning)
 
 **0. Hygiene (always)**  
-- Branch: `cursor/phase1-agent-helper-b032` in `browseokay-app`. **Still no push** until user says so.  
+- Branch: `cursor/phase1-agent-helper-b032` in `browseokay-app`. Kernel slice is pushed to the existing PR https://github.com/okayok-ai/browseokay-app/pull/1. Do not open a second PR. `browseokay-agent` was not changed.  
 - Confirm helper: `node --test helper/tests/*.mjs` → 6 pass.  
 - Kill leftover Browseokay; clear stale `~/Library/Application Support/Browseokay/agent.sock` if no process.
 
@@ -258,10 +275,7 @@ Overnight Phase 1 Mac slice is **code-complete for faithful core**. No further o
 3. Only file bit-identical gaps as new deviation bullets; do **not** redesign serializer without Phase 2 discussion.
 
 **3. D19 — EncryptSessionStorage**  
-1. Re-run restart Space id E2E **without** disabling `EncryptSessionStorage`.  
-2. If hang before `agent.sock`: bisect OSCrypt / sync SessionRestore vs keep Browseokay feature kill permanently (document choice).  
-3. If PASS without disable: close D19; remove flag from smoke scripts.  
-4. Always use **clean** exit + `was.restarted` (post-crash skips auto-restore).
+Closed on this Mac. `launch-browseokay-smoke.sh` no longer passes `EncryptSessionStorage`. `SessionRestoreInfobar` is still disabled. A future hang (Keychain item not yet authorized, or a different OSCrypt wait) should be sampled (`SecItemCopyMatching` / `SessionRestoreImpl`) before turning the feature off again.
 
 **4. D11 — toolchain (if ZT2T available)**  
 Relink Browseokay.app under locked Xcode/SDK pins; note version in this report.
@@ -302,6 +316,9 @@ No Phase 2 (settings default-off, claim confirm, concurrency, WebMCP) without ex
 18. Restart E2E on this Mac: disable `EncryptSessionStorage` for sync restore; prefer clean exit + `was.restarted` (post-crash skips auto-restore).
 19. D15: treat APC→ego **shape + fixture tokens** as overnight golden bar; bit-identical AX is explicit deviation.
 20. D16: default smoke must **inherit** macOS system proxy (Chrome-like). Do not force `--no-proxy-server`. Use `scripts/launch-browseokay-smoke.sh` + `scripts/d16-https-smoke.mjs`. Clash-ON inherit PASS 2026-11-01 ~16:54.
+21. D19: Keychain generic-password queries set deprecated `kSecUseAuthenticationUIFail` (no LocalAuthentication link). Prefer-encrypted restore can fall back to cleartext if decrypt fails. Smoke flag removed after an encryption-on restart PASS.
+22. New Space is `IDC_NEW_BROWSEOKAY_SPACE` (34003) plus `kActionNewBrowseokaySpace`. `CommandActionUpdater::SupportsCommand` is false for unmapped IDC values, which left the File menu item disabled.
+23. Inactive permission requests notify `OnPromptCreationFailedHiddenTab` when dequeued, before UI selectors, so a hidden Space hands off with the ego reason key.
 
 ---
 
