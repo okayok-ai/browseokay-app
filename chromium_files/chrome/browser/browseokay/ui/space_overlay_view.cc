@@ -37,12 +37,21 @@ constexpr SkColor kPillFill = SkColorSetRGB(0x3C, 0x3E, 0x40);
 constexpr SkColor kStatusBlue = SkColorSetRGB(0x8A, 0xB4, 0xF8);
 constexpr SkColor kTakeOverFill = SkColorSetRGB(0xE8, 0xEA, 0xED);
 constexpr SkColor kTakeOverText = SkColorSetRGB(0x20, 0x21, 0x24);
-constexpr SkColor kStopFill = SkColorSetRGB(0xE2, 0x5C, 0x4A);
+// Stop is the pak word in the error red, not a filled capsule. hn-bottom.png
+// keeps pill gray (#696A67 in that JPEG) through the whole control; the only
+// red pixels are the glyphs. #F28B82 is the same palette entry ego stores at
+// 0xd73f4cc next to the status blue #8AB4F8 and green #81C995.
+constexpr SkColor kStopText = SkColorSetRGB(0xF2, 0x8B, 0x82);
 constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
 
 constexpr int kPillBottomMargin = 18;
 constexpr int kPillSideMargin = 24;
 constexpr int kButtonHeight = 28;
+// hn-bottom.png is a 2x crop of the live pill. The left edge matches a
+// 48 px quarter-circle, so the corner is 24 dip. The pill is about 146 px
+// tall there; height/2 would still be inset at 40 px from the top, and the
+// crop is already flat.
+constexpr int kPillCornerRadius = 24;
 // ego's bar paint site passes 28 dip for kAgentTaskBarIcon.
 constexpr int kIconDip = 28;
 
@@ -73,7 +82,8 @@ class AgentTaskIconView : public views::View {
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    // Color id 1700 is outside ego's kColor name table. The live crop is white.
+    // Color id 1700 is the SkColor literal 0xFFFFFFFF. Mixer key 0x39e3e5c
+    // stores it through the SkColor thunk at 0x26261e0 (ldr w0,[x0,#0x24]; ret).
     gfx::PaintVectorIcon(canvas, EgoAgentTaskBarIcon(), kIconDip, SK_ColorWHITE);
   }
 };
@@ -142,6 +152,18 @@ void StylePillButton(views::LabelButton* button, SkColor fill, SkColor text) {
       views::CreateRoundedRectBackground(fill, kButtonHeight / 2.f));
   // Vertical padding plus the label line reaches ego's ~28 dip pill buttons.
   button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 14)));
+  button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+}
+
+// Ego's Stop sits on the pill fill. Same insets as the takeover chip so the
+// word stays on that line, without a second rounded rect.
+void StyleStopLabel(views::LabelButton* button) {
+  button->SetEnabledTextColors(kStopText);
+  // An inactive window paints STATE_DISABLED. The enabled-only setter would
+  // leave the theme gray, which disappears on the pill.
+  button->SetTextColor(views::Button::STATE_DISABLED, kStopText);
+  button->SetBackground(nullptr);
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 8)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
@@ -214,7 +236,7 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   pill_->SetPaintToLayer();
   pill_->layer()->SetFillsBoundsOpaquely(false);
   pill_->SetBackground(
-      views::CreateRoundedRectBackground(kPillFill, kButtonHeight));
+      views::CreateRoundedRectBackground(kPillFill, kPillCornerRadius));
   auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(8, 12), 8));
   row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
@@ -241,7 +263,7 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
       base::BindRepeating(&SpaceOverlayView::OnStopPressed,
                           base::Unretained(this)),
       l10n_util::GetStringUTF16(IDS_BROWSEOKAY_STOP)));
-  StylePillButton(stop_button_, kStopFill, SK_ColorWHITE);
+  StyleStopLabel(stop_button_);
 
   mouse_ring_ = AddChildView(std::make_unique<views::View>());
   mouse_ring_->SetPaintToLayer();
@@ -351,11 +373,11 @@ void SpaceOverlayView::SyncBoundsToParent() {
   SetBoundsRect(parent()->GetLocalBounds());
 }
 
-void SpaceOverlayView::UpdatePillChrome(int height) {
+void SpaceOverlayView::UpdatePillChrome() {
   if (!pill_) {
     return;
   }
-  const float radius = height / 2.f;
+  const float radius = static_cast<float>(kPillCornerRadius);
   pill_->SetBackground(views::CreateRoundedRectBackground(kPillFill, radius));
   if (pill_->layer()) {
     pill_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(radius));
@@ -374,7 +396,7 @@ void SpaceOverlayView::Layout(PassKey) {
     const int height = std::max(preferred.height(), 48);
     const int x = bounds.x() + (bounds.width() - width) / 2;
     const int y = bounds.bottom() - height - kPillBottomMargin;
-    UpdatePillChrome(height);
+    UpdatePillChrome();
     pill_->SetBounds(x, y, width, height);
   }
 }

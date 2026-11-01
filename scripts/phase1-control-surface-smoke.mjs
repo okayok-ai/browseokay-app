@@ -140,7 +140,8 @@ for y in y0..<rep.pixelsHigh {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     rep.colorAt(x: x, y: y)?.getRed(&r, green: &g, blue: &b, alpha: &a)
     let R = Int(r*255), G = Int(g*255), B = Int(b*255)
-    if R > 170 && G < 140 && B < 130 && R > G + 40 {
+    // Stop is #F28B82 text on the pill, not a filled #E25C4A capsule.
+    if R > 200 && G > 90 && G < 180 && B > 90 && B < 170 && R > G + 50 && R > B + 50 {
       sx += x; sy += y; n += 1
     }
     x += 2
