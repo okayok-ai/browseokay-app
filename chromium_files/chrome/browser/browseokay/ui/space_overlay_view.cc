@@ -7,7 +7,10 @@
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/grit/generated_resources.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/compositor/layer.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
@@ -22,21 +25,30 @@ namespace {
 constexpr int kControlBarHeight = 36;
 constexpr int kMouseRingSize = 28;
 
+// ego lite ControlBarView copy. handOff (manual_takeover) is "You're in
+// control" / 你正在控制. A permission or device-chooser handoff is
+// "Need your action" / 需要你处理. takeOver with no task text is
+// "Agent is in control" / Agent 正在控制. setAgentTaskState still wins
+// when the agent is working (design §5.6).
 std::u16string StatusTextFor(const Space& space) {
   if (space.user_in_control()) {
     const std::string& reason = space.user_in_control_reason();
-    if (!reason.empty()) {
-      return base::UTF8ToUTF16("User control: " + reason);
+    if (reason.empty() || reason == "manual_takeover") {
+      return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_USER_IN_CONTROL);
     }
-    return u"User control";
+    return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_NEED_YOUR_ACTION);
   }
   if (!space.agent_task_state().empty()) {
     return base::UTF8ToUTF16(space.agent_task_state());
   }
-  if (space.ownership() == "agent") {
-    return u"Agent working";
+  return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_IN_CONTROL);
+}
+
+std::u16string TakeOverButtonText(const Space& space) {
+  if (space.user_in_control()) {
+    return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_RETURN_TO_AGENT);
   }
-  return u"Space";
+  return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER);
 }
 
 }  // namespace
@@ -51,6 +63,10 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   // a non-opaque layer and fatal during BrowserView paint (activate / popup).
   control_bar_->SetBackground(
       views::CreateSolidBackground(SkColorSetARGB(0xFF, 0x1A, 0x1A, 0x1A)));
+  // Layer so the bar composites above the web contents. The root stays
+  // unlayered; a translucent ancestor layer trips Label's subpixel DCHECK.
+  control_bar_->SetPaintToLayer();
+  control_bar_->layer()->SetFillsBoundsOpaquely(true);
   auto* bar_layout =
       control_bar_->SetLayoutManager(std::make_unique<views::BoxLayout>(
           views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 10),
@@ -70,7 +86,7 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
       std::make_unique<views::LabelButton>(
           base::BindRepeating(&SpaceOverlayView::OnTakeOverPressed,
                               base::Unretained(this)),
-          u"Take over"));
+          l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
   takeover_button_->SetEnabledTextColors(SK_ColorWHITE);
   takeover_button_->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(2, 8)));
 
@@ -90,13 +106,7 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
     status_label_->SetText(StatusTextFor(space));
   }
   if (takeover_button_) {
-    if (space.user_in_control()) {
-      takeover_button_->SetText(u"Give back");
-    } else if (space.ownership() == "agent") {
-      takeover_button_->SetText(u"Take over");
-    } else {
-      takeover_button_->SetText(u"Claim");
-    }
+    takeover_button_->SetText(TakeOverButtonText(space));
     // Hide bar chrome when Space is a plain user window with no agent state.
     const bool show_bar =
         space.ownership() == "agent" || space.user_in_control() ||
@@ -124,6 +134,38 @@ void SpaceOverlayView::HideMouseHighlight() {
   if (mouse_ring_) {
     mouse_ring_->SetVisible(false);
   }
+}
+
+void SpaceOverlayView::ViewHierarchyChanged(
+    const views::ViewHierarchyChangedDetails& details) {
+  if (details.child != this) {
+    return;
+  }
+  if (details.is_add && parent()) {
+    parent_observation_.Observe(parent());
+    SyncBoundsToParent();
+  } else if (!details.is_add) {
+    parent_observation_.Reset();
+  }
+}
+
+void SpaceOverlayView::OnViewBoundsChanged(views::View* observed_view) {
+  if (observed_view == parent()) {
+    SyncBoundsToParent();
+  }
+}
+
+void SpaceOverlayView::OnViewIsDeleting(views::View* observed_view) {
+  if (observed_view == parent()) {
+    parent_observation_.Reset();
+  }
+}
+
+void SpaceOverlayView::SyncBoundsToParent() {
+  if (!parent()) {
+    return;
+  }
+  SetBoundsRect(parent()->GetLocalBounds());
 }
 
 void SpaceOverlayView::Layout(PassKey) {

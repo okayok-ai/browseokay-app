@@ -37,6 +37,7 @@ source_set("browseokay") {
 
   deps = [
     "//base",
+    "//chrome/app:generated_resources",
     "//chrome/browser:browser_process",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/sessions",

@@ -13,4 +13,10 @@ features:
     files:
       - chrome/browser/browseokay/**
       - chrome/browser/BUILD.gn
+      - chrome/app/generated_resources.grd
+      - chrome/app/resources/generated_resources_zh-CN.xtb
+      - chrome/browser/ui/cocoa/main_menu_builder.mm
+      - chrome/browser/ui/toolbar/app_menu_model.cc
+      - chrome/browser/ui/browser_actions.cc
+      - chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
       - chrome/browser/chrome_browser_main.cc
