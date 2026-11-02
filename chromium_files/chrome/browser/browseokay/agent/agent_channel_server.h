@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/browseokay/agent/ego_command_dispatcher.h"
@@ -24,7 +25,9 @@ class AgentConnection;
 
 class AgentChannelServer {
  public:
-  AgentChannelServer();
+  // |connection_count_changed| runs on the IO thread with the live count.
+  explicit AgentChannelServer(
+      base::RepeatingCallback<void(int)> connection_count_changed);
   ~AgentChannelServer();
 
   AgentChannelServer(const AgentChannelServer&) = delete;
@@ -39,6 +42,9 @@ class AgentChannelServer {
   bool Start(const base::FilePath& socket_path);
   void Stop();
 
+  // Drop every accepted agent. The listener stays up.
+  void DisconnectAll();
+
   bool is_running() const { return running_; }
   const base::FilePath& socket_path() const { return socket_path_; }
 
@@ -50,6 +56,9 @@ class AgentChannelServer {
   void DoAccept();
   void OnAccept(int result);
   void PruneClosedConnections();
+  void OnConnectionClosed();
+  int ConnectionCount() const;
+  void NotifyConnectionCount();
 
   bool running_ = false;
   base::FilePath socket_path_;
@@ -57,6 +66,7 @@ class AgentChannelServer {
   std::unique_ptr<net::StreamSocket> accepted_socket_;
   EgoCommandDispatcher dispatcher_;
   std::vector<scoped_refptr<AgentConnection>> connections_;
+  base::RepeatingCallback<void(int)> connection_count_changed_;
 
   base::WeakPtrFactory<AgentChannelServer> weak_factory_{this};
 };

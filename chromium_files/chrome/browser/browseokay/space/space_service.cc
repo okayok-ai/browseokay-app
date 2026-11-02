@@ -15,8 +15,10 @@
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_session_keys.h"
+#include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
 #include "chrome/browser/browseokay/ui/space_overlay_hooks.h"
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
+#include "chrome/grit/generated_resources.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -38,6 +40,7 @@
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
 #include "ui/base/base_window.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
@@ -134,6 +137,74 @@ Space* SpaceService::FindSpaceByBrowser(BrowserWindowInterface* browser) {
     }
   }
   return nullptr;
+}
+
+std::vector<SpaceCardSnapshot> SpaceService::SpaceCardSnapshots() const {
+  std::vector<SpaceCardSnapshot> cards;
+  cards.reserve(spaces_.size());
+  for (const auto& [id, space] : spaces_) {
+    if (!space || !space->browser()) {
+      continue;
+    }
+    SpaceCardSnapshot card;
+    card.id = id;
+    card.name = space->name();
+    card.task_status = space->task_status();
+    card.ownership = space->ownership();
+    cards.push_back(std::move(card));
+  }
+  return cards;
+}
+
+void SpaceService::ShowSpace(int id) {
+  Space* space = FindSpace(id);
+  if (!space || !space->browser()) {
+    return;
+  }
+  if (ui::BaseWindow* window = space->browser()->GetWindow()) {
+    window->Show();
+    window->Activate();
+  }
+}
+
+bool SpaceService::ConfirmSpaceWindowClose(BrowserWindowInterface* browser) {
+  Space* space = FindSpaceByBrowser(browser);
+  if (!space) {
+    return true;
+  }
+  if (space->close_confirmed()) {
+    return true;
+  }
+  if (close_prompt_open_) {
+    return false;
+  }
+  const int id = space->id();
+  int title_id = IDS_BROWSEOKAY_CLOSE_WINDOW_TITLE;
+  int message_id = IDS_BROWSEOKAY_CLOSE_WINDOW_TITLE;
+  if (space->is_pinned()) {
+    title_id = IDS_BROWSEOKAY_CLOSE_PINNED_SPACE;
+    message_id = IDS_BROWSEOKAY_CLOSE_PINNED_SPACE;
+  } else if (space->ownership() == "agent") {
+    title_id = IDS_BROWSEOKAY_CLOSE_SPACE_TITLE;
+    message_id = IDS_BROWSEOKAY_CLOSE_SPACE_ACTIVE;
+  } else if (space->task_status() == TaskStatus::kRunning ||
+             space->task_status() == TaskStatus::kNeedAction) {
+    title_id = IDS_BROWSEOKAY_CLOSE_WINDOW_TITLE;
+    message_id = IDS_BROWSEOKAY_CLOSE_WINDOW_CANCELS_TASK;
+  }
+  const std::u16string title = l10n_util::GetStringUTF16(title_id);
+  const std::u16string message = l10n_util::GetStringUTF16(message_id);
+  close_prompt_open_ = true;
+  const bool accepted = AskSpaceConfirm(
+      browser, title, message, l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CLOSE),
+      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CANCEL));
+  close_prompt_open_ = false;
+  Space* after = FindSpace(id);
+  if (!after || !accepted) {
+    return false;
+  }
+  after->SetCloseConfirmed();
+  return true;
 }
 
 void SpaceService::OnSpaceBrowserClosed(int id) {
@@ -581,6 +652,23 @@ base::Value SpaceService::ClaimTaskSpace(
       return ErrorResult("Task space name already in use",
                          ego_errors::kTaskSpaceNameInUse);
     }
+  }
+  // design §5.2: claiming a Space the user owns asks first. Ego leaves this
+  // to the agent; Browseokay shows the dialog. Decline leaves ownership put.
+  if (space->ownership() == "user") {
+    const std::u16string message =
+        l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CLAIM_SPACE_BODY) + u" (" +
+        base::UTF8ToUTF16(space->name()) + u")";
+    if (!AskSpaceConfirm(
+            space->browser(),
+            l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CLAIM_SPACE_TITLE),
+            message, l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ALLOW),
+            l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CANCEL))) {
+      return ErrorResult("User declined to claim this space",
+                         ego_errors::kOperationFailed);
+    }
+  }
+  if (name.has_value()) {
     space->SetName(*name);
   }
   space->SetTaskStatus(TaskStatus::kRunning);
@@ -602,11 +690,18 @@ base::Value SpaceService::CloseTaskSpace(
   }
   const int id = space->id();
   const std::string msg = base::NumberToString(id) + " task space closed.";
-  DeletePrivateDownloadDirectory(*space);
   if (ui::BaseWindow* window = space->browser()->GetWindow()) {
     window->Close();
   }
-  spaces_.erase(id);
+  Space* after = FindSpace(id);
+  if (after && !after->close_confirmed()) {
+    return ErrorResult("User declined to close this space",
+                       ego_errors::kOperationFailed);
+  }
+  if (after) {
+    DeletePrivateDownloadDirectory(*after);
+    spaces_.erase(id);
+  }
   return base::Value(msg);
 }
 

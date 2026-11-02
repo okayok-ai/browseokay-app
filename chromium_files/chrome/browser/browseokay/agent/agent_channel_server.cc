@@ -27,7 +27,9 @@ constexpr int kListenBacklog = 128;
 
 }  // namespace
 
-AgentChannelServer::AgentChannelServer() = default;
+AgentChannelServer::AgentChannelServer(
+    base::RepeatingCallback<void(int)> connection_count_changed)
+    : connection_count_changed_(std::move(connection_count_changed)) {}
 
 AgentChannelServer::~AgentChannelServer() {
   Stop();
@@ -117,11 +119,43 @@ void AgentChannelServer::Stop() {
   running_ = false;
   weak_factory_.InvalidateWeakPtrs();
   connections_.clear();
+  NotifyConnectionCount();
   accepted_socket_.reset();
   listen_socket_.reset();
   if (!socket_path_.empty()) {
     base::DeleteFile(socket_path_);
   }
+}
+
+void AgentChannelServer::DisconnectAll() {
+  std::vector<scoped_refptr<AgentConnection>> open;
+  open.swap(connections_);
+  for (const auto& connection : open) {
+    if (connection) {
+      connection->Close();
+    }
+  }
+  NotifyConnectionCount();
+}
+
+int AgentChannelServer::ConnectionCount() const {
+  int count = 0;
+  for (const auto& connection : connections_) {
+    if (connection && !connection->is_closed()) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+void AgentChannelServer::NotifyConnectionCount() {
+  if (connection_count_changed_) {
+    connection_count_changed_.Run(ConnectionCount());
+  }
+}
+
+void AgentChannelServer::OnConnectionClosed() {
+  NotifyConnectionCount();
 }
 
 void AgentChannelServer::DoAccept() {
@@ -146,8 +180,11 @@ void AgentChannelServer::OnAccept(int result) {
     scoped_refptr<AgentConnection> connection = AgentConnection::Create(
         std::move(accepted_socket_), &dispatcher_,
         base::SingleThreadTaskRunner::GetCurrentDefault());
+    connection->SetClosedCallback(base::BindRepeating(
+        &AgentChannelServer::OnConnectionClosed, weak_factory_.GetWeakPtr()));
     connection->Start();
     connections_.push_back(std::move(connection));
+    NotifyConnectionCount();
   } else if (result != net::OK) {
     VLOG(1) << "browseokay AgentChannel: Accept failed: "
             << net::ErrorToString(result);

@@ -14,6 +14,7 @@
 #include "chrome/browser/browseokay/agent/agent_channel_server.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
+#include "content/public/browser/browser_thread.h"
 
 namespace browseokay {
 
@@ -33,6 +34,36 @@ BrowseokayAgentService::~BrowseokayAgentService() {
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   // design §5.2: 默认关. An agent cannot attach until the user turns this on.
   registry->RegisterBooleanPref(kAgentChannelEnabledPref, false);
+}
+
+base::CallbackListSubscription
+BrowseokayAgentService::AddConnectionCountCallback(
+    base::RepeatingCallback<void(int)> callback) {
+  return connection_count_callbacks_.Add(std::move(callback));
+}
+
+void BrowseokayAgentService::DisconnectAllAgents() {
+  if (!io_thread_) {
+    return;
+  }
+  io_thread_->task_runner()->PostTask(
+      FROM_HERE,
+      base::BindOnce(&BrowseokayAgentService::DisconnectAllOnIOThread,
+                     base::Unretained(this)));
+}
+
+void BrowseokayAgentService::DisconnectAllOnIOThread() {
+  if (server_) {
+    server_->DisconnectAll();
+  }
+}
+
+void BrowseokayAgentService::NoteConnectionCount(int count) {
+  if (connection_count_ == count) {
+    return;
+  }
+  connection_count_ = count;
+  connection_count_callbacks_.Notify(count);
 }
 
 scoped_refptr<base::SingleThreadTaskRunner>
@@ -82,7 +113,13 @@ void BrowseokayAgentService::OnPrefChanged() {
 void BrowseokayAgentService::ApplyOnIOThread(bool enabled) {
   DCHECK(io_thread_ && io_thread_->task_runner()->BelongsToCurrentThread());
   if (!server_) {
-    server_ = std::make_unique<AgentChannelServer>();
+    server_ = std::make_unique<AgentChannelServer>(base::BindRepeating(
+        [](int count) {
+          content::GetUIThreadTaskRunner({})->PostTask(
+              FROM_HERE,
+              base::BindOnce(&BrowseokayAgentService::NoteConnectionCount,
+                             base::Unretained(GetInstance()), count));
+        }));
   }
   if (enabled) {
     if (!server_->Start(base::FilePath())) {

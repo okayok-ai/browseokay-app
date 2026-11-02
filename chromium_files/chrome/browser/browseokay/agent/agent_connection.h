@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
@@ -38,6 +39,9 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
 
   void Start();
   void Close();
+
+  // IO thread. Invoked once, after Close() marks the connection closed.
+  void SetClosedCallback(base::RepeatingClosure callback);
 
   bool is_closed() const { return closed_; }
 
@@ -74,6 +78,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   scoped_refptr<net::DrainableIOBuffer> write_buffer_;
   bool writing_ = false;
   bool closed_ = false;
+  base::RepeatingClosure closed_callback_;
 
   // WeakPtr only used on the IO thread (factory constructed there via Start).
   base::WeakPtrFactory<AgentConnection> weak_factory_{this};

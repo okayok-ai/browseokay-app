@@ -8,11 +8,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
+#include "chrome/browser/browseokay/space/space.h"
 
 class BrowserWindowInterface;
 class Profile;
@@ -30,6 +32,15 @@ namespace browseokay {
 
 class Space;
 struct SnapshotOptions;
+
+// One row in the Space overview. Copied so the card list does not hold
+// Space pointers across a dialog or a window close.
+struct SpaceCardSnapshot {
+  int id = 0;
+  std::string name;
+  TaskStatus task_status = TaskStatus::kNone;
+  std::string ownership;
+};
 
 class SpaceService {
  public:
@@ -75,6 +86,15 @@ class SpaceService {
   Space* FindSpace(int id);
   const Space* FindSpace(int id) const;
   Space* FindSpaceByBrowser(BrowserWindowInterface* browser);
+
+  std::vector<SpaceCardSnapshot> SpaceCardSnapshots() const;
+
+  // Show and activate the Space window for an overview card.
+  void ShowSpace(int id);
+
+  // Ego close copy, before the Space window is allowed to close.
+  // True when this browser is not a Space, or the user accepted.
+  bool ConfirmSpaceWindowClose(BrowserWindowInterface* browser);
 
   // Called when a BrowserWindowInterface registered to a Space is destroyed.
   void OnSpaceBrowserClosed(int id);
@@ -138,6 +158,7 @@ class SpaceService {
                        BrowserWindowInterface* browser);
 
   int next_id_ = 1;
+  bool close_prompt_open_ = false;
   std::map<int, std::unique_ptr<Space>> spaces_;
   base::WeakPtrFactory<SpaceService> weak_factory_{this};
 };

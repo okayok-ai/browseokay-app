@@ -74,11 +74,18 @@ void AgentConnection::Start() {
   DoRead();
 }
 
+void AgentConnection::SetClosedCallback(base::RepeatingClosure callback) {
+  closed_callback_ = std::move(callback);
+}
+
 void AgentConnection::Close() {
   if (closed_) {
     return;
   }
   closed_ = true;
+  if (closed_callback_) {
+    closed_callback_.Run();
+  }
   scoped_refptr<AgentConnection> self(this);
   content::GetUIThreadTaskRunner({})->PostTask(
       FROM_HERE,
