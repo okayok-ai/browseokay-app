@@ -1,0 +1,174 @@
+diff --git a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+index ba82864fa3..620796c8ba 100644
+--- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+@@ -9,6 +9,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
++#include "chrome/browser/browseokay/ui/space_overview_view.h"
+ #include "chrome/browser/glic/public/glic_enabling.h"
+ #include "chrome/browser/ui/actions/chrome_action_id.h"
+ #include "chrome/browser/ui/browser_actions.h"
+@@ -258,6 +259,12 @@ HorizontalTabStripRegionViewOld::HorizontalTabStripRegionViewOld(
+ #endif
+   }
+ 
++  // Browseokay: space overview sits on the tab strip, immediately right of +.
++  if (browser) {
++    space_overview_button_ =
++        AddChildView(browseokay::CreateSpaceOverviewButton(browser));
++  }
++
+   reserved_grab_handle_space_ =
+       AddChildView(std::make_unique<FrameGrabHandle>());
+   reserved_grab_handle_space_->SetProperty(
+@@ -287,6 +294,9 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
+   if (new_tab_button_) {
+     RemoveChildViewT(std::exchange(new_tab_button_, nullptr));
+   }
++  if (space_overview_button_) {
++    RemoveChildViewT(std::exchange(space_overview_button_, nullptr));
++  }
+   if (unfocus_button_) {
+     RemoveChildViewT(std::exchange(unfocus_button_, nullptr));
+   }
+@@ -298,6 +308,10 @@ bool HorizontalTabStripRegionViewOld::IsPositionInWindowCaption(
+     return false;
+   }
+ 
++  if (space_overview_button_ && IsHitInView(space_overview_button_, point)) {
++    return false;
++  }
++
+   if (combo_button_ && IsHitInView(combo_button_, point)) {
+     return false;
+   }
+@@ -356,6 +370,11 @@ views::View::Views HorizontalTabStripRegionViewOld::GetChildrenInZOrder() {
+     children.emplace_back(reserved_grab_handle_space_.get());
+   }
+ 
++  // Above the grab handle so a click reaches the space icon, not the caption.
++  if (space_overview_button_) {
++    children.emplace_back(space_overview_button_.get());
++  }
++
+   return children;
+ }
+ 
+@@ -402,6 +421,23 @@ void HorizontalTabStripRegionViewOld::Layout(PassKey) {
+     // set the bounds.
+     button_to_paint_to_layer->SetBoundsRect(button_new_bounds);
+   }
++
++  if (space_overview_button_) {
++    const gfx::Size space_size = space_overview_button_->GetPreferredSize();
++    const int gap = GetLayoutConstant(LayoutConstant::kTabStripPadding);
++    int space_x = tab_strip_->bounds().right() -
++                  TabStyle::Get()->GetBottomCornerRadius() + gap;
++    int space_y = GetInsets().top();
++    int space_h = space_size.height();
++    if (button_to_paint_to_layer && button_to_paint_to_layer->GetVisible()) {
++      const gfx::Rect anchor = button_to_paint_to_layer->bounds();
++      space_x = anchor.right() + gap;
++      space_y = anchor.y();
++      space_h = anchor.height();
++    }
++    space_overview_button_->SetBoundsRect(gfx::Rect(
++        space_x, space_y, std::max(space_size.width(), space_h), space_h));
++  }
+ }
+ 
+ bool HorizontalTabStripRegionViewOld::CanDrop(const OSExchangeData& data) {
+@@ -665,9 +701,10 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
+ #endif
+ 
+   // The new tab button overlaps the tabstrip. Render it to a layer and adjust
+-  // the tabstrip right margin to reserve space for it.
++  // the tabstrip right margin to reserve space for it and the space icon.
+   std::optional<int> tab_strip_right_margin;
+   views::View* button_to_paint_to_layer = new_tab_button_;
++  int trailing_reserved = 0;
+ 
+   if (button_to_paint_to_layer) {
+     button_to_paint_to_layer->SetPaintToLayer();
+@@ -676,9 +713,20 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
+     // account for extra spacing.
+     button_to_paint_to_layer->SetProperty(views::kViewIgnoredByLayoutKey, true);
+ 
+-    tab_strip_right_margin =
+-        button_to_paint_to_layer->GetPreferredSize().width() +
+-        GetLayoutConstant(LayoutConstant::kTabStripPadding);
++    trailing_reserved += button_to_paint_to_layer->GetPreferredSize().width() +
++                         GetLayoutConstant(LayoutConstant::kTabStripPadding);
++  }
++
++  if (space_overview_button_) {
++    // Stay in the parent paint, not a transparent layer. A label on a
++    // non-opaque layer aborts in Label::PaintText.
++    space_overview_button_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++    trailing_reserved += space_overview_button_->GetPreferredSize().width() +
++                         GetLayoutConstant(LayoutConstant::kTabStripPadding);
++  }
++
++  if (trailing_reserved > 0) {
++    tab_strip_right_margin = trailing_reserved;
+   }
+ 
+   // If the tab search button is before the tab strip, it also overlaps the
+@@ -805,6 +853,14 @@ HorizontalTabStripRegionViewNew::HorizontalTabStripRegionViewNew(
+                                  views::LayoutAlignment::kCenter);
+   }
+ 
++  // Browseokay: space overview sits on the tab strip, immediately right of +.
++  if (browser) {
++    space_overview_button_ =
++        AddChildView(browseokay::CreateSpaceOverviewButton(browser));
++    space_overview_button_->SetProperty(views::kCrossAxisAlignmentKey,
++                                        views::LayoutAlignment::kCenter);
++  }
++
+   reserved_grab_handle_space_ =
+       AddChildView(std::make_unique<FrameGrabHandle>());
+   reserved_grab_handle_space_->SetProperty(
+@@ -833,6 +889,9 @@ HorizontalTabStripRegionViewNew::~HorizontalTabStripRegionViewNew() {
+   if (new_tab_button_) {
+     RemoveChildViewT(std::exchange(new_tab_button_, nullptr));
+   }
++  if (space_overview_button_) {
++    RemoveChildViewT(std::exchange(space_overview_button_, nullptr));
++  }
+ }
+ 
+ bool HorizontalTabStripRegionViewNew::IsPositionInWindowCaption(
+@@ -840,6 +899,9 @@ bool HorizontalTabStripRegionViewNew::IsPositionInWindowCaption(
+   if (new_tab_button_ && IsHitInView(new_tab_button_, point)) {
+     return false;
+   }
++  if (space_overview_button_ && IsHitInView(space_overview_button_, point)) {
++    return false;
++  }
+   if (combo_button_ && IsHitInView(combo_button_, point)) {
+     return false;
+   }
+@@ -865,6 +927,9 @@ views::View::Views HorizontalTabStripRegionViewNew::GetChildrenInZOrder() {
+   if (new_tab_button_) {
+     children.emplace_back(new_tab_button_.get());
+   }
++  if (space_overview_button_) {
++    children.emplace_back(space_overview_button_.get());
++  }
+   if (combo_button_) {
+     children.emplace_back(combo_button_.get());
+   }
+@@ -950,6 +1015,10 @@ gfx::Rect HorizontalTabStripRegionViewNew::GetTabStripDraggableBounds() const {
+   if (new_tab_button_ && new_tab_button_->GetVisible()) {
+     trailing_reserved_width += new_tab_button_->GetPreferredSize().width();
+   }
++  if (space_overview_button_ && space_overview_button_->GetVisible()) {
++    trailing_reserved_width +=
++        space_overview_button_->GetPreferredSize().width();
++  }
+ 
+   const gfx::Rect tab_strip_bounds = tab_strip_view()->GetBoundsInScreen();
+   const gfx::Rect region_bounds = GetBoundsInScreen();

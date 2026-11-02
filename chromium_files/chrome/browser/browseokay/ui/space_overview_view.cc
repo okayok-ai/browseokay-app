@@ -235,6 +235,9 @@ class SpaceOverviewButton : public views::LabelButton,
         l10n_util::GetStringUTF16(IDS_BROWSEOKAY_OPEN_WORKSPACE);
     SetTooltipText(tip);
     GetViewAccessibility().SetName(tip);
+    // Painted on its own layer beside the new-tab button. Subpixel text
+    // samples that layer and aborts unless the layer is opaque.
+    SetTextSubpixelRenderingEnabled(false);
   }
 
   ~SpaceOverviewButton() override {

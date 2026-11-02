@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 4c5c285eac..200dc3758f 100644
+index 4c5c285eac..7a9b7e55f2 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -23,6 +23,7 @@
@@ -14,8 +14,8 @@ index 4c5c285eac..200dc3758f 100644
      overflow_button_->SetVisible(false);
    }
  
-+  // Browseokay: space overview, then the agent-connection indicator.
-+  AddChildView(browseokay::CreateSpaceOverviewButton(browser_));
++  // Browseokay: agent-connection indicator. The space overview is on the tab
++  // strip, immediately to the right of the new-tab button.
 +  AddChildView(browseokay::CreateAgentConnectionButton());
 +
    // WebUI app menu button handles these internally, so no need to set these
