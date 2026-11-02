@@ -19,4 +19,7 @@ features:
       - chrome/browser/ui/toolbar/app_menu_model.cc
       - chrome/browser/ui/browser_actions.cc
       - chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
+      - chrome/browser/ui/views/toolbar/toolbar_view.cc
+      - chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+      - chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h
       - chrome/browser/chrome_browser_main.cc
