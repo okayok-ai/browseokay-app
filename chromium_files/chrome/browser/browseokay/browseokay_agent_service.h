@@ -9,12 +9,22 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
+#include "components/prefs/pref_change_registrar.h"
 
 namespace base {
 class Thread;
 }
 
+class PrefRegistrySimple;
+
 namespace browseokay {
+
+// design §5.2: local-state master switch. Default off. When false the
+// AgentChannel socket is not listening, so an agent cannot attach.
+inline constexpr char kAgentChannelEnabledPref[] =
+    "browseokay.agent_channel.enabled";
+
+void RegisterLocalStatePrefs(PrefRegistrySimple* registry);
 
 class AgentChannelServer;
 
@@ -25,8 +35,9 @@ class BrowseokayAgentService {
   BrowseokayAgentService(const BrowseokayAgentService&) = delete;
   BrowseokayAgentService& operator=(const BrowseokayAgentService&) = delete;
 
-  // Starts the AgentChannel accept loop on a dedicated IO thread.
-  // Safe to call multiple times from the UI thread.
+  // Starts the IO thread and applies the master switch. Safe to call
+  // multiple times from the UI thread. The socket listens only while
+  // kAgentChannelEnabledPref is true.
   void Start();
   void Stop();
 
@@ -39,9 +50,11 @@ class BrowseokayAgentService {
   BrowseokayAgentService();
   ~BrowseokayAgentService();
 
-  void StartOnIOThread();
+  void OnPrefChanged();
+  void ApplyOnIOThread(bool enabled);
   void StopOnIOThread();
 
+  PrefChangeRegistrar pref_registrar_;
   std::unique_ptr<base::Thread> io_thread_;
   // Created/destroyed only on |io_thread_|.
   std::unique_ptr<AgentChannelServer> server_;

@@ -2,7 +2,7 @@ diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/res
 index 604a0f0738..c23ccfdb49 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
-@@ -10839,4 +10839,16 @@
+@@ -10839,4 +10839,17 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
  <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
@@ -18,5 +18,6 @@ index 604a0f0738..c23ccfdb49 100644
 +<translation id="4578552849163536463">运行中</translation>
 +<translation id="8802306069741356394">已完成</translation>
 +<translation id="3992115262992867898">已失败</translation>
++<translation id="885356671513181721">允许本机 agent 连接</translation>
  </translationbundle>
 \ No newline at end of file

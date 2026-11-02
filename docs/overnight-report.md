@@ -21,7 +21,7 @@
 3. Deviations listed under **Deviations** (do not silently “fix” them).
 4. “Better than upstream” → **Morning review parking lot** only.
 5. Mac Mini advances Mac; Windows parallel track is independent.
-6. AgentChannel starts with the browser (ego-like always-on). Design §5.2 “settings default off” parked as Phase 2 security UX — not implemented tonight.
+6. AgentChannel listens only while the Settings master switch is on. Design §5.2 default is off. The toolbar connection indicator and claim confirm stay parked.
 
 ## Status summary
 
@@ -216,7 +216,7 @@ Not claimed: full ego parity. Remaining items, each with the blocker:
 |------|---------|
 | Task-list overview cards (the Spaces list that paints **运行中** / 60083 and the card glow) | Design §5.4 is one window per Space. There is no overview surface in the channel contract. **运行中** stays off the window pill because the live ego window says **Agent 正在控制**, not Running |
 | Close-space confirmation (pak 60075–60082) | Design §5.4 closes immediately. Those strings are not a §1 command |
-| Settings toggle, connection indicator, claim confirm | Design §5.2, parked Phase 2 (D9). Not a skipped kernel method |
+| Connection indicator, claim confirm | Design §5.2 items 3–4. Still parked. The master switch itself is the System settings row **允许本机 agent 连接**, default off |
 | Browser-level `Target.setAutoAttach` | Returns an empty success. Page-session `setAutoAttach` is forwarded. Design §5.3 treats child sessions as content's |
 | `§1` methods | Wired: getBrowserVersion, useTaskSpace (helper-local), listProfiles, listTaskSpaces, create/claim/close/complete, handOff, takeOver, setAgentTaskState, createTab, listTabs, snapshot, animationHighlightMouseToPosition, sendCDPMessage. Unknown names hit `NotImplemented` |
 
@@ -241,7 +241,7 @@ Not claimed: full ego parity. Remaining items, each with the blocker:
 | # | Deviation | Disposition |
 |---|-----------|-------------|
 | D1–D8 | (unchanged from earlier overnight sections) | keep |
-| D9 | AgentChannel **always starts** with browser (no settings toggle) | Matches ego always-on helper; design “default off” = Phase 2 parking |
+| D9 | Settings master switch is on, default off | `chrome://settings/system` row **允许本机 agent 连接**. Off removes `agent.sock`. On serves `getBrowserVersion`. Toolbar indicator and claim confirm stay parked |
 | D10 | ~~snapshot / mouse-highlight not implemented~~ → **implemented** M2 + M3 | closed |
 | D12 | ~~in-memory Space ids~~ → **SessionService extra_data + restore adopt** | **closed** — restart E2E PASS (claim stable id) |
 | D13 | ~~No UI “user New Space”~~ File menu + app menu **新建空间** (`IDS_NEW_BROWSEOKAY_SPACE`) creates `createdBy=user` / `ownership=user` | **closed** — 文件 menu title verified in Chinese. Closing that window removes the space from the registry |
@@ -330,12 +330,12 @@ Relink Browseokay.app under locked Xcode/SDK pins; note version in this report.
 Sync later via Git when both tracks push; Mac morning does not wait.
 
 **6. Stop**  
-No Phase 2 (settings default-off, claim confirm, concurrency, WebMCP) without explicit user go-ahead.
+No further Phase 2 (claim confirm, concurrency, WebMCP, toolbar indicator) without explicit user go-ahead. The settings master switch is in.
 
 
 ## Parking lot (Phase 2+)
 
-- Settings toggle default-off + toolbar indicator
+- Toolbar connection indicator
 - claimTaskSpace confirmation
 - True multi-agent concurrency redesign
 - WebMCP
@@ -343,7 +343,7 @@ No Phase 2 (settings default-off, claim confirm, concurrency, WebMCP) without ex
 ## Decisions log
 
 1. H2 wires accept loop + BUILD now; Space/CDP still stubbed with ego-shaped errors.
-2. Always-on AgentChannel for Phase 1 fidelity to ego availability.
+2. AgentChannel follows the Settings master switch (default off), not an always-on listener.
 3. Branding patches left alone; only additive browseokay + browser patches.
 4. No push.
 5. SpaceService M1 wired after compile green; CDP/snapshot still stubbed.
