@@ -365,8 +365,9 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
   }
 
   if (*method == "Target.setAutoAttach") {
-    // Browser-level auto-attach not implemented; page-session setAutoAttach
-    // is forwarded via session routing above. Succeed as no-op at browser level.
+    // design §5.3: child sessions from a page-session Target.setAutoAttach
+    // belong to content. Those messages carry a sessionId and are forwarded
+    // above. Browser-level setAutoAttach has no child session to attach here.
     reply_ok(base::DictValue());
     return result;
   }

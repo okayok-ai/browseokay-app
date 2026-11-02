@@ -65,6 +65,10 @@ void Space::SetOverlay(SpaceOverlayView* overlay) {
   NotifyOverlay();
 }
 
+bool Space::is_pinned() const {
+  return false;
+}
+
 void Space::SetName(std::string name) {
   name_ = std::move(name);
 }

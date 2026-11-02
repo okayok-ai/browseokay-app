@@ -73,6 +73,15 @@ class Space {
   TaskStatus task_status() const { return task_status_; }
   BrowserWindowInterface* browser() const { return browser_; }
 
+  // Set once the user accepts the close dialog, so the second close pass
+  // (tabs draining) does not ask again.
+  bool close_confirmed() const { return close_confirmed_; }
+  void SetCloseConfirmed() { close_confirmed_ = true; }
+
+  // Ego's pinned-space close sentence. §5.4 has no pin bit, so this stays
+  // false and that sentence is not shown.
+  bool is_pinned() const;
+
   SpaceDevToolsClient& devtools_client();
   const SpaceDevToolsClient& devtools_client() const;
 
@@ -117,6 +126,7 @@ class Space {
   std::string ownership_;
   std::string profile_id_;
   std::string profile_name_;
+  bool close_confirmed_ = false;
   bool user_in_control_ = false;
   std::string user_in_control_reason_;
   std::string agent_task_state_;
