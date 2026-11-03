@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index 4c5c285eac..7a9b7e55f2 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -23,6 +23,7 @@
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/actor/ui/actor_ui_metrics.h"
++#include "chrome/browser/browseokay/ui/space_overview_view.h"
+ #include "chrome/browser/command_updater.h"
+ #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble.h"
+ #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble_controller.h"
+@@ -624,6 +625,10 @@ void ToolbarView::Init() {
+     overflow_button_->SetVisible(false);
+   }
+ 
++  // Browseokay: agent-connection indicator. The space overview is on the tab
++  // strip, immediately to the right of the new-tab button.
++  AddChildView(browseokay::CreateAgentConnectionButton());
++
+   // WebUI app menu button handles these internally, so no need to set these
+   // properties here, and the control is added as part of the WebUI toolbar.
+   if (!features::IsWebUIAppMenuButtonEnabled()) {

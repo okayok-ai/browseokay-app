@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index 6a0d7d37eb..c622779751 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -580,7 +580,8 @@
+   E(kActionRecentTabsSubmenu, IDC_RECENT_TABS_MENU)                       \
+   E(kActionDeveloperSubmenu, IDC_DEVELOPER_MENU)                               \
+   E(kActionExtensionsSubmenu, IDC_EXTENSIONS_SUBMENU)                          \
+-  E(kActionSkillsSubmenu, IDC_SKILLS_MENU)
++  E(kActionSkillsSubmenu, IDC_SKILLS_MENU)                                     \
++  E(kActionNewBrowseokaySpace, IDC_NEW_BROWSEOKAY_SPACE)
+ 
+ #define CHROME_ACTION_IDS \
+     CHROME_COMMON_ACTION_IDS \

@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+index e87e891e4d..03bd11a621 100644
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/accessibility/page_colors_controller.h"
+ #include "chrome/browser/accessibility/prefers_default_scrollbar_styles_prefs.h"
+ #include "chrome/browser/browser_process_impl.h"
++#include "chrome/browser/browseokay/browseokay_agent_service.h"
+ #include "chrome/browser/chrome_content_browser_client.h"
+ #include "chrome/browser/component_updater/component_updater_prefs.h"
+ #include "chrome/browser/context_hub/prefs.h"
+@@ -1585,6 +1586,7 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+   breadcrumbs::RegisterPrefs(registry);
+   browser_shutdown::RegisterPrefs(registry);
+   BrowserProcessImpl::RegisterPrefs(registry);
++  browseokay::RegisterLocalStatePrefs(registry);
+   ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
+ #if BUILDFLAG(CHROME_FOR_TESTING)
+   chrome_for_testing::RegisterPrefs(registry);

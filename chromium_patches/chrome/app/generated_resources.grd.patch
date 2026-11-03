@@ -1,0 +1,104 @@
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 4d72289fef..24aa12a339 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -16054,6 +16054,99 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
+           New Window
+         </message>
++        <message name="IDS_NEW_BROWSEOKAY_SPACE" desc="In Title Case: The Mac menu item for opening a new Browseokay Space in the file menu.">
++          New Space
++        </message>
++        <message name="IDS_BROWSEOKAY_USER_IN_CONTROL" desc="Space overlay status when the user has taken control from the agent.">
++          You're in control
++        </message>
++        <message name="IDS_BROWSEOKAY_AGENT_IN_CONTROL" desc="Space overlay status when the agent is controlling the Space.">
++          Agent is in control
++        </message>
++        <message name="IDS_BROWSEOKAY_TAKE_OVER" desc="Space overlay button that gives control of the Space to the user.">
++          Take over
++        </message>
++        <message name="IDS_BROWSEOKAY_RETURN_TO_AGENT" desc="Space overlay button that returns control of the Space to the agent.">
++          Return to agent
++        </message>
++        <message name="IDS_BROWSEOKAY_NEED_YOUR_ACTION" desc="Space overlay status when a permission or device prompt needs the user.">
++          Need your action
++        </message>
++        <message name="IDS_BROWSEOKAY_AGENT_TASK" desc="Space overlay title beside the ego task-status ring.">
++          Agent task
++        </message>
++        <message name="IDS_BROWSEOKAY_BROWSING_THE_WEB" desc="Space overlay subtitle when setAgentTaskState has no text.">
++          Browsing the web
++        </message>
++        <message name="IDS_BROWSEOKAY_STOP" desc="Space overlay button that stops the agent task." meaning="Browseokay space overlay">
++          Stop
++        </message>
++        <message name="IDS_BROWSEOKAY_RUNNING" desc="Space overlay state while the agent is working." meaning="Browseokay space overlay">
++          Running
++        </message>
++        <message name="IDS_BROWSEOKAY_DONE" desc="Space overlay state after the agent task completes." meaning="Browseokay space overlay">
++          Done
++        </message>
++        <message name="IDS_BROWSEOKAY_FAILED" desc="Space overlay state after the agent task is stopped or fails." meaning="Browseokay space overlay">
++          Failed
++        </message>
++        <message name="IDS_BROWSEOKAY_ALLOW_LOCAL_AGENT" desc="Settings master switch that lets a local agent attach to this browser. design §5.2.">
++          Allow local agents to connect
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_SPACE_TITLE" desc="Title of the dialog shown before an agent task space window closes.">
++          Close this space?
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_SPACE_ACTIVE" desc="Body of the dialog shown before an agent task space window closes.">
++          This active task will be stopped.
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_PINNED_SPACE" desc="Dialog shown before a pinned space window closes. Browseokay has no pin state, so this sentence is not selected.">
++          Close this pinned space?
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_WINDOW_TITLE" desc="Title of the dialog shown before a user space window closes.">
++          Close this window?
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_WINDOW_CANCELS_TASK" desc="Body of the dialog when closing a window would cancel a running task.">
++          Closing it will cancel the running task
++        </message>
++        <message name="IDS_BROWSEOKAY_EXPLORE_SPACES" desc="Title of the space overview card list.">
++          Explore Spaces
++        </message>
++        <message name="IDS_BROWSEOKAY_EXPLORE_SPACES_BODY" desc="Subtitle of the space overview card list.">
++          See where your Spaces live and create a new one in one click
++        </message>
++        <message name="IDS_BROWSEOKAY_OPEN_WORKSPACE" desc="Tooltip on the toolbar button that opens the space overview.">
++          Click this button to open your workspace
++        </message>
++        <message name="IDS_BROWSEOKAY_UNTITLED_TASK" desc="Card title when a task space has no name.">
++          Untitled task
++        </message>
++        <message name="IDS_BROWSEOKAY_SPACES" desc="Toolbar button that opens the space overview card list.">
++          Spaces
++        </message>
++        <message name="IDS_BROWSEOKAY_AGENT_CONNECTED" desc="Toolbar indicator shown while a local agent is connected.">
++          Agent connected
++        </message>
++        <message name="IDS_BROWSEOKAY_DISCONNECT_AGENTS" desc="Tooltip on the toolbar indicator. Clicking it disconnects every local agent.">
++          Disconnect local agents
++        </message>
++        <message name="IDS_BROWSEOKAY_ALLOW" desc="Accept button on the claim-space confirmation." meaning="Browseokay confirm">
++          Allow
++        </message>
++        <message name="IDS_BROWSEOKAY_CANCEL" desc="Cancel button on Browseokay confirmation dialogs." meaning="Browseokay confirm">
++          Cancel
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE" desc="Accept button on the close-space confirmation." meaning="Browseokay confirm">
++          Close
++        </message>
++        <message name="IDS_BROWSEOKAY_CLAIM_SPACE_TITLE" desc="Title of the dialog shown when an agent claims a user-owned space.">
++          Let the agent claim this space?
++        </message>
++        <message name="IDS_BROWSEOKAY_CLAIM_SPACE_BODY" desc="Body of the dialog shown when an agent claims a user-owned space.">
++          The agent will control the tabs in this space.
++        </message>
++        <message name="IDS_BROWSEOKAY_USE_PLUS" desc="Tooltip on the plus control in the space overview.">
++          Use + to create a new Space anytime
++        </message>
+         <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
+           New Incognito Window
+         </message>

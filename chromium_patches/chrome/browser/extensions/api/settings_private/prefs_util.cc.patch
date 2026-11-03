@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 6099eb1dff..7246bf58fc 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -14,6 +14,7 @@
+ #include "chrome/browser/accessibility/tree_fixing/pref_names.h"
+ #include "chrome/browser/autofill/generated_find_and_fill_with_gemini_pref.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/browseokay_agent_service.h"
+ #include "chrome/browser/browser_process_platform_part.h"
+ #include "chrome/browser/content_settings/generated_cookie_prefs.h"
+ #include "chrome/browser/content_settings/generated_javascript_optimizer_pref.h"
+@@ -275,6 +276,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[bookmarks::prefs::kShowBookmarkBar] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)[browseokay::kAgentChannelEnabledPref] =
++      settings_api::PrefType::kBoolean;
+   (*s_allowlist)[bookmarks::prefs::kBookmarkBarVisibilityState] =
+       settings_api::PrefType::kNumber;
+   (*s_allowlist)[bookmarks::prefs::kShowTabGroupsInBookmarkBar] =

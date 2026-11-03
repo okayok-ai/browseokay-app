@@ -1,0 +1,33 @@
+diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
+index 17bdc414f8..61fbdcc82d 100644
+--- a/chrome/browser/download/chrome_download_manager_delegate.cc
++++ b/chrome/browser/download/chrome_download_manager_delegate.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/download/chrome_download_manager_delegate.h"
+ 
++#include "chrome/browser/browseokay/download/space_download.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <optional>
+@@ -852,6 +854,9 @@ void ChromeDownloadManagerDelegate::ReturnNextId(
+ bool ChromeDownloadManagerDelegate::DetermineDownloadTarget(
+     DownloadItem* download,
+     download::DownloadTargetCallback* callback) {
++  if (browseokay::MaybeDetermineSpaceDownloadTarget(download, callback)) {
++    return true;
++  }
+   if (download->GetTargetFilePath().empty() &&
+       download->GetMimeType() == pdf::kPDFMimeType &&
+       !download->HasUserGesture()) {
+@@ -1154,6 +1159,9 @@ bool ChromeDownloadManagerDelegate::ShouldCompleteDownload(
+ bool ChromeDownloadManagerDelegate::ShouldOpenDownload(
+     DownloadItem* item,
+     content::DownloadOpenDelayedCallback callback) {
++  if (browseokay::SpaceDownloadCompletesWithoutPrompt(item)) {
++    return true;
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   if (extensions::util::IsExtensionDownload(*item) &&
+       !extensions::WebstoreInstaller::GetAssociatedApproval(*item) &&

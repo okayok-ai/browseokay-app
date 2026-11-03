@@ -1,0 +1,157 @@
+// Copyright 2026 Okayok AI
+// Phase 1: one Space = one Browser window (design §5.4). Faithful ego fields.
+
+#ifndef CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
+#define CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "base/callback_list.h"
+#include "base/files/file_path.h"
+#include "base/memory/raw_ptr.h"
+#include "base/values.h"
+
+class BrowserWindowInterface;
+
+namespace content {
+class WebContents;
+}
+
+namespace browseokay {
+
+class SpaceDevToolsClient;
+class SpaceOverlayView;
+class UserControlTracker;
+
+// Window task phases. 1–4 match ego's task-list status ids
+// (Running, Need your action, Done, Failed). kNone is a plain user window.
+enum class TaskStatus {
+  kNone = 0,
+  kRunning = 1,
+  kNeedAction = 2,
+  kDone = 3,
+  kFailed = 4,
+};
+
+// Where a Space writes downloads. Default is the Space-private directory.
+enum class SpaceDownloadBehavior {
+  kDefault,
+  kAllow,
+  kAllowAndName,
+  kDeny,
+};
+
+// Stored ownership is "agent" | "user". created_by is sticky.
+// listTaskSpaces reports "agentDelegatedToUser" while an agent-owned Space
+// is handed to the user (handoff or a permission prompt). That value is not
+// stored; it is derived from ownership + user_in_control.
+class Space {
+ public:
+  Space(int id,
+        std::string name,
+        std::string created_by,
+        std::string ownership,
+        std::string profile_id,
+        std::string profile_name,
+        BrowserWindowInterface* browser);
+  ~Space();
+
+  Space(const Space&) = delete;
+  Space& operator=(const Space&) = delete;
+
+  int id() const { return id_; }
+  const std::string& name() const { return name_; }
+  const std::string& task_id() const { return name_; }
+  const std::string& created_by() const { return created_by_; }
+  const std::string& ownership() const { return ownership_; }
+  const std::string& profile_id() const { return profile_id_; }
+  const std::string& profile_name() const { return profile_name_; }
+  bool user_in_control() const { return user_in_control_; }
+  const std::string& user_in_control_reason() const {
+    return user_in_control_reason_;
+  }
+  const std::string& agent_task_state() const { return agent_task_state_; }
+  TaskStatus task_status() const { return task_status_; }
+  BrowserWindowInterface* browser() const { return browser_; }
+
+  // Set once the user accepts the close dialog, so the second close pass
+  // (tabs draining) does not ask again.
+  bool close_confirmed() const { return close_confirmed_; }
+  void SetCloseConfirmed() { close_confirmed_ = true; }
+
+  // Ego's pinned-space close sentence. §5.4 has no pin bit, so this stays
+  // false and that sentence is not shown.
+  bool is_pinned() const;
+
+  SpaceDevToolsClient& devtools_client();
+  const SpaceDevToolsClient& devtools_client() const;
+
+  UserControlTracker* user_control_tracker() {
+    return user_control_tracker_.get();
+  }
+  SpaceOverlayView* overlay() const { return overlay_; }
+  void SetOverlay(SpaceOverlayView* overlay);
+
+  void SetName(std::string name);
+  void SetOwnership(std::string ownership);
+  void SetUserInControl(bool in_control, std::string reason = {});
+  void SetAgentTaskState(std::string state);
+  void SetTaskStatus(TaskStatus status);
+
+  // Download policy is per Space so one invocation cannot retarget another.
+  void SetDownloadBehavior(SpaceDownloadBehavior behavior, std::string path);
+  SpaceDownloadBehavior download_behavior() const { return download_behavior_; }
+  const std::string& explicit_download_path() const {
+    return explicit_download_path_;
+  }
+  void SetPrivateDownloadDirectory(base::FilePath directory);
+  const base::FilePath& private_download_directory() const {
+    return private_download_directory_;
+  }
+
+  // True while the agent still owns the task (not finished, not user-created).
+  bool IsAssignedToAgent() const;
+
+  // listTaskSpaces ownership: agent | agentDelegatedToUser | user.
+  std::string ListedOwnership() const;
+
+  // Serializes one listTaskSpaces entry.
+  base::DictValue ToListEntry() const;
+
+  // Tab helpers (Space window must still be alive).
+  std::vector<std::string> RecentTabTitles(size_t max_titles) const;
+  base::ListValue ListTabs() const;
+  content::WebContents* ActiveWebContents() const;
+
+ private:
+  void OnBrowserDidClose(BrowserWindowInterface* browser);
+  void NotifyOverlay();
+
+  int id_;
+  std::string name_;
+  std::string created_by_;
+  std::string ownership_;
+  std::string profile_id_;
+  std::string profile_name_;
+  bool close_confirmed_ = false;
+  bool user_in_control_ = false;
+  std::string user_in_control_reason_;
+  std::string agent_task_state_;
+  TaskStatus task_status_ = TaskStatus::kNone;
+  SpaceDownloadBehavior download_behavior_ = SpaceDownloadBehavior::kDefault;
+  std::string explicit_download_path_;
+  base::FilePath private_download_directory_;
+  raw_ptr<BrowserWindowInterface> browser_ = nullptr;
+  base::CallbackListSubscription browser_closed_subscription_;
+  // Owned by Space so AttachClient survives AgentConnection disconnect (§5.3).
+  std::unique_ptr<SpaceDevToolsClient> devtools_client_;
+  std::unique_ptr<UserControlTracker> user_control_tracker_;
+  // View is parented under BrowserView contents; not owned here.
+  raw_ptr<SpaceOverlayView> overlay_ = nullptr;
+};
+
+}  // namespace browseokay
+
+#endif  // CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_H_

@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 3bf46e7c99..f79149f290 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -4446,6 +4446,7 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
+ #if !BUILDFLAG(IS_MAC)
+       {"backgroundAppsLabel", IDS_SETTINGS_SYSTEM_BACKGROUND_APPS_LABEL},
+ #endif
++      {"allowLocalAgentLabel", IDS_BROWSEOKAY_ALLOW_LOCAL_AGENT},
+       {"hardwareAccelerationLabel",
+        IDS_SETTINGS_SYSTEM_HARDWARE_ACCELERATION_LABEL},
+ #if BUILDFLAG(IS_WIN)

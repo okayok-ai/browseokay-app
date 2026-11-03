@@ -1,19 +1,148 @@
 #!/bin/bash
-# 把 chromium/src 相对 BASE_COMMIT 的改动反向导出：
-#   文本修改 -> chromium_patches/<路径>.patch
-#   二进制修改/新增文件 -> chromium_files/<路径>
+# 唯一导出入口。相对 BASE_COMMIT 导出，布局与 apply-patches 一致，可重复跑：
+#   上游已有文件的文本修改 -> chromium_patches/<路径>.patch（git diff BASE_COMMIT -- 文件）
+#   二进制，以及相对基线的新路径（不论当前是否已跟踪）-> chromium_files/<路径> 完整文件
+# 先写入临时目录，成功后再替换。中途失败不改现有目录。
+# .features.yaml 不是导出产物，替换时保留。源码树用 CHROMIUM_SRC，默认见 env.sh。
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-cd "$CHROMIUM_SRC"
-rm -rf "$ROOT/chromium_patches"/* "$ROOT/chromium_files"/*
-git diff --numstat "$BASE_COMMIT" | while IFS=$'\t' read -r add del f; do
-  if [ "$add" = "-" ]; then
-    mkdir -p "$ROOT/chromium_files/$(dirname "$f")"; cp "$f" "$ROOT/chromium_files/$f"
-  else
-    mkdir -p "$ROOT/chromium_patches/$(dirname "$f")"
-    git diff "$BASE_COMMIT" -- "$f" > "$ROOT/chromium_patches/$f.patch"
+# 补丁脚本只用 git。env.sh 里的 Xcode 路径不存在时，DEVELOPER_DIR 会让 git 调 xcrun 失败。
+if [ ! -d "${DEVELOPER_DIR:-}" ]; then
+  unset DEVELOPER_DIR
+fi
+
+stage=""
+new_patches=""
+new_files=""
+old_patches=""
+old_files=""
+
+# EXIT 时清掉临时目录。若目标已被挪走且新目录还没就位，把旧目录挪回去。
+cleanup_export() {
+  status=$?
+  if [ -n "$old_patches" ] && [ -d "$old_patches" ] && [ ! -d "$ROOT/chromium_patches" ]; then
+    mv "$old_patches" "$ROOT/chromium_patches" || true
   fi
-done
-git ls-files --others --exclude-standard | while read -r f; do
-  mkdir -p "$ROOT/chromium_files/$(dirname "$f")"; cp "$f" "$ROOT/chromium_files/$f"
-done
+  if [ -n "$old_files" ] && [ -d "$old_files" ] && [ ! -d "$ROOT/chromium_files" ]; then
+    mv "$old_files" "$ROOT/chromium_files" || true
+  fi
+  if [ -n "$stage" ] && [ -d "$stage" ]; then
+    rm -rf "$stage" || true
+  fi
+  if [ -n "$new_patches" ] && [ -d "$new_patches" ]; then
+    rm -rf "$new_patches" || true
+  fi
+  if [ -n "$new_files" ] && [ -d "$new_files" ]; then
+    rm -rf "$new_files" || true
+  fi
+  if [ -n "$old_patches" ] && [ -d "$old_patches" ] && [ -d "$ROOT/chromium_patches" ]; then
+    rm -rf "$old_patches" || true
+  fi
+  if [ -n "$old_files" ] && [ -d "$old_files" ] && [ -d "$ROOT/chromium_files" ]; then
+    rm -rf "$old_files" || true
+  fi
+  exit "$status"
+}
+
+# 路径在基线树里是否已经存在。
+path_exists_in_base() {
+  git cat-file -e "$BASE_COMMIT:$1" 2>/dev/null
+}
+
+# git 把二进制差异的 numstat 首列记为 "-"。
+diff_is_binary() {
+  local numstat add
+  numstat="$(git diff --numstat --no-renames "$BASE_COMMIT" -- "$1")" || exit 1
+  add="$(printf '%s\n' "$numstat" | awk -F '\t' 'NR==1 { print $1; exit }')"
+  [ "$add" = "-" ]
+}
+
+# 新路径或二进制：原样拷贝工作区文件。
+copy_full_file() {
+  local f="$1"
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then
+    echo "extract-patches: 工作区里没有可拷贝的文件: $f" >&2
+    return 1
+  fi
+  mkdir -p "$files_out/$(dirname "$f")"
+  cp -p "$f" "$files_out/$f"
+}
+
+# 上游已有文件的文本修改，包含删除。
+write_text_patch() {
+  local f="$1"
+  mkdir -p "$patches_out/$(dirname "$f")"
+  git diff --no-renames "$BASE_COMMIT" -- "$f" > "$patches_out/$f.patch" || return 1
+  if [ ! -s "$patches_out/$f.patch" ]; then
+    echo "extract-patches: 文本差异为空: $f" >&2
+    rm -f "$patches_out/$f.patch"
+    return 1
+  fi
+}
+
+# 按「基线里有没有这条路径」分流，不把新目录收成补丁。
+export_path() {
+  local f="$1"
+  if path_exists_in_base "$f"; then
+    if diff_is_binary "$f"; then
+      copy_full_file "$f"
+    else
+      write_text_patch "$f"
+    fi
+  else
+    copy_full_file "$f"
+  fi
+}
+
+trap cleanup_export EXIT
+cd "$CHROMIUM_SRC"
+
+stage="$(mktemp -d "${ROOT}/.extract-patches.XXXXXX")"
+patches_out="$stage/chromium_patches"
+files_out="$stage/chromium_files"
+path_list="$stage/paths.z"
+mkdir -p "$patches_out" "$files_out"
+
+git diff --name-only --no-renames -z "$BASE_COMMIT" > "$path_list"
+git ls-files --others --exclude-standard -z >> "$path_list"
+if [ ! -s "$path_list" ]; then
+  echo "extract-patches: 相对 BASE_COMMIT 没有可导出的改动，不替换现有目录。" >&2
+  exit 1
+fi
+
+while IFS= read -r -d '' f; do
+  [ -n "$f" ] || continue
+  export_path "$f" || exit 1
+done < "$path_list"
+
+if [ -f "$ROOT/chromium_patches/.features.yaml" ]; then
+  cp -p "$ROOT/chromium_patches/.features.yaml" "$patches_out/.features.yaml"
+fi
+
+new_patches="${ROOT}/.extract-patches-new.$$.patches"
+new_files="${ROOT}/.extract-patches-new.$$.files"
+old_patches="${ROOT}/.extract-patches-old.$$.patches"
+old_files="${ROOT}/.extract-patches-old.$$.files"
+mv "$patches_out" "$new_patches"
+mv "$files_out" "$new_files"
+rm -rf "$stage"
+stage=""
+
+if [ -d "$ROOT/chromium_patches" ]; then
+  mv "$ROOT/chromium_patches" "$old_patches"
+fi
+mv "$new_patches" "$ROOT/chromium_patches"
+new_patches=""
+
+if [ -d "$ROOT/chromium_files" ]; then
+  mv "$ROOT/chromium_files" "$old_files"
+fi
+if ! mv "$new_files" "$ROOT/chromium_files"; then
+  if [ -d "$old_patches" ]; then
+    rm -rf "$ROOT/chromium_patches"
+    mv "$old_patches" "$ROOT/chromium_patches"
+    old_patches=""
+  fi
+  exit 1
+fi
+new_files=""

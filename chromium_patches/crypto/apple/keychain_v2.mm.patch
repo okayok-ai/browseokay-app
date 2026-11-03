@@ -1,0 +1,47 @@
+diff --git a/crypto/apple/keychain_v2.mm b/crypto/apple/keychain_v2.mm
+index ab98692fea..f7c85e2a2c 100644
+--- a/crypto/apple/keychain_v2.mm
++++ b/crypto/apple/keychain_v2.mm
+@@ -107,7 +107,7 @@
+ base::apple::ScopedCFTypeRef<CFDictionaryRef> MakeGenericPasswordQuery(
+     std::string_view serviceName,
+     std::string_view accountName) {
+-  NSDictionary* query = @{
++  NSMutableDictionary* query = [@{
+     // Type of element is generic password.
+     CFToNSPtrCast(kSecClass) : CFToNSPtrCast(kSecClassGenericPassword),
+ 
+@@ -121,7 +121,18 @@
+     CFToNSPtrCast(kSecMatchLimit) : CFToNSPtrCast(kSecMatchLimitOne),
+     CFToNSPtrCast(kSecReturnData) : @YES,
+     CFToNSPtrCast(kSecReturnAttributes) : @YES,
+-  };
++  } mutableCopy];
++  // EncryptSessionStorage Phase2 waits for this lookup on a worker while the
++  // UI thread is inside synchronous session restore and no window exists yet.
++  // An authorization prompt never appears and startup hangs. Fail that case
++  // immediately. An item this process may already read still returns the
++  // password. kSecUseAuthenticationUIFail is deprecated but still the API
++  // that skips UI without pulling LocalAuthentication into //crypto.
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++  query[CFToNSPtrCast(kSecUseAuthenticationUI)] =
++      CFToNSPtrCast(kSecUseAuthenticationUIFail);
++#pragma clang diagnostic pop
+   return base::apple::ScopedCFTypeRef<CFDictionaryRef>(
+       NSToCFOwnershipCast(query));
+ }
+@@ -163,6 +174,13 @@
+       // Set the account name.
+       CFToNSPtrCast(kSecAttrAccount) : base::SysUTF8ToNSString(accountName),
+     };
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++    NSMutableDictionary* created = [keychain_data mutableCopy];
++    created[CFToNSPtrCast(kSecUseAuthenticationUI)] =
++        CFToNSPtrCast(kSecUseAuthenticationUIFail);
++    keychain_data = created;
++#pragma clang diagnostic pop
+   }
+ 
+   return base::apple::ScopedCFTypeRef<CFDictionaryRef>(

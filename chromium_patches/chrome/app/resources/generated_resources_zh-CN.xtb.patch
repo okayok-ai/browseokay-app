@@ -1,0 +1,41 @@
+diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
+index 604a0f0738..d0142c7293 100644
+--- a/chrome/app/resources/generated_resources_zh-CN.xtb
++++ b/chrome/app/resources/generated_resources_zh-CN.xtb
+@@ -10839,4 +10839,35 @@
+ <translation id="998347228911661591">同步标签页分组</translation>
+ <translation id="998747458861718449">检查(&amp;N)</translation>
+ <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
++<translation id="3778003001552564357">新建空间</translation>
++<translation id="8633644927576416769">你正在控制</translation>
++<translation id="6203411062793340858">Agent 正在控制</translation>
++<translation id="2527290720861418465">接管</translation>
++<translation id="6528352842906245268">交还给 Agent</translation>
++<translation id="7993105768167558929">需要你处理</translation>
++<translation id="1134855250056228849">Agent 任务</translation>
++<translation id="7729342240340373831">正在浏览网页</translation>
++<translation id="3108594943189642801">终止任务</translation>
++<translation id="4578552849163536463">运行中</translation>
++<translation id="8802306069741356394">已完成</translation>
++<translation id="3992115262992867898">已失败</translation>
++<translation id="885356671513181721">允许本机 agent 连接</translation>
++<translation id="1944136823273675037">关闭此空间？</translation>
++<translation id="5918817553723962292">此活跃任务将停止。</translation>
++<translation id="5011213604861380039">该空间之前已被固定，确认关闭？</translation>
++<translation id="6793794541112312501">关闭此窗口?</translation>
++<translation id="665577163603647913">关闭它将取消正在运行的任务</translation>
++<translation id="1064118299335006946">探索空间</translation>
++<translation id="5879645323993159180">查看你的空间，并一键创建新空间</translation>
++<translation id="3606576676698987006">点击此按钮打开你的工作区</translation>
++<translation id="611445235536308485">未命名任务</translation>
++<translation id="3326655241685890930">空间</translation>
++<translation id="1412751268121427143">本机 agent 已连接</translation>
++<translation id="972683789489654661">断开本机 agent</translation>
++<translation id="862456525327633205">允许</translation>
++<translation id="6099327034921711268">取消</translation>
++<translation id="2863133694940356858">关闭</translation>
++<translation id="2550371921503607326">将此空间交给 Agent？</translation>
++<translation id="8207547616756349310">Agent 将控制此空间中的标签页。</translation>
++<translation id="5801123854757978209">随时使用 + 创建新空间</translation>
+ </translationbundle>
+\ No newline at end of file
