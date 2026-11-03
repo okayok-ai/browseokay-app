@@ -1,7 +1,12 @@
 #!/bin/bash
-# 把 chromium_files 拷入源码树，再按文件逐个打 chromium_patches，最后打 series_patches
+# 导出用 extract-patches。打补丁只针对 BASE_COMMIT 的干净检出，HEAD 不符就拒绝，不能叠在 browseokay 上。
+# 先拷入 chromium_files，再按路径 git apply chromium_patches 和 series_patches。
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
+# 补丁脚本只用 git。env.sh 里的 Xcode 路径不存在时，DEVELOPER_DIR 会让 git 调 xcrun 失败。
+if [ ! -d "${DEVELOPER_DIR:-}" ]; then
+  unset DEVELOPER_DIR
+fi
 cd "$CHROMIUM_SRC"
 test "$(git rev-parse HEAD)" = "$BASE_COMMIT"
 rsync -a "$ROOT/chromium_files/" ./
