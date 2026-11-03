@@ -69,6 +69,19 @@ bool Space::is_pinned() const {
   return false;
 }
 
+bool Space::IsAssignedToAgent() const {
+  return ownership_ == "agent" && task_status_ != TaskStatus::kDone &&
+         task_status_ != TaskStatus::kFailed;
+}
+
+std::string Space::ListedOwnership() const {
+  // Handoff keeps the Space agent-owned so taskSpace(name) resumes it.
+  if (ownership_ == "agent" && user_in_control_) {
+    return "agentDelegatedToUser";
+  }
+  return ownership_;
+}
+
 void Space::SetName(std::string name) {
   name_ = std::move(name);
 }
@@ -129,7 +142,7 @@ base::DictValue Space::ToListEntry() const {
   entry.Set("taskId", name_);
   entry.Set("name", name_);
   entry.Set("createdBy", created_by_);
-  entry.Set("ownership", ownership_);
+  entry.Set("ownership", ListedOwnership());
   if (!profile_id_.empty()) {
     entry.Set("profileId", profile_id_);
   }

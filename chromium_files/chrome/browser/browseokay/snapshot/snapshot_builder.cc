@@ -281,16 +281,39 @@ bool IsActionableType(ContentAttributeType type) {
          type == ContentAttributeType::CONTENT_ATTRIBUTE_IFRAME;
 }
 
+std::string IframeDocumentToken(const ContentAttributes& attrs) {
+  if (attrs.attribute_type() ==
+          ContentAttributeType::CONTENT_ATTRIBUTE_IFRAME &&
+      attrs.has_iframe_data() && attrs.iframe_data().has_frame_data() &&
+      attrs.iframe_data().frame_data().has_document_identifier()) {
+    return attrs.iframe_data()
+        .frame_data()
+        .document_identifier()
+        .serialized_token();
+  }
+  return {};
+}
+
+// |frame_id| is the document that contains |node|. Children of an iframe
+// belong to that iframe's document token.
 void FindBackendMatches(const ContentNode& node,
+                        const std::string& frame_id,
                         int backend_id,
+                        const std::optional<std::string>& required_frame,
                         std::vector<const ContentNode*>* matches) {
   const ContentAttributes& attrs = node.content_attributes();
   if (attrs.has_common_ancestor_dom_node_id() &&
-      attrs.common_ancestor_dom_node_id() == backend_id) {
+      attrs.common_ancestor_dom_node_id() == backend_id &&
+      (!required_frame.has_value() || *required_frame == frame_id)) {
     matches->push_back(&node);
   }
+  const std::string child_frame = [&] {
+    const std::string token = IframeDocumentToken(attrs);
+    return token.empty() ? frame_id : token;
+  }();
   for (const auto& child : node.children_nodes()) {
-    FindBackendMatches(child, backend_id, matches);
+    FindBackendMatches(child, child_frame, backend_id, required_frame,
+                       matches);
   }
 }
 
@@ -548,38 +571,85 @@ std::unique_ptr<IntermediateNode> EnsureRoot(
 
 }  // namespace
 
-std::optional<SnapshotOptions> ParseSnapshotOptions(
-    const base::ListValue& params) {
-  SnapshotOptions opts;
+constexpr char kSnapshotScopeExpected[] =
+    "ego.snapshot(options?) expects an options object with scope "
+    "'only_within_viewport', 'full_page', or 'subtree'.";
+
+ParsedSnapshotOptions ParseSnapshotOptions(const base::ListValue& params) {
+  ParsedSnapshotOptions parsed;
   if (params.empty()) {
-    return opts;
+    parsed.ok = true;
+    return parsed;
   }
-  if (!params[0].is_dict()) {
-    return std::nullopt;
+  if (params.size() != 1 || !params[0].is_dict()) {
+    parsed.error = kSnapshotScopeExpected;
+    return parsed;
   }
   const base::DictValue& dict = params[0].GetDict();
   if (const std::string* scope = dict.FindString("scope")) {
-    if (*scope == "full_page" || *scope == "only_within_viewport" ||
-        *scope == "subtree") {
-      opts.scope = *scope;
+    if (*scope != "full_page" && *scope != "only_within_viewport" &&
+        *scope != "subtree") {
+      parsed.error = kSnapshotScopeExpected;
+      return parsed;
+    }
+    parsed.options.scope = *scope;
+  } else if (dict.contains("scope")) {
+    parsed.error = kSnapshotScopeExpected;
+    return parsed;
+  }
+
+  const bool subtree = parsed.options.scope == "subtree";
+  if (dict.contains("root") && !subtree) {
+    parsed.error =
+        "ego.snapshot() root is only valid with scope: 'subtree'.";
+    return parsed;
+  }
+  if (dict.contains("frameId") && !subtree) {
+    parsed.error =
+        "ego.snapshot() frameId is only valid with scope: 'subtree'.";
+    return parsed;
+  }
+  if (subtree) {
+    const std::optional<int> root = dict.FindInt("root");
+    if (!root.has_value()) {
+      parsed.error = dict.contains("root")
+                         ? "ego.snapshot({ scope: 'subtree' }) root must be a "
+                           "backendNodeId such as 21."
+                         : "ego.snapshot({ scope: 'subtree' }) requires root, "
+                           "a backendNodeId such as 21.";
+      return parsed;
+    }
+    parsed.options.root_backend_node_id = root;
+    if (dict.contains("frameId")) {
+      const std::string* frame_id = dict.FindString("frameId");
+      if (!frame_id || frame_id->empty()) {
+        parsed.error =
+            "ego.snapshot({ scope: 'subtree' }) frameId must be a string.";
+        return parsed;
+      }
+      parsed.options.frame_id = *frame_id;
     }
   }
-  if (std::optional<int> root = dict.FindInt("root")) {
-    opts.root_backend_node_id = root;
-  }
+
   if (std::optional<bool> v = dict.FindBool("includeActionMarks")) {
-    opts.include_action_marks = *v;
+    parsed.options.include_action_marks = *v;
   }
   if (std::optional<bool> v = dict.FindBool("interactiveOnly")) {
-    opts.interactive_only = *v;
+    parsed.options.interactive_only = *v;
   }
   if (std::optional<bool> v = dict.FindBool("includeStableLocator")) {
-    opts.include_stable_locator = *v;
+    parsed.options.include_stable_locator = *v;
   }
-  if (std::optional<int> v = dict.FindInt("maxResultLength")) {
-    opts.max_result_length = *v;
+  if (dict.contains("maxResultLength")) {
+    const std::optional<int> limit = dict.FindInt("maxResultLength");
+    if (!limit.has_value() || *limit < 0) {
+      parsed.error = "Invalid argument";
+      return parsed;
+    }
+    parsed.options.max_result_length = *limit;
   }
-  return opts;
+  parsed.ok = true;
+  return parsed;
 }
 
 base::Value BuildEgoSnapshot(
@@ -611,7 +681,8 @@ base::Value BuildEgoSnapshot(
                     ego_errors::kInvalidArgument);
     }
     std::vector<const ContentNode*> matches;
-    FindBackendMatches(apc.root_node(), *options.root_backend_node_id,
+    FindBackendMatches(apc.root_node(), main_token,
+                       *options.root_backend_node_id, options.frame_id,
                        &matches);
     if (matches.size() > 1) {
       return Reject("snapshot root is ambiguous across frames",

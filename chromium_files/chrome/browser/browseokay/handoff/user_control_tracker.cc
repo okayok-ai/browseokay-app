@@ -20,6 +20,7 @@ std::string EgoControlErrorMessage(const std::string& reason) {
       "microphone",    "pan_tilt_zoom_microphone", "midi",
       "bluetooth",     "usb",                "serial",
       "hid",           "protocol_handler",   "manual_takeover",
+      "local_network_access", "permission_prompt",
   };
   for (const char* key : kKeys) {
     if (reason == key) {
@@ -50,8 +51,12 @@ std::string EgoReasonForRequestType(permissions::RequestType type) {
 #endif
     case permissions::RequestType::kMidiSysex:
       return "midi";
+    case permissions::RequestType::kLocalNetwork:
+    case permissions::RequestType::kLoopbackNetwork:
+      return "local_network_access";
     default:
-      return "manual_takeover";
+      // Unknown browser prompts are still user control, not a manual takeover.
+      return "permission_prompt";
   }
 }
 

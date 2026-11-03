@@ -23,12 +23,20 @@ struct SnapshotOptions {
   bool include_stable_locator = false;
   // 0 = unlimited.
   int max_result_length = 0;
+  // Disambiguates subtree root when the same backendNodeId exists in
+  // more than one frame. Only valid with scope "subtree".
+  std::optional<std::string> frame_id;
 };
 
-// Parses ego params[0] object when present. Invalid fields use defaults;
-// returns nullopt only when params[0] exists but is not a dict.
-std::optional<SnapshotOptions> ParseSnapshotOptions(
-    const base::ListValue& params);
+// ok is false when ego.snapshot would throw EGO_INVALID_ARGUMENT.
+// |error| is the native message in that case.
+struct ParsedSnapshotOptions {
+  bool ok = false;
+  SnapshotOptions options;
+  std::string error;
+};
+
+ParsedSnapshotOptions ParseSnapshotOptions(const base::ListValue& params);
 
 // Converts APC into ego snapshot payload {content, refs} or
 // {"__reject__":true,"message":...,"error_code":...}.

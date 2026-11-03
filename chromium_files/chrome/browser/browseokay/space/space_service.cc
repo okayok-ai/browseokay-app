@@ -10,6 +10,7 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/agent/ego_messages.h"
 #include "chrome/browser/browseokay/download/space_download.h"
 #include "chrome/browser/browseokay/handoff/user_control_tracker.h"
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
@@ -254,6 +255,14 @@ void SpaceService::PersistSpace(const Space& space) {
   session->AddWindowExtraData(window_id, kSpaceNameKey, space.name());
   session->AddWindowExtraData(window_id, kSpaceCreatedByKey, space.created_by());
   session->AddWindowExtraData(window_id, kSpaceOwnershipKey, space.ownership());
+  session->AddWindowExtraData(window_id, space_session::kSpaceUserInControlKey,
+                              space.user_in_control() ? "1" : "0");
+  session->AddWindowExtraData(
+      window_id, space_session::kSpaceUserInControlReasonKey,
+      space.user_in_control_reason());
+  session->AddWindowExtraData(
+      window_id, space_session::kSpaceTaskStatusKey,
+      base::NumberToString(static_cast<int>(space.task_status())));
 }
 
 Space* SpaceService::RegisterSpace(int id,
@@ -314,9 +323,15 @@ void SpaceService::AdoptRestoredBrowser(
   }
 
   std::string ownership = "user";
+  bool delegated = false;
   auto own_it = extra_data.find(space_session::kSpaceOwnershipKey);
   if (own_it != extra_data.end() && !own_it->second.empty()) {
     ownership = own_it->second;
+  }
+  // Older sessions may have stored the public list value.
+  if (ownership == "agentDelegatedToUser") {
+    ownership = "agent";
+    delegated = true;
   }
 
   Profile* profile = browser->GetProfile();
@@ -335,6 +350,27 @@ void SpaceService::AdoptRestoredBrowser(
   }
   AssignPrivateDownloadDirectory(*raw, profile ? profile->GetPath()
                                                : base::FilePath());
+  auto status_it = extra_data.find(space_session::kSpaceTaskStatusKey);
+  int status_value = 0;
+  if (status_it != extra_data.end() &&
+      base::StringToInt(status_it->second, &status_value) &&
+      status_value >= static_cast<int>(TaskStatus::kNone) &&
+      status_value <= static_cast<int>(TaskStatus::kFailed)) {
+    raw->SetTaskStatus(static_cast<TaskStatus>(status_value));
+  }
+  auto control_it = extra_data.find(space_session::kSpaceUserInControlKey);
+  const bool user_in_control =
+      delegated ||
+      (control_it != extra_data.end() && control_it->second == "1");
+  if (user_in_control && raw->IsAssignedToAgent()) {
+    std::string reason = "manual_takeover";
+    auto reason_it =
+        extra_data.find(space_session::kSpaceUserInControlReasonKey);
+    if (reason_it != extra_data.end() && !reason_it->second.empty()) {
+      reason = reason_it->second;
+    }
+    raw->SetUserInControl(true, reason);
+  }
   PersistSpace(*raw);
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
@@ -366,23 +402,17 @@ void SpaceService::MaybeAttachOverlayViews(BrowserWindowInterface* browser,
 
 void SpaceService::HandleOverlayTakeOverPressed(int space_id) {
   Space* space = FindSpace(space_id);
-  if (!space) {
+  if (!space || !space->IsAssignedToAgent()) {
+    // Done / Failed / plain user windows are resumed with claimTaskSpace,
+    // not by the overlay Take over button.
     return;
   }
   if (space->user_in_control()) {
-    // "Give back" → agent resumes.
-    space->SetTaskStatus(TaskStatus::kRunning);
-    space->SetOwnership("agent");
+    // "Return to agent" hands the same task back. Ownership stays agent.
     space->SetUserInControl(false);
-  } else if (space->ownership() == "agent" &&
-             space->task_status() != TaskStatus::kDone &&
-             space->task_status() != TaskStatus::kFailed) {
-    space->SetUserInControl(true, "manual_takeover");
   } else {
-    // Completed, stopped, or user Space: claim for agent.
-    space->SetTaskStatus(TaskStatus::kRunning);
-    space->SetOwnership("agent");
-    space->SetUserInControl(false);
+    // "Take over" is the user taking the running task.
+    space->SetUserInControl(true, "manual_takeover");
   }
   OnSpaceControlChanged(*space);
 }
@@ -482,23 +512,25 @@ Space* SpaceService::RequireSelectedSpace(std::optional<int> selected_space_id,
   }
   Space* space = FindSpace(*selected_space_id);
   if (!space || !space->browser()) {
-    *error_out = ErrorResult(
-        "Task space not found: " + base::NumberToString(*selected_space_id),
-        ego_errors::kTaskSpaceNotFound);
+    *error_out = ErrorResult(EgoTaskSpaceNotFoundMessage(*selected_space_id),
+                             ego_errors::kTaskSpaceNotFound);
     return nullptr;
   }
   return space;
 }
 
 bool SpaceService::EnsureAgentControl(Space& space, base::Value* error_out) {
-  if (space.user_in_control()) {
-    *error_out = ErrorResult(EgoControlErrorMessage(space.user_in_control_reason()),
-                             ego_errors::kTaskSpaceUserInControl);
+  // Delegated spaces are still the agent's task. Ended and user-created
+  // spaces are not: takeOver cannot resume them.
+  if (space.user_in_control() && space.IsAssignedToAgent()) {
+    *error_out = ErrorResult(
+        EgoControlErrorMessage(space.user_in_control_reason()),
+        ego_errors::kTaskSpaceUserInControl);
     return false;
   }
-  if (space.ownership() != "agent") {
-    *error_out = ErrorResult("Task space is under user control",
-                             ego_errors::kTaskSpaceUserInControl);
+  if (!space.IsAssignedToAgent()) {
+    *error_out = ErrorResult(EgoTaskSpaceInactiveMessage(space.id()),
+                             ego_errors::kTaskSpaceInactive);
     return false;
   }
   return true;
@@ -527,7 +559,7 @@ base::Value SpaceService::CreateTaskSpace(
     return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
   }
   if (IsNameInUse(name, std::nullopt)) {
-    return ErrorResult("Task space name already in use",
+    return ErrorResult(EgoTaskSpaceNameInUseMessage(name),
                        ego_errors::kTaskSpaceNameInUse);
   }
 
@@ -641,7 +673,7 @@ base::Value SpaceService::ClaimTaskSpace(
     const std::optional<std::string>& name) {
   Space* space = FindSpace(id);
   if (!space || !space->browser()) {
-    return ErrorResult("Task space not found: " + base::NumberToString(id),
+    return ErrorResult(EgoTaskSpaceNotFoundMessage(id),
                        ego_errors::kTaskSpaceNotFound);
   }
   if (name.has_value()) {
@@ -649,25 +681,12 @@ base::Value SpaceService::ClaimTaskSpace(
       return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
     }
     if (IsNameInUse(*name, id)) {
-      return ErrorResult("Task space name already in use",
+      return ErrorResult(EgoTaskSpaceNameInUseMessage(*name),
                          ego_errors::kTaskSpaceNameInUse);
     }
   }
-  // design §5.2: claiming a Space the user owns asks first. Ego leaves this
-  // to the agent; Browseokay shows the dialog. Decline leaves ownership put.
-  if (space->ownership() == "user") {
-    const std::u16string message =
-        l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CLAIM_SPACE_BODY) + u" (" +
-        base::UTF8ToUTF16(space->name()) + u")";
-    if (!AskSpaceConfirm(
-            space->browser(),
-            l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CLAIM_SPACE_TITLE),
-            message, l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ALLOW),
-            l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CANCEL))) {
-      return ErrorResult("User declined to claim this space",
-                         ego_errors::kOperationFailed);
-    }
-  }
+  // ego claimTaskSpace does not show a browser dialog. The agent asks the
+  // user first, then this call transfers ownership immediately.
   if (name.has_value()) {
     space->SetName(*name);
   }
@@ -695,7 +714,7 @@ base::Value SpaceService::CloseTaskSpace(
   }
   Space* after = FindSpace(id);
   if (after && !after->close_confirmed()) {
-    return ErrorResult("User declined to close this space",
+    return ErrorResult("Failed to close task space: cancelled",
                        ego_errors::kOperationFailed);
   }
   if (after) {
@@ -731,7 +750,14 @@ base::Value SpaceService::HandOffTaskSpace(
   if (!space) {
     return error;
   }
-  space->SetUserInControl(true, "manual_takeover");
+  if (!space->IsAssignedToAgent()) {
+    return ErrorResult(EgoTaskSpaceInactiveMessage(space->id()),
+                       ego_errors::kTaskSpaceInactive);
+  }
+  // A permission prompt already delegated the Space; keep that reason key.
+  if (!space->user_in_control()) {
+    space->SetUserInControl(true, "manual_takeover");
+  }
   PersistSpace(*space);
   return base::Value(base::NumberToString(space->id()) +
                      " has been handed off to the user.");
@@ -744,8 +770,11 @@ base::Value SpaceService::TakeOverTaskSpace(
   if (!space) {
     return error;
   }
-  space->SetTaskStatus(TaskStatus::kRunning);
-  space->SetOwnership("agent");
+  // Ended and user-created Spaces stay put. The agent must claimTaskSpace.
+  if (!space->IsAssignedToAgent()) {
+    return ErrorResult(EgoTaskSpaceInactiveMessage(space->id()),
+                       ego_errors::kTaskSpaceInactive);
+  }
   space->SetUserInControl(false);
   PersistSpace(*space);
   return base::Value(base::NumberToString(space->id()) +
@@ -831,7 +860,8 @@ void SpaceService::TakeSnapshot(std::optional<int> selected_space_id,
   if (!contents || !contents->GetPrimaryMainFrame() ||
       !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
     std::move(callback).Run(
-        RejectResult("Web contents unavailable",
+        RejectResult(contents ? "Failed to get web contents"
+                              : "No active web contents",
                      ego_errors::kWebContentsUnavailable));
     return;
   }
@@ -853,16 +883,20 @@ void SpaceService::TakeSnapshot(std::optional<int> selected_space_id,
             Space* space = self->FindSpace(space_id);
             if (!space || !space->browser()) {
               std::move(callback).Run(self->RejectResult(
-                  "Task space not found: " + base::NumberToString(space_id),
+                  EgoTaskSpaceNotFoundMessage(space_id),
                   ego_errors::kTaskSpaceNotFound));
               return;
             }
-            if (space->user_in_control() || space->ownership() != "agent") {
+            if (space->user_in_control() && space->IsAssignedToAgent()) {
               std::move(callback).Run(self->RejectResult(
-                  space->user_in_control()
-                      ? EgoControlErrorMessage(space->user_in_control_reason())
-                      : "Task space is under user control",
+                  EgoControlErrorMessage(space->user_in_control_reason()),
                   ego_errors::kTaskSpaceUserInControl));
+              return;
+            }
+            if (!space->IsAssignedToAgent()) {
+              std::move(callback).Run(self->RejectResult(
+                  EgoTaskSpaceInactiveMessage(space_id),
+                  ego_errors::kTaskSpaceInactive));
               return;
             }
             if (!result.has_value()) {

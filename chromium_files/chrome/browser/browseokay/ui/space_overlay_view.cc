@@ -424,7 +424,10 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
     status_ring_->SetPhase(RingPhaseFor(space));
   }
   if (takeover_button_) {
+    const bool ended = space.task_status() == TaskStatus::kDone ||
+                       space.task_status() == TaskStatus::kFailed;
     const bool give_back = space.user_in_control();
+    takeover_button_->SetVisible(!ended && space.IsAssignedToAgent());
     takeover_button_->SetText(l10n_util::GetStringUTF16(
         give_back ? IDS_BROWSEOKAY_RETURN_TO_AGENT
                   : IDS_BROWSEOKAY_TAKE_OVER));
@@ -432,7 +435,7 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
   if (stop_button_) {
     const bool ended = space.task_status() == TaskStatus::kDone ||
                        space.task_status() == TaskStatus::kFailed;
-    stop_button_->SetVisible(!ended);
+    stop_button_->SetVisible(!ended && space.IsAssignedToAgent());
   }
   show_border_ = space.ownership() == "agent" && !space.user_in_control() &&
                  space.task_status() == TaskStatus::kRunning;

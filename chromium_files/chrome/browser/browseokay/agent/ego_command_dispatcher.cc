@@ -129,14 +129,14 @@ void EgoCommandDispatcher::DispatchAsync(const std::string& name,
                                          const base::ListValue& params,
                                          DispatchCallback callback) {
   if (name == "snapshot") {
-    std::optional<SnapshotOptions> options = ParseSnapshotOptions(params);
-    if (!options.has_value()) {
+    ParsedSnapshotOptions parsed = ParseSnapshotOptions(params);
+    if (!parsed.ok) {
       std::move(callback).Run(
-          RejectResult("Invalid argument", ego_errors::kInvalidArgument));
+          RejectResult(parsed.error, ego_errors::kInvalidArgument));
       return;
     }
     SpaceService::GetInstance()->TakeSnapshot(
-        selected_space_id_, std::move(*options), std::move(callback));
+        selected_space_id_, std::move(parsed.options), std::move(callback));
     return;
   }
   // Fallback: sync path.

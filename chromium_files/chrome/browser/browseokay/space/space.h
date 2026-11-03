@@ -43,7 +43,10 @@ enum class SpaceDownloadBehavior {
   kDeny,
 };
 
-// Ownership mirrors ego: "agent" | "user". created_by is sticky.
+// Stored ownership is "agent" | "user". created_by is sticky.
+// listTaskSpaces reports "agentDelegatedToUser" while an agent-owned Space
+// is handed to the user (handoff or a permission prompt). That value is not
+// stored; it is derived from ownership + user_in_control.
 class Space {
  public:
   Space(int id,
@@ -107,6 +110,12 @@ class Space {
   const base::FilePath& private_download_directory() const {
     return private_download_directory_;
   }
+
+  // True while the agent still owns the task (not finished, not user-created).
+  bool IsAssignedToAgent() const;
+
+  // listTaskSpaces ownership: agent | agentDelegatedToUser | user.
+  std::string ListedOwnership() const;
 
   // Serializes one listTaskSpaces entry.
   base::DictValue ToListEntry() const;

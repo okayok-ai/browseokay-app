@@ -10,6 +10,7 @@
 #include "base/logging.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/agent/ego_messages.h"
 #include "chrome/browser/browseokay/cdp/space_cdp_router.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 #include "chrome/browser/browseokay/space/space.h"
@@ -158,7 +159,7 @@ void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
   if (!space_id.has_value()) {
     io_runner_->PostTask(
         FROM_HERE, base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
-                                  "Task space not selected",
+                                  std::string(kEgoCdpNotSelected),
                                   std::string(ego_errors::kTaskSpaceNotSelected)));
     return;
   }
@@ -167,16 +168,24 @@ void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
     io_runner_->PostTask(
         FROM_HERE,
         base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
-                       "Task space not found",
+                       std::string(kEgoCdpNotFound),
                        std::string(ego_errors::kTaskSpaceNotFound)));
     return;
   }
-  if (space->user_in_control() || space->ownership() != "agent") {
+  if (space->user_in_control() && space->IsAssignedToAgent()) {
     io_runner_->PostTask(
         FROM_HERE,
         base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
-                       "Task space is under user control",
+                       std::string(kEgoCdpUserInControl),
                        std::string(ego_errors::kTaskSpaceUserInControl)));
+    return;
+  }
+  if (!space->IsAssignedToAgent()) {
+    io_runner_->PostTask(
+        FROM_HERE,
+        base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
+                       std::string(kEgoCdpInactive),
+                       std::string(ego_errors::kTaskSpaceInactive)));
     return;
   }
 

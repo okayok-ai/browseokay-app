@@ -1,4 +1,5 @@
 diff --git a/chrome/browser/resources/settings/system_page/system_page.html.ts b/chrome/browser/resources/settings/system_page/system_page.html.ts
+index 55d344cd54..5c88df3432 100644
 --- a/chrome/browser/resources/settings/system_page/system_page.html.ts
 +++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
 @@ -12,6 +12,11 @@ export function getHtml(this: SettingsSystemPageElement) {
