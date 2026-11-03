@@ -18,7 +18,12 @@ export function startFakeAgentChannelServer(options) {
     /* absent */
   }
 
-  /** @type {Map<number, {id:number,name:string,ownership:string,profileId:string}>} */
+  /**
+   * Mirrors SpaceService: ownership is agent|user. userInControl on an
+   * agent space is listed as agentDelegatedToUser. status done/failed
+   * or ownership user means the agent must claim, not take over.
+   * @type {Map<number, {id:number,name:string,ownership:string,profileId:string,userInControl:boolean,reason:string,status:string}>}
+   */
   const spaces = new Map();
   let nextId = 1;
   /** @type {Map<import('node:net').Socket, number | null>} */
@@ -51,8 +56,137 @@ export function startFakeAgentChannelServer(options) {
     );
   }
 
+  function listedOwnership(space) {
+    if (space.ownership === "agent" && space.userInControl) {
+      return "agentDelegatedToUser";
+    }
+    return space.ownership;
+  }
+
+  function isAssigned(space) {
+    return (
+      !!space &&
+      space.ownership === "agent" &&
+      space.status !== "done" &&
+      space.status !== "failed"
+    );
+  }
+
+  function notFoundMessage(spaceId) {
+    return `Task space ${spaceId} does not exist. Create a new task space, or list the task spaces to reuse an existing one.`;
+  }
+
+  function inactiveMessage(spaceId) {
+    return `Task space ${spaceId} is not assigned to an agent. Claim this task space before sending commands.`;
+  }
+
+  function nameInUseMessage(name) {
+    return `A task space named "${name}" already exists. Do not create another task space for the same user task; reuse the existing one.`;
+  }
+
+  // Mutating commands. handOff / takeOver use their own checks.
+  function guardAgentCommand(socket, requestId, method, spaceId) {
+    if (spaceId == null) {
+      if (method === "snapshot") {
+        replyErr(
+          socket,
+          requestId,
+          "Task space not selected",
+          "EGO_TASK_SPACE_NOT_SELECTED",
+        );
+      } else {
+        reply(socket, requestId, {
+          error: "Task space not selected",
+          error_code: "EGO_TASK_SPACE_NOT_SELECTED",
+        });
+      }
+      return null;
+    }
+    const space = spaces.get(spaceId);
+    if (!space) {
+      const message = notFoundMessage(spaceId);
+      if (method === "snapshot") {
+        replyErr(socket, requestId, message, "EGO_TASK_SPACE_NOT_FOUND");
+      } else {
+        reply(socket, requestId, {
+          error: message,
+          error_code: "EGO_TASK_SPACE_NOT_FOUND",
+        });
+      }
+      return null;
+    }
+    if (space.userInControl && isAssigned(space)) {
+      const reason = space.reason || "manual_takeover";
+      if (method === "snapshot") {
+        replyErr(socket, requestId, reason, "EGO_TASK_SPACE_USER_IN_CONTROL");
+      } else {
+        reply(socket, requestId, {
+          error: reason,
+          error_code: "EGO_TASK_SPACE_USER_IN_CONTROL",
+        });
+      }
+      return null;
+    }
+    if (!isAssigned(space)) {
+      const message = inactiveMessage(space.id);
+      if (method === "snapshot") {
+        replyErr(socket, requestId, message, "EGO_TASK_SPACE_INACTIVE");
+      } else {
+        reply(socket, requestId, {
+          error: message,
+          error_code: "EGO_TASK_SPACE_INACTIVE",
+        });
+      }
+      return null;
+    }
+    return space;
+  }
+
   function handleLine(socket, msg) {
     if (typeof msg.cdp === "string") {
+      const selectedId = selected.get(socket);
+      const space = selectedId == null ? undefined : spaces.get(selectedId);
+      if (selectedId == null) {
+        socket.write(
+          JSON.stringify({
+            cdpErr: ["Task space not selected.", "EGO_TASK_SPACE_NOT_SELECTED"],
+          }) + "\n",
+        );
+        return;
+      }
+      if (!space) {
+        socket.write(
+          JSON.stringify({
+            cdpErr: [
+              "Task space does not exist. Create a new task space, or list the task spaces to reuse an existing one.",
+              "EGO_TASK_SPACE_NOT_FOUND",
+            ],
+          }) + "\n",
+        );
+        return;
+      }
+      if (space.userInControl && isAssigned(space)) {
+        socket.write(
+          JSON.stringify({
+            cdpErr: [
+              "The task is under user control.",
+              "EGO_TASK_SPACE_USER_IN_CONTROL",
+            ],
+          }) + "\n",
+        );
+        return;
+      }
+      if (!isAssigned(space)) {
+        socket.write(
+          JSON.stringify({
+            cdpErr: [
+              "Task space is not assigned to an agent. Claim this task space before sending CDP messages.",
+              "EGO_TASK_SPACE_INACTIVE",
+            ],
+          }) + "\n",
+        );
+        return;
+      }
       // Echo a dummy Target.getTargets result event for CDP round-trip tests.
       socket.write(
         JSON.stringify({
@@ -92,8 +226,8 @@ export function startFakeAgentChannelServer(options) {
             id: s.id,
             taskId: s.name,
             name: s.name,
-            createdBy: s.ownership === "agent" ? "agent" : "user",
-            ownership: s.ownership,
+            createdBy: s.createdBy,
+            ownership: listedOwnership(s),
             profileId: s.profileId,
             // Golden ego App 0.6.2.5 includes profileName alongside profileId.
             profileName: s.profileId === "Default" ? "Personal" : s.profileId,
@@ -104,9 +238,9 @@ export function startFakeAgentChannelServer(options) {
       case "createTaskSpace": {
         const name = String(params[0] ?? "");
         for (const s of spaces.values()) {
-          if (s.name === name && s.ownership === "user") {
+          if (s.name === name) {
             reply(socket, id, {
-              error: "Task space name in use",
+              error: nameInUseMessage(name),
               error_code: "EGO_TASK_SPACE_NAME_IN_USE",
             });
             return;
@@ -117,6 +251,10 @@ export function startFakeAgentChannelServer(options) {
           name,
           ownership: "agent",
           profileId: String(params[1] || "Default"),
+          userInControl: false,
+          reason: "",
+          status: "running",
+          createdBy: "agent",
         };
         spaces.set(space.id, space);
         selected.set(socket, space.id);
@@ -128,12 +266,15 @@ export function startFakeAgentChannelServer(options) {
         const space = spaces.get(claimId);
         if (!space) {
           reply(socket, id, {
-            error: `Task space not found: ${claimId}`,
+            error: notFoundMessage(claimId),
             error_code: "EGO_TASK_SPACE_NOT_FOUND",
           });
           return;
         }
         space.ownership = "agent";
+        space.userInControl = false;
+        space.reason = "";
+        space.status = "running";
         if (typeof params[1] === "string" && params[1]) space.name = params[1];
         selected.set(socket, space.id);
         reply(socket, id, {
@@ -143,31 +284,52 @@ export function startFakeAgentChannelServer(options) {
         });
         break;
       }
+      case "handOffTaskSpace":
+      case "takeOverTaskSpace": {
+        const space = spaceId == null ? undefined : spaces.get(spaceId);
+        if (spaceId == null) {
+          reply(socket, id, {
+            error: "Task space not selected",
+            error_code: "EGO_TASK_SPACE_NOT_SELECTED",
+          });
+          return;
+        }
+        if (!space) {
+          reply(socket, id, {
+            error: notFoundMessage(spaceId),
+            error_code: "EGO_TASK_SPACE_NOT_FOUND",
+          });
+          return;
+        }
+        if (!isAssigned(space)) {
+          reply(socket, id, {
+            error: inactiveMessage(space.id),
+            error_code: "EGO_TASK_SPACE_INACTIVE",
+          });
+          return;
+        }
+        if (method === "handOffTaskSpace") {
+          if (!space.userInControl) {
+            space.userInControl = true;
+            space.reason = "manual_takeover";
+          }
+          reply(socket, id, `${space.id} has been handed off to the user.`);
+        } else {
+          space.userInControl = false;
+          space.reason = "";
+          reply(socket, id, `${space.id} has been taken over by the agent.`);
+        }
+        break;
+      }
       case "closeTaskSpace":
       case "completeTaskSpace":
-      case "handOffTaskSpace":
-      case "takeOverTaskSpace":
       case "setAgentTaskState":
       case "createTab":
       case "listTabs":
       case "animationHighlightMouseToPosition":
       case "snapshot": {
-        if (spaceId == null) {
-          if (method === "snapshot") {
-            replyErr(
-              socket,
-              id,
-              "Task space not selected",
-              "EGO_TASK_SPACE_NOT_SELECTED",
-            );
-          } else {
-            reply(socket, id, {
-              error: "Task space not selected",
-              error_code: "EGO_TASK_SPACE_NOT_SELECTED",
-            });
-          }
-          return;
-        }
+        const space = guardAgentCommand(socket, id, method, spaceId);
+        if (!space) return;
         if (method === "listTabs") {
           reply(socket, id, {
             tabs: [
@@ -192,13 +354,11 @@ export function startFakeAgentChannelServer(options) {
           selected.set(socket, null);
           reply(socket, id, `${spaceId} task space closed.`);
         } else if (method === "completeTaskSpace") {
-          const s = spaces.get(spaceId);
-          if (s) s.ownership = "user";
+          space.ownership = "user";
+          space.userInControl = false;
+          space.reason = "";
+          space.status = "done";
           reply(socket, id, `${spaceId} task space completed.`);
-        } else if (method === "handOffTaskSpace") {
-          reply(socket, id, `${spaceId} has been handed off to the user.`);
-        } else if (method === "takeOverTaskSpace") {
-          reply(socket, id, `${spaceId} has been taken over by the agent.`);
         } else if (method === "setAgentTaskState") {
           reply(socket, id, `${spaceId} state updated.`);
         } else if (method === "animationHighlightMouseToPosition") {
