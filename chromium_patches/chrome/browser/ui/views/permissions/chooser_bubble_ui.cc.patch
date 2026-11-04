@@ -1,0 +1,93 @@
+diff --git a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
+index 6f672ac21a..57dd0c9ad0 100644
+--- a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
++++ b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
+@@ -3,11 +3,15 @@
+ // found in the LICENSE file.
+ 
+ #include <string>
++#include <string_view>
+ 
+ #include "base/functional/callback_helpers.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_occlusion_tracker.h"
++#include "chrome/browser/browseokay/space/space_service.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
+ #include "chrome/browser/platform_util.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -326,6 +330,58 @@ base::OnceClosure ShowDeviceChooserDialogForExtension(
+ 
+ }  // namespace
+ 
++
++namespace {
++
++std::string BrowseokayDeviceChooserReason(
++    permissions::ChooserController* controller) {
++  if (!controller) {
++    return std::string();
++  }
++  // No RTTI in Chromium builds — map from chooser title text (ego reason keys).
++  // zh-CN titles drop the English device word:
++  //   bluetooth: "希望与以下所选设备配对" / "wants to pair"
++  //   usb:       "希望连接到以下所选设备" / "wants to connect"
++  //   serial:    "想连接到串行端口" / "serial port"
++  //   hid:       "想连接到 HID 设备" / "HID device"
++  // Serial and HID also say "connect", so they are matched first.
++  const std::u16string title = controller->GetTitle();
++  const std::string t = base::UTF16ToUTF8(title);
++  const std::string lower = base::ToLowerASCII(t);
++  const auto has_ascii = [&lower](const char* needle) {
++    return lower.find(needle) != std::string::npos;
++  };
++  const auto has_utf16 = [&title](std::u16string_view needle) {
++    return title.find(needle) != std::u16string::npos;
++  };
++  if (has_ascii("serial") || has_utf16(u"串行") || has_utf16(u"串口")) {
++    return "serial";
++  }
++  if (has_ascii("hid")) {
++    return "hid";
++  }
++  if (has_ascii("bluetooth") || has_ascii("pair") || has_utf16(u"蓝牙") ||
++      has_utf16(u"配对")) {
++    return "bluetooth";
++  }
++  if (has_ascii("usb") || has_ascii("connect") || has_utf16(u"连接")) {
++    return "usb";
++  }
++  // Camera / microphone are normally PermissionRequestManager requests.
++  // A chooser titled with those devices uses the same ego reason keys.
++  if (lower.find("microphone") != std::string::npos ||
++      t.find("麦克风") != std::string::npos) {
++    return "microphone";
++  }
++  if (lower.find("camera") != std::string::npos ||
++      t.find("摄像头") != std::string::npos) {
++    return "camera";
++  }
++  return std::string();
++}
++
++}  // namespace
++
+ base::OnceClosure ShowDeviceChooserDialog(
+     content::RenderFrameHost* owner,
+     std::unique_ptr<permissions::ChooserController> controller) {
+@@ -362,6 +418,13 @@ base::OnceClosure ShowDeviceChooserDialog(
+   }
+   BrowserWindowInterface* browser = host->browser;
+ 
++  const std::string browseokay_reason =
++      BrowseokayDeviceChooserReason(controller.get());
++  if (!browseokay_reason.empty()) {
++    browseokay::SpaceService::GetInstance()->NotifyDeviceChooserShown(
++        host->contents, browseokay_reason);
++  }
++
+   auto bubble = std::make_unique<ChooserBubbleUiViewDelegate>(
+       browser, host->contents, std::move(controller),
+       std::move(host->fullscreen_blocker));

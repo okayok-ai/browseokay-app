@@ -1,0 +1,39 @@
+diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
+index ead883ef95..45a0192fcd 100644
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -76,6 +76,7 @@
+ #include "chrome/browser/task_manager/task_manager_metrics_recorder.h"
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/browseokay/space/space_service.h"
+ #include "chrome/browser/ui/browser_live_tab_context.h"
+ #include "chrome/browser/ui/browser_mac.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -1631,6 +1632,7 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+         // Browser-level items that open in new windows: allow the user to open
+         // a new window even if there's a window-modal dialog.
+         case IDC_NEW_WINDOW:
++        case IDC_NEW_BROWSEOKAY_SPACE:
+           enable = canOpenNewBrowser;
+           break;
+         case IDC_TASK_MANAGER_MAIN_MENU:
+@@ -1754,6 +1756,10 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
+     case IDC_NEW_WINDOW:
+       CreateBrowser(profile->GetOriginalProfile());
+       break;
++    case IDC_NEW_BROWSEOKAY_SPACE:
++      browseokay::SpaceService::GetInstance()->CreateUserSpace(
++          profile->GetOriginalProfile());
++      break;
+     case IDC_FOCUS_LOCATION:
+       chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
+                              IDC_FOCUS_LOCATION);
+@@ -1934,6 +1940,7 @@ - (void)initMenuState {
+   _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
+   _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
+   _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
++  _menuState->UpdateCommandEnabled(IDC_NEW_BROWSEOKAY_SPACE, true);
+   _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);
+   _menuState->UpdateCommandEnabled(IDC_NEW_ISOLATED_WINDOW, true);
+   _menuState->UpdateCommandEnabled(IDC_OPEN_FILE, true);

@@ -1,0 +1,380 @@
+// Copyright 2026 Okayok AI
+
+#include "chrome/browser/browseokay/cdp/space_cdp_router.h"
+
+#include <utility>
+
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/strings/string_number_conversions.h"
+#include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/download/space_download.h"
+#include "chrome/browser/browseokay/cdp/space_devtools_client.h"
+#include "chrome/browser/browseokay/space/space.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/version_info/version_info.h"
+#include "components/version_info/version_info_with_user_agent.h"
+#include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/web_contents.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
+#include "url/gurl.h"
+#include "v8/include/v8-version-string.h"
+
+namespace browseokay {
+namespace {
+
+constexpr int kCdpInvalidParams = -32602;
+constexpr int kCdpInternalError = -32603;
+constexpr int kCdpMethodNotFound = -32601;
+
+base::DictValue TargetInfoFromHost(content::DevToolsAgentHost* host) {
+  base::DictValue info;
+  if (!host) {
+    return info;
+  }
+  info.Set("targetId", host->GetId());
+  // Prefer "page" for web contents (ego/SDK expect page targets).
+  std::string type = host->GetType();
+  if (type == content::DevToolsAgentHost::kTypeTab) {
+    type = content::DevToolsAgentHost::kTypePage;
+  }
+  info.Set("type", type);
+  info.Set("title", host->GetTitle());
+  info.Set("url", host->GetURL().spec());
+  info.Set("attached", host->IsAttached());
+  info.Set("canAccessOpener", host->CanAccessOpener());
+  return info;
+}
+
+content::WebContents* FindWebContentsByTargetId(Space& space,
+                                                const std::string& target_id) {
+  BrowserWindowInterface* browser = space.browser();
+  if (!browser) {
+    return nullptr;
+  }
+  TabStripModel* model = browser->GetTabStripModel();
+  if (!model) {
+    return nullptr;
+  }
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (!contents) {
+      continue;
+    }
+    scoped_refptr<content::DevToolsAgentHost> host =
+        content::DevToolsAgentHost::GetOrCreateFor(contents);
+    if (host && host->GetId() == target_id) {
+      return contents;
+    }
+  }
+  return nullptr;
+}
+
+void PushJsonToSinks(Space& space, const std::string& json) {
+  // Responses go through the Space client's sinks (bound connections).
+  space.devtools_client().PushCdpJson(json);
+}
+
+}  // namespace
+
+std::string MakeCdpSuccess(int id,
+                           base::DictValue result,
+                           const std::optional<std::string>& session_id) {
+  base::DictValue msg;
+  msg.Set("id", id);
+  msg.Set("result", std::move(result));
+  if (session_id.has_value()) {
+    msg.Set("sessionId", *session_id);
+  }
+  std::string out;
+  base::JSONWriter::Write(base::Value(std::move(msg)), &out);
+  return out;
+}
+
+std::string MakeCdpError(int id,
+                         int code,
+                         const std::string& message,
+                         const std::optional<std::string>& session_id) {
+  base::DictValue err;
+  err.Set("code", code);
+  err.Set("message", message);
+  base::DictValue msg;
+  msg.Set("id", id);
+  msg.Set("error", std::move(err));
+  if (session_id.has_value()) {
+    msg.Set("sessionId", *session_id);
+  }
+  std::string out;
+  base::JSONWriter::Write(base::Value(std::move(msg)), &out);
+  return out;
+}
+
+SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) {
+  SpaceCdpResult result;
+
+  auto parsed = base::JSONReader::ReadAndReturnValueWithError(
+      cdp_json, base::JSON_PARSE_RFC);
+  if (!parsed.has_value() || !parsed->is_dict()) {
+    result.error_message = "Invalid CDP JSON";
+    result.error_code = ego_errors::kCdpSendFailed;
+    return result;
+  }
+
+  base::DictValue& dict = parsed->GetDict();
+  const std::string* method = dict.FindString("method");
+  const std::optional<int> id = dict.FindInt("id");
+  const std::string* session_id_ptr = dict.FindString("sessionId");
+  std::optional<std::string> session_id =
+      session_id_ptr ? std::optional<std::string>(*session_id_ptr)
+                     : std::nullopt;
+
+  // Page.setDownloadBehavior is session-scoped in CDP but profile-wide in
+  // content. Keep it on the Space so Spaces do not clobber each other.
+  if (method && *method == "Page.setDownloadBehavior") {
+    ApplySpaceDownloadBehavior(space, dict);
+    if (id.has_value()) {
+      PushJsonToSinks(
+          space, MakeCdpSuccess(*id, base::DictValue(), session_id));
+    }
+    result.ok = true;
+    return result;
+  }
+
+  // Session-scoped messages → forward to attached host (content handles domains).
+  if (session_id.has_value() &&
+      space.devtools_client().HasSession(*session_id)) {
+    space.devtools_client().DispatchToSession(*session_id, cdp_json);
+    result.ok = true;
+    return result;
+  }
+
+  // Browser-level mini Target / Browser domain (no sessionId, or unknown).
+  if (!method) {
+    result.error_message = "CDP method missing";
+    result.error_code = ego_errors::kCdpSendFailed;
+    return result;
+  }
+
+  auto reply_ok = [&](base::DictValue body) {
+    if (id.has_value()) {
+      PushJsonToSinks(space, MakeCdpSuccess(*id, std::move(body), session_id));
+    }
+    result.ok = true;
+  };
+  auto reply_err = [&](int code, const std::string& message) {
+    if (id.has_value()) {
+      PushJsonToSinks(space, MakeCdpError(*id, code, message, session_id));
+      result.ok = true;  // protocol-level error already delivered
+    } else {
+      result.error_message = message;
+      result.error_code = ego_errors::kCdpSendFailed;
+    }
+  };
+
+  if (*method == "Browser.getVersion") {
+    base::DictValue body;
+    body.Set("protocolVersion",
+             std::string(content::DevToolsAgentHost::GetProtocolVersion()));
+    body.Set("product",
+             version_info::GetProductNameAndVersionForUserAgent());
+    body.Set("revision", "0");
+    body.Set("userAgent",
+             version_info::GetProductNameAndVersionForUserAgent());
+    body.Set("jsVersion", std::string(V8_VERSION_STRING));
+    reply_ok(std::move(body));
+    return result;
+  }
+
+  if (*method == "Browser.setDownloadBehavior") {
+    ApplySpaceDownloadBehavior(space, dict);
+    reply_ok(base::DictValue());
+    return result;
+  }
+
+  if (*method == "Browser.cancelDownload") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* guid = params ? params->FindString("guid") : nullptr;
+    if (!guid || !CancelSpaceDownload(space, *guid)) {
+      reply_err(kCdpInternalError, "Download not found");
+      return result;
+    }
+    reply_ok(base::DictValue());
+    return result;
+  }
+
+  if (*method == "Target.getTargets" || *method == "Target.setDiscoverTargets") {
+    base::ListValue target_infos;
+    BrowserWindowInterface* browser = space.browser();
+    TabStripModel* model = browser ? browser->GetTabStripModel() : nullptr;
+    if (model) {
+      for (int i = 0; i < model->count(); ++i) {
+        content::WebContents* contents = model->GetWebContentsAt(i);
+        if (!contents) {
+          continue;
+        }
+        scoped_refptr<content::DevToolsAgentHost> host =
+            content::DevToolsAgentHost::GetOrCreateFor(contents);
+        target_infos.Append(TargetInfoFromHost(host.get()));
+      }
+    }
+    if (*method == "Target.setDiscoverTargets") {
+      // No continuous discovery events in Phase 1; still succeed.
+      reply_ok(base::DictValue());
+      return result;
+    }
+    base::DictValue body;
+    body.Set("targetInfos", std::move(target_infos));
+    reply_ok(std::move(body));
+    return result;
+  }
+
+  if (*method == "Target.getTargetInfo") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* target_id =
+        params ? params->FindString("targetId") : nullptr;
+    if (!target_id) {
+      reply_err(kCdpInvalidParams, "targetId required");
+      return result;
+    }
+    content::WebContents* contents =
+        FindWebContentsByTargetId(space, *target_id);
+    if (!contents) {
+      reply_err(kCdpInternalError, "No target with given id found");
+      return result;
+    }
+    scoped_refptr<content::DevToolsAgentHost> host =
+        content::DevToolsAgentHost::GetOrCreateFor(contents);
+    base::DictValue body;
+    body.Set("targetInfo", TargetInfoFromHost(host.get()));
+    reply_ok(std::move(body));
+    return result;
+  }
+
+  if (*method == "Target.attachToTarget") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* target_id =
+        params ? params->FindString("targetId") : nullptr;
+    if (!target_id) {
+      reply_err(kCdpInvalidParams, "targetId required");
+      return result;
+    }
+    content::WebContents* contents =
+        FindWebContentsByTargetId(space, *target_id);
+    if (!contents) {
+      reply_err(kCdpInternalError, "No target with given id found");
+      return result;
+    }
+    scoped_refptr<content::DevToolsAgentHost> host =
+        content::DevToolsAgentHost::GetOrCreateFor(contents);
+    const std::string new_session =
+        space.devtools_client().AttachHost(std::move(host));
+    if (new_session.empty()) {
+      reply_err(kCdpInternalError, "Failed to attach to target");
+      return result;
+    }
+    base::DictValue body;
+    body.Set("sessionId", new_session);
+    reply_ok(std::move(body));
+    return result;
+  }
+
+  if (*method == "Target.detachFromTarget") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* sid =
+        params ? params->FindString("sessionId") : nullptr;
+    if (!sid || !space.devtools_client().DetachSession(*sid)) {
+      reply_err(kCdpInternalError, "Session not found");
+      return result;
+    }
+    reply_ok(base::DictValue());
+    return result;
+  }
+
+  if (*method == "Target.activateTarget") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* target_id =
+        params ? params->FindString("targetId") : nullptr;
+    if (!target_id) {
+      reply_err(kCdpInvalidParams, "targetId required");
+      return result;
+    }
+    content::WebContents* contents =
+        FindWebContentsByTargetId(space, *target_id);
+    if (!contents) {
+      reply_err(kCdpInternalError, "No target with given id found");
+      return result;
+    }
+    scoped_refptr<content::DevToolsAgentHost> host =
+        content::DevToolsAgentHost::GetOrCreateFor(contents);
+    if (host) {
+      host->Activate();
+    }
+    reply_ok(base::DictValue());
+    return result;
+  }
+
+  if (*method == "Target.closeTarget") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* target_id =
+        params ? params->FindString("targetId") : nullptr;
+    if (!target_id) {
+      reply_err(kCdpInvalidParams, "targetId required");
+      return result;
+    }
+    content::WebContents* contents =
+        FindWebContentsByTargetId(space, *target_id);
+    bool success = false;
+    if (contents) {
+      scoped_refptr<content::DevToolsAgentHost> host =
+          content::DevToolsAgentHost::GetOrCreateFor(contents);
+      success = host && host->Close();
+    }
+    base::DictValue body;
+    body.Set("success", success);
+    reply_ok(std::move(body));
+    return result;
+  }
+
+  if (*method == "Target.createTarget") {
+    const base::DictValue* params = dict.FindDict("params");
+    const std::string* url = params ? params->FindString("url") : nullptr;
+    if (!url || !space.browser()) {
+      reply_err(kCdpInvalidParams, "url required");
+      return result;
+    }
+    NavigateParams nav(space.browser(), GURL(*url), ui::PAGE_TRANSITION_TYPED);
+    nav.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    Navigate(&nav);
+    content::WebContents* contents = nav.navigated_or_inserted_contents;
+    std::string new_id;
+    if (contents) {
+      scoped_refptr<content::DevToolsAgentHost> host =
+          content::DevToolsAgentHost::GetOrCreateFor(contents);
+      if (host) {
+        new_id = host->GetId();
+      }
+    }
+    base::DictValue body;
+    body.Set("targetId", new_id);
+    reply_ok(std::move(body));
+    return result;
+  }
+
+  if (*method == "Target.setAutoAttach") {
+    // design §5.3: child sessions from a page-session Target.setAutoAttach
+    // belong to content. Those messages carry a sessionId and are forwarded
+    // above. Browser-level setAutoAttach has no child session to attach here.
+    reply_ok(base::DictValue());
+    return result;
+  }
+
+  // Unknown browser-level method — no compatibility layer (design §5.3).
+  reply_err(kCdpMethodNotFound, "Browser-level method not supported: " + *method);
+  return result;
+}
+
+}  // namespace browseokay

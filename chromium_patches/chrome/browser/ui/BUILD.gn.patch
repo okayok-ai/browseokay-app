@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 8212601f1c..b482f6baee 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -673,6 +673,7 @@ if (!is_android) {
+       "//chrome/app:command_ids",
+       "//chrome/browser:browser_process",
+       "//chrome/browser/actor/ui:actor_overlay",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/actor/ui:actor_overlay_web_view",
+       "//chrome/browser/apps/app_service",
+       "//chrome/browser/bookmarks",
