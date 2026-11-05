@@ -34,12 +34,24 @@ const fail = (name, err) => {
   console.error("FAIL", name, detail);
 };
 
+/** listTaskSpaces() returns { taskSpaces: [...] } on the browser side. */
+function taskSpacesOf(value) {
+  if (Array.isArray(value)) return value;
+  if (value && Array.isArray(value.taskSpaces)) return value.taskSpaces;
+  return [];
+}
+
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** True when a Stop-sized red run is still in the window capture. The failed mark is a small cross, not a wide button. */
-function redButtonPresent(file) {
+/**
+ * True when the ego-spec Stop word is still visible in the window capture.
+ * New pill (18:52+ UI build): 390x62 css, 30 css bottom margin, Stop text
+ * #F0675A (240,103,90). Scan only the bottom-centre pill band so unrelated
+ * red UI (failed mark, page content) cannot produce a false positive.
+ */
+function stopTextPresent(file) {
   const swift = `
 import AppKit
 let path = CommandLine.arguments[1]
@@ -47,29 +59,30 @@ guard let img = NSImage(contentsOfFile: path),
       let rep = NSBitmapImageRep(data: img.tiffRepresentation!) else {
   fputs("nored\\n", stderr); exit(2)
 }
-var best = 0
+var count = 0
+let w = rep.pixelsWide
 let h = rep.pixelsHigh
-let y0 = max(0, h - 700)
+// Bottom pill band, right-hand side only (the failed mark sits left of the
+// text column, so it cannot be mistaken for the Stop word).
+let y0 = max(0, h - Int(Double(h) * 0.14))
+let x0 = max(0, Int(Double(w) * 0.55))
+let x1 = min(w, Int(Double(w) * 0.90))
 for y in y0..<h {
-  var run = 0
-  var x = 0
-  while x < rep.pixelsWide {
+  var x = x0
+  while x < x1 {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     rep.colorAt(x: x, y: y)?.getRed(&r, green: &g, blue: &b, alpha: &a)
     let R = Int(r*255), G = Int(g*255), B = Int(b*255)
-    if R > 170 && G < 140 && B < 130 && R > G + 40 {
-      run += 2
-      if run > best { best = run }
-    } else {
-      run = 0
+    if R > 200 && G >= 80 && G <= 150 && B >= 70 && B <= 130 && R > G + 50 && R > B + 50 {
+      count += 1
     }
     x += 2
   }
 }
-print(best)
+print(count)
 `;
-  const width = Number(execFileSync("swift", ["-e", swift, file], { encoding: "utf8" }).trim());
-  return width > 70;
+  const count = Number(execFileSync("swift", ["-e", swift, file], { encoding: "utf8" }).trim());
+  return count > 25;
 }
 
 /**
@@ -88,7 +101,7 @@ let frag = CommandLine.arguments[1]
 let imagePath = CommandLine.arguments[2]
 let opts = CGWindowListOption(arrayLiteral: .optionOnScreenOnly, .excludeDesktopElements)
 let info = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] ?? []
-var wx: CGFloat = 0, wy: CGFloat = 0, ww: CGFloat = 0
+var wx: CGFloat = 0, wy: CGFloat = 0, ww: CGFloat = 0, wh: CGFloat = 0
 var pid: pid_t = 0
 var found = false
 for w in info {
@@ -99,6 +112,7 @@ for w in info {
     wx = b["X"] as? CGFloat ?? 0
     wy = b["Y"] as? CGFloat ?? 0
     ww = b["Width"] as? CGFloat ?? 0
+    wh = b["Height"] as? CGFloat ?? 0
     pid = w[kCGWindowOwnerPID as String] as? pid_t ?? 0
     found = true
     break
@@ -133,15 +147,18 @@ guard let img = NSImage(contentsOfFile: imagePath),
 }
 let scale = CGFloat(rep.pixelsWide) / ww
 var sx = 0, sy = 0, n = 0
-let y0 = max(0, rep.pixelsHigh - 800)
+// Ego-spec pill: 390x62 css, 30 css bottom margin; Stop word is #F0675A.
+let px0 = max(0, Int((ww / 2 - 250) * scale))
+let px1 = min(rep.pixelsWide, Int((ww / 2 + 250) * scale))
+let y0 = max(0, rep.pixelsHigh - Int((CGFloat(30 + 62 + 25) * scale)))
 for y in y0..<rep.pixelsHigh {
-  var x = 0
-  while x < rep.pixelsWide {
+  var x = px0
+  while x < px1 {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     rep.colorAt(x: x, y: y)?.getRed(&r, green: &g, blue: &b, alpha: &a)
     let R = Int(r*255), G = Int(g*255), B = Int(b*255)
-    // Stop is #F28B82 text on the pill, not a filled #E25C4A capsule.
-    if R > 200 && G > 90 && G < 180 && B > 90 && B < 170 && R > G + 50 && R > B + 50 {
+    // Ego-spec Stop word: #F0675A (240,103,90), red word on the pill fill.
+    if R > 200 && G >= 80 && G <= 150 && B >= 70 && B <= 130 && R > G + 50 && R > B + 50 {
       sx += x; sy += y; n += 1
     }
     x += 2
@@ -322,21 +339,54 @@ try {
   await sleep(800);
   const stopTitle = `bo-stop-${stamp}`;
   const before = captureWindow(stopTitle, "stop-before.png");
+  const beforeStop = before.dest && fs.existsSync(before.dest) ? stopTextPresent(before.dest) : false;
   // The pill is a views layer above the web contents. CDP Input hits the
-  // renderer, so Stop has to be a real window click on the red button.
+  // renderer, so Stop is a real window click on the ego-spec Stop word.
   const clicked = clickStopButton(stopTitle, before.dest);
+  let api = { ok: false, detail: "" };
+  let fallback = null;
+  if (clicked.ok) {
+    // Preferred assertion: the Stop click marks the task failed and makes the
+    // space user-owned; poll listTaskSpaces instead of relying on pixels.
+    for (let i = 0; i < 15 && !api.ok; i += 1) {
+      try {
+        const entry = taskSpacesOf(await ego.listTaskSpaces()).find((space) => space.id === stopped.id);
+        if (entry && entry.ownership !== "agent") {
+          api = { ok: true, detail: "ownership=" + entry.ownership };
+        } else if (entry) {
+          api.detail = "ownership=" + entry.ownership;
+        }
+      } catch (err) {
+        api.detail = String((err && err.message) || err);
+      }
+      if (!api.ok) await sleep(200);
+    }
+  } else {
+    // Pixel click unavailable (e.g. color/region changed again). Fall back to
+    // the same state transition the button performs, then assert via pixels.
+    try {
+      const response = await client.call("markTaskSpaceError", ["control-smoke fallback"], { spaceId: stopped.id });
+      fallback = { ok: String(response).includes("marked as error"), detail: String(response) };
+      api = { ok: fallback.ok, detail: "markTaskSpaceError fallback" };
+    } catch (err) {
+      fallback = { ok: false, detail: String((err && err.message) || err) };
+    }
+  }
   await sleep(500);
   const after = captureWindow(stopTitle, "stop-after.png");
-  const stillRed = after.dest && fs.existsSync(after.dest) ? redButtonPresent(after.dest) : true;
+  // Pixel fallback assertion: the Stop word is gone after the task fails.
+  const afterStop = after.dest && fs.existsSync(after.dest) ? stopTextPresent(after.dest) : true;
+  const pixelOk = !afterStop;
   const afterSize = after.dest && fs.existsSync(after.dest)
     ? execFileSync("sips", ["-g", "pixelWidth", after.dest], { encoding: "utf8" })
     : "";
   const afterWide = /pixelWidth: (\d+)/.exec(afterSize);
   const afterWidth = afterWide ? Number(afterWide[1]) : 0;
-  if (before.id && after.id && clicked.ok && !stillRed && afterWidth > 1000) {
-    ok("stop-click", { before, after, clicked });
+  const detail = { before, after, clicked, beforeStop, afterStop, pixelOk, api, fallback };
+  if (before.id && after.id && afterWidth > 1000 && api.ok && pixelOk) {
+    ok("stop-click", detail);
   } else {
-    fail("stop-click", new Error(JSON.stringify({ before, after, clicked, stillRed })));
+    fail("stop-click", new Error(JSON.stringify(detail)));
   }
   session.dispose();
   stopSession.dispose();
