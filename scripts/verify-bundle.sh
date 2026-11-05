@@ -435,7 +435,7 @@ elif [[ -x "$MAIN_EXEC" ]]; then
   else
     LAUNCH_STATUS=0
     wait "$LAUNCH_PID" 2>/dev/null || LAUNCH_STATUS=$?
-    LAUNCH_VERSION="$(grep -oE '(Chromium|Browseokay) [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' "$LAUNCH_LOG" |
+    LAUNCH_VERSION="$(grep -oE '^(Chromium|Browseokay) [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' "$LAUNCH_LOG" |
       sed -n '1p')"
     if [[ "$LAUNCH_STATUS" == "0" && -n "$LAUNCH_VERSION" ]]; then
       ok "app launches and prints a version: $LAUNCH_VERSION"

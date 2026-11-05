@@ -6,7 +6,10 @@
 #   1. preflight: app/helper/node/npm/E2E package checks (static, no GUI)
 #   2. seeds the isolated profile's Local State with
 #      browseokay.agent_channel.enabled=true (AgentChannel is default-off)
-#   3. launches Browseokay with --user-data-dir (nohup, isolated profile)
+#   3. launches Browseokay with --user-data-dir (nohup, isolated profile);
+#      E2E default is --no-proxy-server (fixture is 127.0.0.1/localhost; system
+#      proxies such as Clash can stall local loads). Use --proxy-mode inherit
+#      to keep the system proxy + a loopback bypass list.
 #   4. waits for ~/Library/Application Support/Browseokay/agent.sock
 #   5. runs the upstream E2E runner with EGO_BROWSER_REAL_E2E_CLI=<helper>,
 #      EGO_BROWSER_REAL_E2E_FORCE=1 and EGO_BROWSER_REAL_E2E_ONLY=<JSON array>
@@ -55,6 +58,7 @@ LIST_ALIASES=0
 BOOT_TIMEOUT=180
 LOOPBACK_BYPASS=1
 AGENT_MODE="${BROWSEOKAY_E2E_AGENT_MODE:-auto}"
+PROXY_MODE="${BROWSEOKAY_E2E_PROXY_MODE:-off}"
 NO_PREREQ="${BROWSEOKAY_E2E_NO_PREREQ:-0}"
 APP_ARGS=()
 
@@ -87,8 +91,13 @@ Usage: run-ego-e2e.sh [options] [-- extra chromium flags]
   --skip-helper-probe
                     skip the helper user-script probe (dynamic import check)
   --no-prereq       do not auto-add the "environment initialization" case
+  --proxy-mode MODE off | inherit (default: off)
+                    off = launch with --no-proxy-server (the E2E fixture is
+                    127.0.0.1/localhost; system proxies such as Clash/TUN can
+                    stall local loads)
+                    inherit = system proxy + --proxy-bypass-list=127.0.0.1;localhost
   --no-loopback-bypass
-                    do not add --proxy-bypass-list for the 127.0.0.1 fixture
+                    inherit mode only: do not add the loopback bypass list
   --agent-mode MODE auto | switch | local-state (default: auto)
                     auto: use --browseokay-enable-agent-channel +
                     --browseokay-agent-sock when the build has them (strings
@@ -174,6 +183,11 @@ while (($#)); do
       NO_PREREQ=1
       shift
       ;;
+    --proxy-mode)
+      vl_need_arg "$@"
+      PROXY_MODE="$2"
+      shift 2
+      ;;
     --no-loopback-bypass)
       LOOPBACK_BYPASS=0
       shift
@@ -213,6 +227,11 @@ while (($#)); do
       ;;
   esac
 done
+
+case "$PROXY_MODE" in
+  off | inherit) ;;
+  *) vl_die "unknown --proxy-mode: $PROXY_MODE (off|inherit)" ;;
+esac
 
 if [[ -n "$NODE_INPUT" ]]; then
   export BROWSEOKAY_NODE="$NODE_INPUT"
@@ -688,11 +707,14 @@ if ((CHECK_ONLY)); then
   fi
   printf 'sock src:   %s\n' "$([[ $SOCK_EXPLICIT -eq 1 ]] && echo "explicit --sock/BROWSEOKAY_AGENT_SOCK" || echo "auto (per-UDD when switches exist)")"
   printf 'out:        %s\n' "$OUT"
+  printf 'proxy:      %s\n' "$PROXY_MODE"
   printf 'boot wait:  %ss\n' "$BOOT_TIMEOUT"
   printf 'cases:      %s\n' "${ONLY_JSON:-<all>}"
   printf 'launch:     %s --user-data-dir=%s --no-first-run --no-default-browser-check' "$APP_BIN" "$UDD"
-  if ((LOOPBACK_BYPASS)); then
+  if [[ "$PROXY_MODE" == "inherit" ]] && ((LOOPBACK_BYPASS)); then
     printf ' --proxy-bypass-list=127.0.0.1;localhost'
+  elif [[ "$PROXY_MODE" == "off" ]]; then
+    printf ' --no-proxy-server'
   fi
   if ((SWITCH_SUPPORT)); then
     printf ' --browseokay-enable-agent-channel --browseokay-agent-sock=%s' "$SOCK"
@@ -712,13 +734,18 @@ fi
 # ---------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------
-# The E2E fixture server listens on 127.0.0.1. Chromium no longer bypasses a
-# system proxy for loopback, so under Clash/TUN a localhost request would be
-# proxied; bypass just loopback (internet traffic keeps the system proxy, same
-# as the app's real behavior).
+# The E2E fixture server listens on 127.0.0.1/localhost. System proxies
+# (Clash/TUN) can stall those local loads, so the default is --no-proxy-server.
+# --proxy-mode inherit keeps the system proxy plus a loopback bypass list (the
+# behavior the app has in normal use). The chosen mode and every launch flag are
+# printed in the log for debugging.
 DEFAULT_APP_FLAGS=()
-if ((LOOPBACK_BYPASS)); then
-  DEFAULT_APP_FLAGS+=("--proxy-bypass-list=127.0.0.1;localhost")
+if [[ "$PROXY_MODE" == "inherit" ]]; then
+  if ((LOOPBACK_BYPASS)); then
+    DEFAULT_APP_FLAGS+=("--proxy-bypass-list=127.0.0.1;localhost")
+  fi
+else
+  DEFAULT_APP_FLAGS+=("--no-proxy-server")
 fi
 
 LOG="$OUT/e2e-$(vl_stamp).log"
@@ -854,6 +881,8 @@ vl_log "agent socket ready: $SOCK (channel: $CHANNEL_METHOD)"
   printf 'ego pkg:   %s\n' "$EGO_PKG"
   printf 'udd:       %s\n' "$UDD"
   printf 'channel:   %s\n' "$CHANNEL_METHOD"
+  printf 'proxy:     %s\n' "$PROXY_MODE"
+  printf 'flags:     %s\n' "${LAUNCH_FLAGS[*]:-}"
   printf 'sock:      %s\n' "$SOCK"
   printf 'cases:     %s\n' "${ONLY_JSON:-<all>}"
 } >>"$LOG"
@@ -947,6 +976,8 @@ vl_write_json "$SUMMARY" \
   "agent_mode=$AGENT_MODE" \
   "switch_support=$SWITCH_SUPPORT" \
   "channel_method=$CHANNEL_METHOD" \
+  "proxy_mode=$PROXY_MODE" \
+  "app_flags=${LAUNCH_FLAGS[*]:-}" \
   "sock=$SOCK" \
   "cases=${ONLY_JSON:-<all>}" \
   "rc=$RC" \
