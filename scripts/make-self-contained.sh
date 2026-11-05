@@ -1,7 +1,19 @@
 #!/bin/bash
 # Copyright 2026 okayok.ai
 #
-# make-self-contained.sh — INTERNAL TESTING FALLBACK for component builds.
+# make-self-contained.sh — ARCHIVAL-ONLY, DO NOT SHIP.
+#
+# !! KNOWN RENDER DEFECT (2026-11-05): the app produced by this fallback
+# !! launches, serves AgentChannel and can render data:/loopback tabs, but a
+# !! real external HTTP(S) navigation never commits: the tab target URL is set
+# !! while document.readyState stays about:blank and CDP Page.navigate times
+# !! out (no DCHECK/FATAL; browser UI thread idle). `verify-bundle.sh`'s render
+# !! smoke fails on it. Root cause is the component-build hack (copy 512 dylibs
+# !! + install_name_tool rpath rewrite); it is not a supported distribution
+# !! path. Use the non-component `out/Dist` build (out/args.dist.gn) instead.
+# !! Keep this script only to reproduce/measure the defect or archive.
+#
+# Legacy description (for context): INTERNAL TESTING FALLBACK for component builds.
 #
 # The release build (`is_component_build = false`, see out/args.dist.gn) links
 # all Chromium code into "Browseokay Framework.framework", so the .app is
@@ -16,7 +28,8 @@
 # install_name_tool changes invalidates any existing signature).
 #
 # Usage
-#   scripts/make-self-contained.sh --app PATH [--chromium-src DIR] [--dry-run]
+#   scripts/make-self-contained.sh --app PATH [--dylib-dir DIR] [--chromium-src DIR] [--dry-run]
+#   (ARCHIVAL ONLY: known render defect, do not deliver the resulting app)
 #     --app PATH            .app to rewrite IN PLACE (pass a copy, e.g. the
 #                           package-app.sh staging copy)
 #     --chromium-src DIR    chromium/src checkout (default below)
@@ -334,9 +347,10 @@ codesign --remove-signature "$APP" >/dev/null 2>&1 || true
 
 size="$(du -sh "$APP" | awk '{print $1}')"
 log "self-contained fallback applied: $size"
-warn "INTERNAL TESTING ONLY: this is the component-build fallback (hundreds of"
-warn "dylibs copied into Contents/Frameworks). Ship the out/Dist non-component"
-warn "build instead (chromium/src/out/args.dist.gn). Re-sign before use:"
+warn "ARCHIVAL ONLY / DO NOT SHIP: component-build fallback has a KNOWN RENDER"
+warn "DEFECT (external HTTP(S) navigation never commits; verify-bundle render"
+warn "smoke fails). Ship the out/Dist non-component build instead"
+warn "(chromium/src/out/args.dist.gn). Re-sign only for defect reproduction:"
 warn "  scripts/package-app.sh --app '$APP'"
 warn "If verify-bundle.sh reports LC_RPATH entries that install_name_tool could"
 warn "not remove (linked without header padding), re-run it with"

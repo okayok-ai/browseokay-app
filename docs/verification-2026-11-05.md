@@ -43,9 +43,31 @@ page 边缘蓝色渐变 + 白点阵（agent 控制态）。
 | 补丁可复现 | 31/31 `git apply --check --3way`；往返 31/31 字节一致 | `scripts/verify-patches.sh` |
 | 官方 E2E（基线 6 用例） | **6/6 PASS，194 断言**，rc=0（稳定 sha `2f571ff…` 上跑前/跑后一致） | `/tmp/browseokay-e2e/stable-baseline-summary.json` |
 | 官方 E2E（扩展 12 用例） | **11/12**；`observation helpers` 由 OOPIF 补丁修复并 PASS（51 断言）；唯一失败 `Page Chromium PDF viewer download`（PDF viewer UI 未启用，非 CDP） | `/tmp/browseokay-e2e/stable-extended-summary.json` |
-| phase1 smoke | **3/4 PASS**（kernel/ring/control；control 的 stop-click 已适配新 pill）；handoff 的 `user-close-removes-space` 属"新关窗确认 vs 旧 smoke 预期"，camera/mic 属 AX 权限 | `/tmp/browseokay-smokes/20261105-192517/summary.json` |
+| phase1 smoke | **4/4 PASS（0 FAIL / 0 SKIP）**：kernel / handoff / ring / control；handoff 加 `--use-fake-device-for-media-stream`（真实设备节点），camera/mic 稳定拿到 `USER_IN_CONTROL`；关窗项按新「关闭确认」设计断言（确认框拦截 → 确认 → 窗口关闭） | `/tmp/browseokay-smokes/20261105-194128/summary.json` |
 | DMG | 361MB；签名 hardened runtime；DMG 内 app `verify-bundle` PASS 31/WARN 2/FAIL 0；/tmp 安装启动 + 内置 helper 通道冒烟 PASS | `fixes-package.md` §6.5 |
 | UI | pill/概览截图与 ego 同角度对比；剩余差距见 `fixes-ui.md` §6 | `/tmp/browseokay-ui/ui-parity-*.png` |
+
+## 2.1 打包路径的重要修正（2026-11-05 20:00 发现）
+
+`--self-contained` fallback 把 component build 的 512 个 dylib 拷进 `Contents/Frameworks`
+并改 rpath。实测这种 app：能启动、能连 AgentChannel，但**页面导航不提交**——页面 target 的 URL
+是请求的 URL，`document.readyState` 停在 `about:blank`，`Page.navigate` 直接超时；同一
+fixture/命令用 `out/Release`(component) app 正常。结论：**fallback 产物不可作为可安装可浏览
+的交付**，之前"安装验证"只测了启动 + helper 通道，覆盖不足。
+
+修正：改为构建 **out/Dist（is_component_build=false）** 并从中打包；`verify-bundle.sh`
+新增硬性"真实渲染冒烟"（启动 → 内置 helper 连通道 → createTaskSpace/createTab 并断言文档提交），
+失败即 FAIL。
+
+**2026-11-05 23:20 更新（仍未解决）**：out/Dist 非 component 产物**同样存在网络导航不提交**：
+`data:` URL 能提交；`http(s)` 导航 CDP `Page.navigate` 无响应、`document.readyState` 不前进，
+但 network service 已建立 TCP 连接且 browser/renderer/network 三个进程都空闲（sample 确认），
+无 DCHECK/FATAL/崩溃日志。out/Release(component) 同源码同命令同 fixture **正常**。
+已排除：代理（`--no-proxy-server`）、快速实例干扰（kill 全部后 clean-room）、
+`--no-sandbox`、`--disable-field-trials`、`--disable-features=AperitifHelpers`、端口/fixture 本身。
+结论：**当前没有可交付的"自包含可浏览" app 包**；DMG 产物为空，旧 fallback DMG 归档在
+`release/_invalid-fallback-render-defect/`（勿发）。下一步需要定位非 component 构建的
+网络/IPC 差异（或改回 component 的其他分发形态），属于未完成项。
 
 ## 3. 已知限制（不隐藏）
 

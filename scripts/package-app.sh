@@ -34,8 +34,10 @@
 #     --no-sign               skip signing (debugging only)
 #     --no-dmg                sign + verify only, do not build DMG/ZIP
 #     --self-contained        copy out/<build>/*.dylib into Contents/Frameworks
-#                             and repair rpaths first (component-build fallback,
-#                             internal testing only)
+#                             and repair rpaths first. ARCHIVAL ONLY: the result
+#                             has a KNOWN RENDER DEFECT (external HTTP(S)
+#                             navigation never commits) and must NOT be
+#                             delivered; use the out/Dist non-component build.
 #     --use-build-runtime     do not refresh the agent runtime from staging
 #     --require-build-runtime fail if the build did not bundle the runtime
 #                             (instead of injecting it from staging)
@@ -89,7 +91,8 @@ Usage: scripts/package-app.sh [options]
   --adhoc                 sign ad-hoc ("-")
   --no-sign               skip signing
   --no-dmg                sign + verify only
-  --self-contained        copy component-build dylibs into the bundle first (internal testing)
+  --self-contained        ARCHIVAL ONLY (known render defect, do not ship):
+                          copy component-build dylibs into the bundle first
   --use-build-runtime     keep the runtime that the build bundled (no staging refresh)
   --require-build-runtime fail instead of injecting the runtime when the build did not bundle it
   --keep-staging          keep the temporary staging directory
@@ -119,8 +122,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# The component fallback is an internal-test artifact; label it so it can never
-# be confused with the real non-component release DMG built from out/Dist.
+# The component fallback is an ARCHIVAL artifact: it has a known render defect
+# (external navigation never commits), so label it so it can never be confused
+# with the real non-component release DMG built from out/Dist.
 if [[ "$SELF_CONTAINED" == "1" && "$FILENAME_SUFFIX_SET" == "0" ]]; then
   FILENAME_SUFFIX="-selfcontained"
 fi
@@ -171,6 +175,9 @@ SAFE_VERSION="$(printf '%s' "$VERSION" | tr -c '0-9A-Za-z._-' '-')"
 
 # --- optional: self-contained component-build fallback ----------------------
 if [[ "$SELF_CONTAINED" == "1" ]]; then
+  warn "ARCHIVAL ONLY: --self-contained has a KNOWN RENDER DEFECT (external"
+  warn "HTTP(S) navigation never commits). Do not deliver this build; ship the"
+  warn "non-component out/Dist app instead (verify-bundle render smoke will FAIL)."
   "$SCRIPT_DIR/make-self-contained.sh" \
     --app "$APP" \
     --dylib-dir "$(dirname "$APP_IN")" \

@@ -48,6 +48,7 @@ SKIP_LAUNCH=0
 REQUIRE_SIGNED=0
 QUIET=0
 ALLOW_LEGACY_RPATHS=0
+SKIP_RENDER=0
 EXPECTED_VERSION_PREFIX="${BROWSEOKAY_EXPECTED_VERSION_PREFIX:-0.1.}"
 
 log() { [[ "$QUIET" == "1" ]] || printf '%s\n' "$*"; }
@@ -78,6 +79,9 @@ Usage: scripts/verify-bundle.sh [--app PATH] [--skip-launch] [--require-signed]
   --require-signed           fail on ad-hoc / unsigned bundle
   --allow-legacy-rpaths      downgrade out-of-bundle LC_RPATH entries to WARN
                              (only for the component-build self-contained fallback)
+  --skip-render              skip the real render smoke (launch + agent channel +
+                             createTaskSpace/createTab/snapshot). Use only on
+                             headless machines without a GUI session.
   --expected-version-prefix  expected CFBundleShortVersionString prefix (default 0.1.)
   --quiet                    only print the summary + failures
   -h, --help
@@ -90,6 +94,7 @@ while [[ $# -gt 0 ]]; do
     --skip-launch) SKIP_LAUNCH=1; shift ;;
     --require-signed) REQUIRE_SIGNED=1; shift ;;
     --allow-legacy-rpaths) ALLOW_LEGACY_RPATHS=1; shift ;;
+    --skip-render) SKIP_RENDER=1; shift ;;
     --expected-version-prefix) EXPECTED_VERSION_PREFIX="$2"; shift 2 ;;
     --quiet) QUIET=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -448,6 +453,239 @@ elif [[ -x "$MAIN_EXEC" ]]; then
 else
   fail "cannot launch test: $MAIN_EXEC is missing"
 fi
+
+# ---------------------------------------------------------------------------
+section "render smoke (real navigation/commit gate)"
+# A launching app is not a working browser. The component-build self-contained
+# fallback launches, serves AgentChannel and then never commits a navigation
+# (target URL set, document.readyState stays about:blank, CDP Page.navigate
+# times out). This smoke drives the bundle's own helper over the real UDS
+# channel and requires BOTH a data: URL and a loopback HTTP navigation to render
+# observable content. FAIL here means "not installable as a browser".
+if [[ "$SKIP_RENDER" == "1" ]]; then
+  warn "render smoke skipped (--skip-render); NOT safe for delivery"
+elif [[ ! -x "$MAIN_EXEC" || ! -x "$RUNTIME_RESOURCES/browseokay-browser" || ! -x "$NODE_BIN" ]]; then
+  fail "render smoke cannot run: main executable / bundled helper / node missing"
+else
+  RWORK="$(mktemp -d "${TMPDIR:-/tmp}/browseokay-render.XXXXXX")"
+  RSOCK="$RWORK/agent.sock"
+  (
+    cd /tmp
+    "$MAIN_EXEC" --user-data-dir="$RWORK/udd" --no-first-run \
+      --no-default-browser-check --no-proxy-server \
+      --browseokay-enable-agent-channel \
+      --browseokay-agent-sock="$RSOCK" >"$RWORK/app.log" 2>&1
+  ) &
+  RENDER_APP_PID=$!
+  RSOCK_OK=0
+  for _ in $(seq 1 120); do
+    if [[ -S "$RSOCK" ]]; then RSOCK_OK=1; break; fi
+    kill -0 "$RENDER_APP_PID" 2>/dev/null || break
+    sleep 0.5
+  done
+  if [[ "$RSOCK_OK" != "1" ]]; then
+    fail "render smoke: agent socket did not appear (app exited?)"
+    tail -n 8 "$RWORK/app.log" | sed 's/^/         /'
+  else
+    # Local loopback HTTP fixture. A data: URL only exercises the renderer; the
+    # known fallback bug is a navigation that never commits over the network
+    # stack, so the HTTP tab is the actual gate. 127.0.0.1 also keeps the test
+    # independent of the internet and of any host proxy.
+    mkdir -p "$RWORK/www"
+    printf '%s' '<html><head><title>render-ok</title></head><body><h1>render-ok</h1></body></html>' >"$RWORK/www/index.html"
+    RENDER_URL=""
+    RENDER_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()' 2>/dev/null || true)"
+    if [[ -z "$RENDER_PORT" ]]; then
+      fail "render smoke: could not allocate a loopback HTTP port"
+    else
+      python3 -m http.server "$RENDER_PORT" --bind 127.0.0.1 --directory "$RWORK/www" >"$RWORK/http.log" 2>&1 &
+      RENDER_HTTP_PID=$!
+      RENDER_URL="http://127.0.0.1:$RENDER_PORT/"
+      RENDER_HTTP_OK=0
+      for _ in $(seq 1 40); do
+        if curl -sf -o /dev/null --max-time 2 "$RENDER_URL"; then RENDER_HTTP_OK=1; break; fi
+        sleep 0.25
+      done
+      if [[ "$RENDER_HTTP_OK" != "1" ]]; then
+        fail "render smoke: loopback HTTP fixture did not start ($RENDER_URL)"
+        RENDER_URL=""
+      fi
+    fi
+    # External HTTPS navigation is the stage that catches the component-build
+    # fallback regression: the tab URL is set but the document never commits.
+    # Reachability is checked first so "no network" (warn/skip) is not confused
+    # with "the browser is broken" (hard FAIL).
+    RENDER_EXTERNAL_URL="${BROWSEOKAY_RENDER_EXTERNAL_URL:-https://example.com/}"
+    if [[ -n "$RENDER_EXTERNAL_URL" ]]; then
+      if ! curl -sf -o /dev/null --max-time 8 "$RENDER_EXTERNAL_URL"; then
+        warn "render smoke: external URL unreachable ($RENDER_EXTERNAL_URL); external navigation stage skipped"
+        RENDER_EXTERNAL_URL=""
+      fi
+    fi
+    if [[ -n "$RENDER_URL" ]]; then
+      cat >"$RWORK/smoke.mjs" <<'SMOKE_JS'
+const stamp = Date.now();
+const dump = (v) => { try { return JSON.stringify(v); } catch { return String(v); } };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitForRender(label, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = "";
+  let attempts = 0;
+  while (Date.now() < deadline) {
+    attempts += 1;
+    try {
+      const snap = await ego.snapshot({ scope: "full_page", maxResultLength: 8000 });
+      const content = snap && typeof snap === "object" ? String(snap.content ?? "") : "";
+      const tabsRes = await ego.listTabs();
+      const tabs = tabsRes && Array.isArray(tabsRes.tabs) ? tabsRes.tabs : [];
+      const tabDump = dump(tabs);
+      last = content.slice(0, 200).replace(/\\s+/g, " ") + " | " + tabDump.slice(0, 400);
+      if (content.includes("render-ok") || tabDump.includes("render-ok")) {
+        console.log(label + "_OK", attempts, "attempt(s)");
+        return { ok: true, last };
+      }
+    } catch (error) {
+      last = `snapshot/listTabs error: ${String(error && error.message ? error.message : error)}`;
+    }
+    await sleep(500);
+  }
+  console.log(label + "_FAIL_LAST", last);
+  return { ok: false, last };
+}
+
+const space = await ego.createTaskSpace(`render-smoke-${stamp}`);
+console.log("SPACE", dump(space));
+if (!space || space.error) {
+  console.error("RENDER_FAIL: createTaskSpace failed");
+  process.exit(1);
+}
+if (typeof space.id !== "number" && typeof space.id !== "string") {
+  console.error("RENDER_FAIL: createTaskSpace returned no id");
+  process.exit(1);
+}
+ego.useTaskSpace(space.id);
+
+// 1. data: URL - renderer-side commit sanity. A real page takes a couple of
+// seconds before the accessibility snapshot exposes its text, so poll.
+const dataTab = await ego.createTab(
+  "data:text/html,<html><head><title>render-ok</title></head>" +
+    "<body><h1 id='h'>render-ok</h1></body></html>",
+);
+console.log("DATA_TAB", dump(dataTab));
+const dataResult = await waitForRender("DATA", 20000);
+if (!dataResult.ok) {
+  console.error("RENDER_FAIL: data: URL did not render its content");
+  process.exit(1);
+}
+
+// 2. loopback HTTP URL - the navigation/commit gate (known fallback failure:
+// target URL set but the document never commits, CDP Page.navigate times out).
+const httpUrl = process.env.RENDER_SMOKE_URL;
+console.log("HTTP_URL", httpUrl);
+try {
+  const tab = await ego.createTab(httpUrl);
+  console.log("HTTP_TAB", dump(tab));
+} catch (error) {
+  console.log("HTTP_CREATE_TAB_ERROR", String(error && error.message ? error.message : error));
+}
+const httpResult = await waitForRender("HTTP", 30000);
+if (!httpResult.ok) {
+  console.error("RENDER_FAIL: loopback HTTP navigation never committed (snapshot/tabs do not contain render-ok)");
+  process.exit(1);
+}
+
+// 3. External HTTPS URL - the gate for the component-build fallback regression
+// (URL is set on the target but the document never commits). The stage is
+// skipped only when the harness cannot reach the URL at all (network absent).
+const externalUrl = process.env.RENDER_EXTERNAL_URL || "";
+if (externalUrl) {
+  console.log("EXTERNAL_URL", externalUrl);
+  try {
+    const tab = await ego.createTab(externalUrl);
+    console.log("EXTERNAL_TAB", dump(tab));
+  } catch (error) {
+    console.log("EXTERNAL_CREATE_TAB_ERROR", String(error && error.message ? error.message : error));
+  }
+  const deadline = Date.now() + 30000;
+  let extOk = false;
+  let extLast = "";
+  while (Date.now() < deadline) {
+    try {
+      const snap = await ego.snapshot({ scope: "full_page", maxResultLength: 8000 });
+      const content = snap && typeof snap === "object" ? String(snap.content ?? "") : "";
+      const tabsRes = await ego.listTabs();
+      const tabs = tabsRes && Array.isArray(tabsRes.tabs) ? tabsRes.tabs : [];
+      const tabDump = dump(tabs);
+      const trimmed = content.replace(/\s+/g, " ").trim();
+      extLast = trimmed.slice(0, 200) + " | " + tabDump.slice(0, 400);
+      const committed = (trimmed.length > 0 && trimmed !== "root") || tabDump.includes("Example");
+      if (committed) {
+        extOk = true;
+        break;
+      }
+    } catch (error) {
+      extLast = `snapshot/listTabs error: ${String(error && error.message ? error.message : error)}`;
+    }
+    await sleep(500);
+  }
+  if (!extOk) {
+    console.log("EXTERNAL_FAIL_LAST", extLast);
+    console.error("RENDER_FAIL: external URL navigation never committed (document stayed blank/root)");
+    process.exit(1);
+  }
+  console.log("EXTERNAL_OK");
+} else {
+  console.log("EXTERNAL_SKIPPED");
+}
+console.log("RENDER_OK");
+SMOKE_JS
+      (
+        cd /tmp
+        BROWSEOKAY_AGENT_SOCK="$RSOCK" RENDER_SMOKE_URL="$RENDER_URL" \
+          RENDER_EXTERNAL_URL="$RENDER_EXTERNAL_URL" \
+          "$RUNTIME_RESOURCES/browseokay-browser" nodejs <"$RWORK/smoke.mjs" >"$RWORK/helper.log" 2>&1
+      ) &
+      RENDER_HELPER_PID=$!
+      RENDER_WAIT=0
+      while kill -0 "$RENDER_HELPER_PID" 2>/dev/null && [[ "$RENDER_WAIT" -lt 240 ]]; do
+        sleep 0.5
+        RENDER_WAIT=$((RENDER_WAIT + 1))
+      done
+      if kill -0 "$RENDER_HELPER_PID" 2>/dev/null; then
+        kill -9 "$RENDER_HELPER_PID" 2>/dev/null || true
+        wait "$RENDER_HELPER_PID" 2>/dev/null || true
+        fail "render smoke timed out (navigation never committed?)"
+        tail -n 14 "$RWORK/helper.log" | sed 's/^/         /'
+      else
+        RENDER_STATUS=0
+        wait "$RENDER_HELPER_PID" 2>/dev/null || RENDER_STATUS=$?
+        if [[ "$RENDER_STATUS" == "0" ]] && grep -q '^RENDER_OK' "$RWORK/helper.log"; then
+          ok "render smoke: data: URL + loopback HTTP + external HTTPS navigation all committed and rendered"
+        else
+          fail "render smoke failed (exit $RENDER_STATUS): navigation did not commit/observe render-ok"
+          grep -E 'RENDER_FAIL|DATA_|HTTP_|LAST|Error' "$RWORK/helper.log" |
+            sed -n '1,14p' | sed 's/^/         /'
+        fi
+      fi
+    fi
+  fi
+  kill -TERM "$RENDER_APP_PID" 2>/dev/null || true
+  for _ in $(seq 1 30); do
+    kill -0 "$RENDER_APP_PID" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill -9 "$RENDER_APP_PID" 2>/dev/null || true
+  wait "$RENDER_APP_PID" 2>/dev/null || true
+  if [[ -n "${RENDER_HTTP_PID:-}" ]]; then
+    kill -9 "$RENDER_HTTP_PID" 2>/dev/null || true
+    wait "$RENDER_HTTP_PID" 2>/dev/null || true
+  fi
+  # Chromium helpers carry the isolated user-data-dir in their command line.
+  pkill -9 -f "$RWORK" 2>/dev/null || true
+  rm -rf "$RWORK"
+fi
+
 
 # ---------------------------------------------------------------------------
 section "Gatekeeper (informational)"
