@@ -1,13 +1,24 @@
 #!/bin/bash
-# 在 $OUT_DIR（默认 out/Release）增量编译 chrome
+# 在 $OUT_DIR（默认 out/Release）增量编译 chrome。
+# 工具链不一致时直接报错退出：Xcode 构建号会写进每条编译命令，不匹配会触发全量重编。
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-test "$(xcodebuild -version | awk '/Build version/{print $3}')" = "$(cat "$ROOT/XCODE_VERSION")"
-test "$(xcrun --show-sdk-build-version)" = "$(cat "$ROOT/MAC_SDK_VERSION")"
-METAL_ID="$(xcodebuild -showComponent MetalToolchain | awk '/Toolchain Identifier/{print $3}')"
-[ "$METAL_ID" = "$(cat "$ROOT/METAL_TOOLCHAIN_ID")" ] || {
-  echo "Metal Toolchain 不匹配：$METAL_ID。执行：xcodebuild -importComponent MetalToolchain -importPath /Volumes/ZT2T/toolchains/metal-27A9275/MetalToolchain-27A266a.exportedBundle" >&2
+
+test "$(xcodebuild -version | awk '/Build version/{print $3}')" = "$(cat "$ROOT/XCODE_VERSION")" || {
+  echo "Xcode 构建号不匹配：$(xcodebuild -version | awk '/Build version/{print $3}')（锁定 $(cat "$ROOT/XCODE_VERSION")）" >&2
   exit 1
 }
+test "$(xcrun --show-sdk-build-version)" = "$(cat "$ROOT/MAC_SDK_VERSION")" || {
+  echo "macOS SDK 不匹配：$(xcrun --show-sdk-build-version)（锁定 $(cat "$ROOT/MAC_SDK_VERSION")）" >&2
+  exit 1
+}
+METAL_ID="$(xcodebuild -showComponent MetalToolchain | awk '/Toolchain Identifier/{print $3}')"
+[ "$METAL_ID" = "$(cat "$ROOT/METAL_TOOLCHAIN_ID")" ] || {
+  echo "Metal Toolchain 不匹配：$METAL_ID（锁定 $(cat "$ROOT/METAL_TOOLCHAIN_ID")）" >&2
+  exit 1
+}
+
 cd "$CHROMIUM_SRC"
-autoninja -C "$OUT_DIR" chrome
+# depot_tools 的 autoninja 需要 gclient bootstrap；直接用树内 ninja（可用 NINJA 覆盖）。
+NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"
+"$NINJA" -C "$OUT_DIR" chrome

@@ -1,0 +1,14 @@
+#!/bin/bash
+# 全量编译 out/Dist（is_component_build=false 的可分发产物）。
+# 日常开发用 scripts/build（out/Release 增量）；这个脚本只在出安装包时用，首次约 2 小时。
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+DIST_OUT="${DIST_OUT:-out/Dist}"
+
+cd "$CHROMIUM_SRC"
+mkdir -p "$DIST_OUT"
+cp "$ROOT/scripts/args.dist.gn" "$DIST_OUT/args.gn"
+./buildtools/mac/gn gen "$DIST_OUT"
+NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"
+"$NINJA" -C "$DIST_OUT" chrome
+echo "built: $CHROMIUM_SRC/$DIST_OUT/Browseokay.app"

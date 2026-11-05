@@ -190,3 +190,46 @@ open /Volumes/ZT2T/chromium/src/out/Release/Browseokay.app
 ## 10. agent 端
 
 agent SDK 和 E2E 测试在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-ai/browseokay-agent)（基于 MIT 协议的 citrolabs/ego-lite）。本仓库只负责浏览器本体。
+
+## 11. 构建、打包与验收（2026-11 起）
+
+源码树默认在外接盘 `/Volumes/ZT2T`；没挂载时 `scripts/env.sh` 会回落到 `/Volumes/Data1/workspace/okayok/chromium/src`，也可以用 `CHROMIUM_SRC` / `CHROMIUM_DISK` 显式指定。Xcode 副本不在时沿用系统 Xcode（`scripts/build` 会核对 `XCODE_VERSION`/`MAC_SDK_VERSION`/`METAL_TOOLCHAIN_ID` 三个锁定文件，不一致直接退出）。
+
+### 11.1 编译
+
+```bash
+scripts/build                 # 增量编译 out/Release（开发验证用，component build）
+scripts/build-dist            # 生成 out/Dist（is_component_build=false，可分发）
+```
+
+`out/Dist` 的 args 在 `out/args.dist.gn`；它只用于出安装包，日常开发仍用 `out/Release`。
+
+### 11.2 agent 运行时与打包
+
+app 自带 AgentChannel 运行时（Node + `browseokay-browser` + ego-browser SDK），不再依赖用户装 node：
+
+```bash
+scripts/stage-agent-runtime.sh     # 生成 /Volumes/Data1/workspace/okayok/.stage/browseokay-agent
+scripts/build                      # 构建时由 chrome/BUILD.gn 的 bundle_data 拷进 app
+scripts/verify-bundle.sh <app>     # 自包含 / 运行时 / 签名 / 启动自检
+scripts/package-app.sh <app>       # 深签 + hardened runtime + DMG/ZIP（输出到 ../release/）
+```
+
+签名用本机 `Apple Development` 证书，**没有 Developer ID，因此不能公证**；DMG 只用于内部测试（Gatekeeper 会拦，需要右键打开或用 `xattr -dr com.apple.quarantine`）。
+
+### 11.3 验收
+
+```bash
+scripts/run-smokes.sh                          # phase1-* smoke 套件（各自隔离 profile）
+scripts/run-ego-e2e.sh --check                 # 官方 E2E 预检
+scripts/run-ego-e2e.sh                         # 官方 ego-browser E2E（默认 navigation/keyboard 用例）
+scripts/capture-ui.sh --target both            # Browseokay / ego lite 窗口截图对照
+```
+
+AgentChannel 默认关闭。自动化脚本会往隔离 profile 的 Local State 写 `browseokay.agent_channel.enabled=true`；开发时也可以用命令行 `--browseokay-enable-agent-channel`，并用 `--browseokay-agent-sock=<path>` 指定独立 socket。
+
+### 11.4 当前已知限制
+
+- 没有 Developer ID 证书，不能公证；也没有 Sparkle/自动更新服务，`getBrowserVersion().updateAvailable` 目前只反映本地 pref（不会联网）。
+- CI 只跑 helper 单测与补丁往返校验（`.github/workflows/ci.yml`）；Chromium 编译依赖本机工具链，不进 CI。
+- Chromium 每 4 周一个 stable，补丁面需要每轮 roll 验证；详见 `docs/agent-channel-design.md` §0.2/§3。
