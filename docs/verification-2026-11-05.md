@@ -69,6 +69,16 @@ fixture/命令用 `out/Release`(component) app 正常。结论：**fallback 产�
 `release/_invalid-fallback-render-defect/`（勿发）。下一步需要定位非 component 构建的
 网络/IPC 差异（或改回 component 的其他分发形态），属于未完成项。
 
+**23:25 追加排除实验**（均未改变结论）：
+- 视觉确认：out/Dist 打开本地 fixture 时地址栏是 URL、tab 标题「无标题」、页面纯白、
+  刷新按钮为停止态 —— 导航真的卡住，不是 CDP-only 问题；
+- `--single-process`、`--no-sandbox`、`--disable-field-trials`、
+  `--disable-features=AperitifHelpers` / `NetworkServiceSandbox`、`--proxy-server=direct://` 均无效；
+- 用 package-app 正式 Apple Development 重签后的非 component DMG 安装副本，同样 http(s) 不提交；
+- portable 形态（app + 518 dylib 同目录）：/tmp 与同卷拷贝首次启动 dyld 卡 >2 分钟；
+  只有"dylib 用软链指向原始 out/Release 文件"能 8 秒启动 —— 说明 component dylib 被复制到
+  新位置后会触发 dyld/签名校验异常，component 构建本身不支持搬移。
+
 ## 3. 已知限制（不隐藏）
 
 - **无 Developer ID / 未公证**：Gatekeeper 会拦，测试者需右键打开或 `xattr -dr com.apple.quarantine`。
