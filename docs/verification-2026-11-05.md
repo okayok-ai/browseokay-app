@@ -1,7 +1,8 @@
 # 验收报告 — 2026-11-05（内核修复 + helper + 打包 + UI 对齐）
 
-对应产物：`release/Browseokay-0.1.0.1-selfcontained.dmg`（构建快照 `libchrome_dll.dylib` 18:52，E2E 6/6 那份）；
-UI 版本快照 `libchrome_dll.dylib` 19:23（pill/概览改动，E2E 6/6 复跑通过）。
+对应产物：`release/Browseokay-0.1.0.1-selfcontained.dmg`（359M，sha256 `4a4a1466…9e7b0e`），
+构建快照 `libchrome_dll.dylib` 19:23:25（sha256 `2f571ffe…954f8b`），即 UI 对齐版；
+该构建上官方 E2E 基线 6/6（194 断言）+ observation PASS。
 
 ## 1. 本轮改动
 
@@ -40,9 +41,9 @@ page 边缘蓝色渐变 + 白点阵（agent 控制态）。
 | 启动 | 无 DCHECK/FATAL，socket 3s 内就绪 | 打包 /tmp 安装测试日志 |
 | helper 单测 | 51/51 PASS | `node --test helper/tests/*.mjs` |
 | 补丁可复现 | 31/31 `git apply --check --3way`；往返 31/31 字节一致 | `scripts/verify-patches.sh` |
-| 官方 E2E（基线 6 用例） | **6/6 PASS，194 断言**，rc=0 | `/tmp/browseokay-e2e/summary.json`、`e2e-20261105-192426.log` |
-| 官方 E2E（扩展 12 用例） | 10/12；`observation helpers` 由 OOPIF 补丁修复（kernel 已验证）；`Page Chromium PDF viewer download` 仍失败（PDF viewer UI 未启用，非 CDP） | `/tmp/browseokay-e2e/fail-*.log` |
-| phase1 smoke | 3/4 PASS（kernel/ring/control）；handoff 的 `user-close-removes-space` 属"新关窗确认 vs 旧 smoke 预期"，camera/mic 属 AX 权限 | `/tmp/browseokay-smokes/20261105-185352/summary.json` |
+| 官方 E2E（基线 6 用例） | **6/6 PASS，194 断言**，rc=0（稳定 sha `2f571ff…` 上跑前/跑后一致） | `/tmp/browseokay-e2e/stable-baseline-summary.json` |
+| 官方 E2E（扩展 12 用例） | **11/12**；`observation helpers` 由 OOPIF 补丁修复并 PASS（51 断言）；唯一失败 `Page Chromium PDF viewer download`（PDF viewer UI 未启用，非 CDP） | `/tmp/browseokay-e2e/stable-extended-summary.json` |
+| phase1 smoke | **3/4 PASS**（kernel/ring/control；control 的 stop-click 已适配新 pill）；handoff 的 `user-close-removes-space` 属"新关窗确认 vs 旧 smoke 预期"，camera/mic 属 AX 权限 | `/tmp/browseokay-smokes/20261105-192517/summary.json` |
 | DMG | 361MB；签名 hardened runtime；DMG 内 app `verify-bundle` PASS 31/WARN 2/FAIL 0；/tmp 安装启动 + 内置 helper 通道冒烟 PASS | `fixes-package.md` §6.5 |
 | UI | pill/概览截图与 ego 同角度对比；剩余差距见 `fixes-ui.md` §6 | `/tmp/browseokay-ui/ui-parity-*.png` |
 
