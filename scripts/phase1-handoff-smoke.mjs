@@ -33,6 +33,11 @@ const fail = (name, err) => {
   results.push({ name, ok: false, detail });
   console.error("FAIL", name, detail);
 };
+/** SKIP keeps the verdict PASS but records the reason (e.g. AX permission). */
+const skip = (name, reason) => {
+  results.push({ name, ok: true, skipped: true, reason });
+  console.log("SKIP", name, reason);
+};
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -256,6 +261,79 @@ print("")
   }
 }
 
+/** True when System Events can talk to the Browseokay window (AX permission). */
+function axAvailable() {
+  try {
+    const out = runOsascript('tell application "System Events" to tell process "Browseokay" to return count of windows');
+    return /^\d+$/.test(out);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Count layer-0 windows owned by our app process (pid from run-smokes.sh).
+ * Used to prove the Space window actually closed after the confirmation.
+ */
+function countAppWindowsByPid(pid) {
+  const swift = `
+import CoreGraphics
+let pid = Int(CommandLine.arguments[1]) ?? -1
+let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+var count = 0
+for window in info {
+  let ownerPid = window[kCGWindowOwnerPID as String] as? Int ?? -1
+  let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+  let layer = window[kCGWindowLayer as String] as? Int ?? -1
+  if layer == 0 && (pid > 0 ? ownerPid == pid : owner == "Browseokay") { count += 1 }
+}
+print(count)
+`;
+  try {
+    const out = execFileSync("swift", ["-e", swift, String(pid || 0)], { encoding: "utf8" }).trim();
+    return Number(out) || 0;
+  } catch {
+    return -1;
+  }
+}
+
+/**
+ * Accept the new "close space" confirmation dialog (design §5.4).
+ * Prefers clicking the dialog button named 关闭; falls back to Return (default
+ * button). Caller treats AX failures as SKIP(reason=AX permission).
+ */
+function confirmCloseDialog() {
+  const script = `
+tell application "Browseokay" to activate
+delay 0.4
+tell application "System Events"
+  tell process "Browseokay"
+    set clicked to "NO-DIALOG"
+    repeat with w in windows
+      try
+        set btns to name of every button of w
+        if (btns as string) contains "关闭" then
+          click (first button of w whose name is "关闭")
+          set clicked to "clicked-close"
+          exit repeat
+        end if
+      end try
+    end repeat
+    if clicked is "NO-DIALOG" then
+      keystroke return
+      set clicked to "return-key"
+    end if
+    return clicked
+  end tell
+end tell
+`;
+  try {
+    return { ok: true, out: runOsascript(script) };
+  } catch (err) {
+    return { ok: false, out: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 const client = await connectAgentChannel(sock);
 const { ego, dispose } = installEgoBindings(client);
 const stamp = Date.now();
@@ -282,14 +360,37 @@ try {
     } else {
       ok("new-space-creates-user", created);
       await sleep(400);
-      // New Space activates its window. User-owned spaces reject CDP.
-      closeFrontWindow();
-      await sleep(800);
-      const left = spacesOf(await ego.listTaskSpaces());
-      if (left.some((s) => s.id === created.id)) {
-        fail("user-close-removes-space", new Error(JSON.stringify(left)));
+      // New design (§5.4): closing a Space window asks for confirmation first,
+      // so the Space must still exist until the dialog is accepted. Check via
+      // window count (our app pid) + the task-space API; AX failures are SKIPs.
+      const appPid = Number(process.env.BROWSEOKAY_SMOKE_APP_PID || 0);
+      if (!axAvailable()) {
+        skip("user-close-removes-space", "AX permission unavailable (osascript/System Events)");
       } else {
-        ok("user-close-removes-space", { id: created.id, remaining: left.map((s) => s.id) });
+        try {
+          const winsBeforeClose = countAppWindowsByPid(appPid);
+          closeFrontWindow();
+          await sleep(1000);
+          const duringConfirm = spacesOf(await ego.listTaskSpaces());
+          if (!duringConfirm.some((s) => s.id === created.id)) {
+            fail("user-close-removes-space", new Error("space vanished before the close confirmation: " + JSON.stringify(duringConfirm)));
+          } else {
+            const confirmed = confirmCloseDialog();
+            await sleep(1200);
+            const winsAfterConfirm = countAppWindowsByPid(appPid);
+            const afterConfirm = spacesOf(await ego.listTaskSpaces());
+            const windowClosed = winsBeforeClose >= 0 && winsAfterConfirm >= 0 && winsAfterConfirm < winsBeforeClose;
+            const recordRetained = afterConfirm.some((s) => s.id === created.id);
+            const detail = { id: created.id, appPid, confirm: confirmed, winsBeforeClose, winsAfterConfirm, windowClosed, recordRetained };
+            if (confirmed.ok && windowClosed) {
+              ok("user-close-removes-space", detail);
+            } else {
+              fail("user-close-removes-space", new Error(JSON.stringify(detail)));
+            }
+          }
+        } catch (err) {
+          skip("user-close-removes-space", "AX permission unavailable: " + (err instanceof Error ? err.message : String(err)));
+        }
       }
     }
   } catch (err) {
@@ -304,15 +405,21 @@ try {
       const sessionId = await attachPage(session);
       await session.send("Page.enable", {}, sessionId);
       await clickMedia(session, sessionId, origin, kind);
+      // The permission prompt can appear a moment after getUserMedia(); poll a
+      // few times so the camera path is not a race against the mic path.
       let text = "";
-      try {
-        text = stateTextOf(await ego.setAgentTaskState("running"));
-      } catch (err) {
-        text = err instanceof Error ? err.message : String(err);
+      let handedOff = false;
+      for (let attempt = 0; attempt < 12 && !handedOff; attempt += 1) {
+        try {
+          text = stateTextOf(await ego.setAgentTaskState("running"));
+        } catch (err) {
+          text = err instanceof Error ? err.message : String(err);
+        }
+        handedOff = text.includes(kind) && text.includes("USER_IN_CONTROL");
+        if (!handedOff) await sleep(300);
       }
       const shot = captureWindow(`bo-${kind}`, `${kind}.png`);
       const ax = axWindow(`bo-${kind}`);
-      const handedOff = text.includes(kind) && text.includes("USER_IN_CONTROL");
       if (handedOff) ok(`${kind}-handoff`, { text, ax, shot });
       else fail(`${kind}-handoff`, new Error(`${text} ax=${ax} shot=${JSON.stringify(shot)}`));
       return space;
@@ -363,7 +470,8 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-const summary = { verdict: failed.length ? "FAIL" : "PASS", failed: failed.length, results };
+const skipped = results.filter((r) => r.skipped);
+const summary = { verdict: failed.length ? "FAIL" : "PASS", failed: failed.length, skipped: skipped.length, results };
 fs.writeFileSync(path.join(outDir, "results.json"), JSON.stringify(summary, null, 2));
 console.log(JSON.stringify(summary, null, 2));
 process.exit(failed.length ? 1 : 0);

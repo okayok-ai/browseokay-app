@@ -345,6 +345,13 @@ for name in "${SELECTED[@]}"; do
     CHANNEL_METHOD="switch"
     SMOKE_FLAGS+=("--browseokay-enable-agent-channel" "--browseokay-agent-sock=$sock")
   fi
+  # Camera/microphone permission smoke: this Mac has no real devices, so
+  # getUserMedia would fail with NotFoundError and never raise a permission
+  # request. Chromium's fake device flag provides a real device node to the
+  # media stack (it is not a fake-UI switch).
+  if [[ "$name" == "handoff" ]]; then
+    SMOKE_FLAGS+=("--use-fake-device-for-media-stream")
+  fi
   FALLBACK_SOCK=""
   if [[ "$sock" != "$DEFAULT_SOCK" ]]; then
     FALLBACK_SOCK="$DEFAULT_SOCK"
@@ -420,6 +427,7 @@ for name in "${SELECTED[@]}"; do
   set +e
   BROWSEOKAY_AGENT_SOCK="$sock" \
     BROWSEOKAY_SMOKE_OUT="$dir/artifacts" \
+    BROWSEOKAY_SMOKE_APP_PID="${VL_APP_PID:-}" \
     "$NODE" "$script" >"$dir/smoke.log" 2>&1
   rc=$?
   set -e
@@ -445,14 +453,18 @@ for name in "${SELECTED[@]}"; do
 const fs = require("node:fs");
 try {
   const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-  const failed = (data.results || []).filter((item) => item && item.ok === false);
-  console.log(`${data.verdict || "UNKNOWN"}\t${failed.length}\t${failed.map((f) => f.name).join(",")}`);
+  const results = data.results || [];
+  const failed = results.filter((item) => item && item.ok === false);
+  const skipped = results.filter((item) => item && item.skipped);
+  const skippedText = skipped.map((item) => `${item.name}(${item.reason || "skip"})`).join(",");
+  console.log(`${data.verdict || "UNKNOWN"}\t${failed.length}\t${failed.map((f) => f.name).join(",")}\t${skippedText}`);
 } catch (error) {
-  console.log(`UNREADABLE\t0\t${error.message}`);
+  console.log(`UNREADABLE\t0\t${error.message}\t`);
 }
 ' "$dir/artifacts/results.json" 2>/dev/null || true)"
     json_verdict="$(printf '%s' "$parsed" | cut -f1)"
     json_failed="$(printf '%s' "$parsed" | cut -f3)"
+    json_skipped="$(printf '%s' "$parsed" | cut -f4)"
     if [[ "$json_verdict" == "FAIL" || "$json_verdict" == "UNREADABLE" ]]; then
       verdict="FAIL"
     fi
@@ -460,6 +472,9 @@ try {
       detail="$json_failed"
     elif [[ -z "$detail" && "$json_verdict" != "PASS" ]]; then
       detail="$json_verdict"
+    fi
+    if [[ -n "$json_skipped" ]]; then
+      detail="${detail:+$detail; }skipped=$json_skipped"
     fi
   elif [[ $rc -eq 0 ]]; then
     verdict="FAIL"
