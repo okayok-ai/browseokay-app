@@ -40,6 +40,8 @@ struct SpaceCardSnapshot {
   std::string name;
   TaskStatus task_status = TaskStatus::kNone;
   std::string ownership;
+  bool pinned = false;
+  bool window_open = false;
 };
 
 class SpaceService {
@@ -82,6 +84,27 @@ class SpaceService {
       std::optional<int> selected_space_id,
       double x,
       double y);
+
+  // ego.markTaskSpaceError(message) → "task space marked as error."
+  base::Value MarkTaskSpaceError(std::optional<int> selected_space_id,
+                                 const std::string& message);
+
+  // ego.deleteSpaces(options). Pinned spaces are skipped, same as batch close.
+  // Running spaces are reported in skippedRunningSpaceIds and kept.
+  base::Value DeleteSpaces(const base::DictValue& options);
+
+  // ego.showAgentGesture(command). Drives on-screen feedback.
+  base::Value ShowAgentGesture(std::optional<int> selected_space_id,
+                               const base::DictValue& command);
+
+  void SetSpacePinned(int id, bool pinned);
+  bool RenameSpace(int id, const std::string& name);
+  // task_only false: close non-task, non-pinned windows.
+  // task_only true: stop active tasks and close task windows, skip pinned.
+  // Windows close; Spaces stay in the registry.
+  void CloseSpaces(bool task_only);
+  void CycleSpace(BrowserWindowInterface* current);
+  BrowserWindowInterface* EnsureSpaceWindow(Space* space, bool activate);
 
   Space* FindSpace(int id);
   const Space* FindSpace(int id) const;
@@ -157,8 +180,14 @@ class SpaceService {
                        std::string profile_display_name,
                        BrowserWindowInterface* browser);
 
+  void EnsureClosedSpacesLoaded();
+  void RememberClosedSpace(const Space& space);
+  void RemoveClosedRecord(const Space& space);
+  Profile* ProfileForSpace(const Space& space);
+
   int next_id_ = 1;
   bool close_prompt_open_ = false;
+  bool closed_loaded_ = false;
   std::map<int, std::unique_ptr<Space>> spaces_;
   base::WeakPtrFactory<SpaceService> weak_factory_{this};
 };

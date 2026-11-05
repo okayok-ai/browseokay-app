@@ -25,6 +25,9 @@ namespace browseokay {
 namespace {
 
 constexpr int kReadBufferSize = 64 * 1024;
+// Same 16 MB cap on both ends of the channel. A longer unterminated line is a
+// protocol violation: close instead of growing |read_pending_| without bound.
+constexpr size_t kMaxLineBytes = 16 * 1024 * 1024;
 
 net::NetworkTrafficAnnotationTag AgentChannelTrafficAnnotation() {
   return net::DefineNetworkTrafficAnnotation("browseokay_agent_channel", R"(
@@ -64,11 +67,9 @@ AgentConnection::AgentConnection(
       io_runner_(std::move(io_runner)) {}
 
 AgentConnection::~AgentConnection() {
-  // Prefer Close() on the IO thread before dropping the last ref.
-  if (bound_space_) {
-    bound_space_->devtools_client().UnbindSink(this);
-    bound_space_ = nullptr;
-  }
+  // Deliberately does not touch |bound_space_|: Close() unbinds the sink on
+  // the UI thread and the Space (WeakPtr) may already be gone. The socket is
+  // reset in Close() on the IO thread.
 }
 
 void AgentConnection::Start() {
@@ -80,43 +81,51 @@ void AgentConnection::SetClosedCallback(base::RepeatingClosure callback) {
 }
 
 void AgentConnection::Close() {
-  if (closed_) {
+  if (closed_.exchange(true)) {
     return;
   }
-  closed_ = true;
   if (closed_callback_) {
     closed_callback_.Run();
   }
+  // Unbind the CDP sink on the owning thread. The posted task holds a ref, so
+  // the connection outlives the unbind even if the server drops its vector.
   scoped_refptr<AgentConnection> self(this);
   content::GetUIThreadTaskRunner({})->PostTask(
       FROM_HERE,
       base::BindOnce(&AgentConnection::UnbindFromSpaceOnUI, std::move(self)));
   write_queue_.clear();
   write_buffer_.reset();
+  writing_ = false;
   if (socket_) {
+    // Destroy the socket on this IO thread; pending read/write callbacks are
+    // dropped with it. ~AgentConnection then never owns a live socket.
     socket_->Disconnect();
+    socket_.reset();
   }
 }
 
 void AgentConnection::BindToSpaceOnUI(Space* space) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (bound_space_ == space) {
+  if (bound_space_.get() == space) {
     return;
   }
   UnbindFromSpaceOnUI();
-  bound_space_ = space;
-  if (bound_space_) {
-    bound_space_->devtools_client().BindSink(this);
+  if (!space) {
+    return;
   }
+  bound_space_ = space->GetWeakPtr();
+  bound_space_->devtools_client().BindSink(this);
 }
 
 void AgentConnection::UnbindFromSpaceOnUI() {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  // Null when the Space was erased before this task ran; its sink list died
+  // with the Space, so there is nothing left to unbind.
   if (!bound_space_) {
     return;
   }
   bound_space_->devtools_client().UnbindSink(this);
-  bound_space_ = nullptr;
+  bound_space_.reset();
 }
 
 void AgentConnection::OnCdpMessage(const std::string& json) {
@@ -128,7 +137,7 @@ void AgentConnection::OnCdpMessage(const std::string& json) {
       FROM_HERE,
       base::BindOnce(
           [](scoped_refptr<AgentConnection> self, std::string json) {
-            if (!self || self->closed_) {
+            if (!self || self->is_closed()) {
               return;
             }
             base::DictValue push;
@@ -150,6 +159,28 @@ void AgentConnection::PushCdpErrOnIO(const std::string& message,
   std::string out;
   base::JSONWriter::Write(base::Value(std::move(push)), &out);
   EnqueueWrite(std::move(out));
+}
+
+void AgentConnection::SendErrorOnUI(int request_id,
+                                    const std::string& message,
+                                    const std::string& error_code) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  base::DictValue err;
+  err.Set("message", message);
+  err.Set("error_code", error_code);
+  base::DictValue response;
+  response.Set("id", request_id);
+  response.Set("e", std::move(err));
+  std::string out;
+  base::JSONWriter::Write(base::Value(std::move(response)), &out);
+  EnqueueWriteOnIO(std::move(out));
+}
+
+void AgentConnection::EnqueueWriteOnIO(std::string line) {
+  scoped_refptr<AgentConnection> self(this);
+  io_runner_->PostTask(
+      FROM_HERE, base::BindOnce(&AgentConnection::EnqueueWrite,
+                                std::move(self), std::move(line)));
 }
 
 void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
@@ -190,7 +221,7 @@ void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
   }
 
   BindToSpaceOnUI(space);
-  SpaceCdpResult routed = HandleSpaceCdpMessage(*space, cdp_json);
+  SpaceCdpResult routed = HandleSpaceCdpMessage(*space, cdp_json, this);
   if (!routed.ok) {
     io_runner_->PostTask(
         FROM_HERE,
@@ -204,25 +235,35 @@ void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
 }
 
 void AgentConnection::DoRead() {
-  if (closed_ || !socket_) {
+  if (is_closed() || !socket_) {
     return;
   }
   read_buffer_ = base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize);
+  // Socket ownership is released in Close() on this thread, which drops any
+  // pending completion before it can run; see also ~AgentConnection.
   int rv = socket_->Read(
       read_buffer_.get(), kReadBufferSize,
       base::BindOnce(&AgentConnection::OnRead, base::Unretained(this)));
-  // Keep |this| alive for the async read via an owning callback binding:
-  // callers hold a scoped_refptr in AgentChannelServer::connections_.
   if (rv != net::ERR_IO_PENDING) {
     OnRead(rv);
   }
 }
 
 void AgentConnection::OnRead(int result) {
-  if (closed_) {
+  if (is_closed()) {
     return;
   }
-  if (result <= 0) {
+  if (result == 0) {
+    // Peer half-closed (shutdown(SHUT_WR)). Keep the write side alive until
+    // every queued response is flushed, then close. The helper maps the
+    // resulting socket close to EGO_TASK_HOST_DISCONNECTED.
+    read_eof_ = true;
+    if (!writing_ && write_queue_.empty()) {
+      Close();
+    }
+    return;
+  }
+  if (result < 0) {
     Close();
     return;
   }
@@ -231,9 +272,21 @@ void AgentConnection::OnRead(int result) {
   while ((newline = read_pending_.find('\n')) != std::string::npos) {
     std::string line = read_pending_.substr(0, newline);
     read_pending_.erase(0, newline + 1);
+    if (line.size() > kMaxLineBytes) {
+      LOG(ERROR) << "browseokay AgentChannel: line exceeds " << kMaxLineBytes
+                 << " bytes, closing";
+      Close();
+      return;
+    }
     if (!line.empty()) {
       HandleLine(line);
     }
+  }
+  if (read_pending_.size() > kMaxLineBytes) {
+    LOG(ERROR) << "browseokay AgentChannel: unterminated line exceeds "
+               << kMaxLineBytes << " bytes, closing";
+    Close();
+    return;
   }
   DoRead();
 }
@@ -247,17 +300,29 @@ void AgentConnection::HandleLine(const std::string& line) {
 
 void AgentConnection::HandleLineOnUI(const std::string& line) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (closed_) {
+  if (is_closed()) {
     return;
   }
   auto parsed = base::JSONReader::ReadAndReturnValueWithError(
       line, base::JSON_PARSE_RFC);
+  // A line that is not a JSON object cannot carry a request id, so there is
+  // nothing to answer; log and drop (the helper times the request out).
   if (!parsed.has_value() || !parsed->is_dict()) {
-    VLOG(1) << "browseokay AgentChannel: invalid JSON line";
+    VLOG(1) << "browseokay AgentChannel: dropping non-object line";
     return;
   }
   const base::DictValue& dict = parsed->GetDict();
 
+  const std::optional<int> id = dict.FindInt("id");
+  if (dict.contains("space") && !dict.FindInt("space").has_value()) {
+    if (id.has_value()) {
+      SendErrorOnUI(*id, "space must be an integer",
+                    ego_errors::kInvalidArgument);
+    } else {
+      VLOG(1) << "browseokay AgentChannel: non-integer space, no id to answer";
+    }
+    return;
+  }
   if (const std::string* cdp = dict.FindString("cdp")) {
     if (dict.FindInt("space").has_value()) {
       dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
@@ -265,10 +330,25 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
     HandleCdpOnUI(*cdp);
     return;
   }
+  if (dict.contains("cdp")) {
+    if (id.has_value()) {
+      SendErrorOnUI(*id, "cdp must be a JSON string",
+                    ego_errors::kInvalidArgument);
+    }
+    return;
+  }
 
-  const std::optional<int> id = dict.FindInt("id");
+  if (!id.has_value()) {
+    VLOG(1) << "browseokay AgentChannel: request missing integer id";
+    return;
+  }
   const std::string* method = dict.FindString("m");
-  if (!id.has_value() || !method) {
+  if (!method) {
+    SendErrorOnUI(*id, "Missing method", ego_errors::kInvalidArgument);
+    return;
+  }
+  if (dict.contains("p") && !dict.FindList("p")) {
+    SendErrorOnUI(*id, "params must be an array", ego_errors::kInvalidArgument);
     return;
   }
   if (dict.FindInt("space").has_value()) {
@@ -284,7 +364,7 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
   auto reply = base::BindOnce(
       [](scoped_refptr<AgentConnection> self, int request_id,
          base::Value result) {
-        if (!self || self->closed_) {
+        if (!self || self->is_closed()) {
           return;
         }
         base::DictValue response;
@@ -304,9 +384,7 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
         }
         std::string out;
         base::JSONWriter::Write(base::Value(std::move(response)), &out);
-        self->io_runner_->PostTask(
-            FROM_HERE, base::BindOnce(&AgentConnection::EnqueueWrite,
-                                      std::move(self), std::move(out)));
+        self->EnqueueWriteOnIO(std::move(out));
       },
       scoped_refptr<AgentConnection>(this), request_id);
 
@@ -318,7 +396,7 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
 }
 
 void AgentConnection::EnqueueWrite(std::string line) {
-  if (closed_) {
+  if (is_closed()) {
     return;
   }
   line.push_back('\n');
@@ -327,7 +405,13 @@ void AgentConnection::EnqueueWrite(std::string line) {
 }
 
 void AgentConnection::PumpWrite() {
-  if (closed_ || writing_ || write_queue_.empty() || !socket_) {
+  if (is_closed() || writing_ || !socket_) {
+    return;
+  }
+  if (write_queue_.empty()) {
+    if (read_eof_) {
+      Close();
+    }
     return;
   }
   writing_ = true;
@@ -346,11 +430,13 @@ void AgentConnection::PumpWrite() {
 }
 
 void AgentConnection::OnWriteComplete(int result) {
-  if (closed_) {
+  if (is_closed()) {
     writing_ = false;
     return;
   }
-  if (result < 0) {
+  if (result <= 0) {
+    // A failed write or a zero-byte write with bytes remaining: the socket is
+    // unusable, so drop the queue and close instead of spinning.
     writing_ = false;
     Close();
     return;

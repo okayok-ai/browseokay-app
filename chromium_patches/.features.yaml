@@ -1,25 +1,72 @@
-# 按功能对 chromium_patches / chromium_files 分组
+# 按功能对 chromium_patches / chromium_files 分组，供评审和 roll 冲突定位。
+# 路径相对 Chromium 源码根；带 * 的条目匹配一组文件。
 features:
   branding:
     description: 产品名 Browseokay、bundle id ai.okayok.browseokay、应用图标
     files:
       - chrome/app/theme/chromium/BRANDING
-      - chrome/BUILD.gn
       - chrome/app/theme/chromium/mac/app.icns
       - chrome/app/theme/chromium/product_logo_*.png
       - chrome/app/theme/default_100_percent/chromium/product_logo_*.png
+
+  packaging:
+    description: >-
+      产品版本号（CFBundleShortVersionString=0.1.0.1）与内置 agent 运行时
+      （Contents/Helpers/browseokay-agent/node + Contents/Resources/browseokay-agent）
+      的 bundle_data 声明；staging 目录用 gn arg browseokay_agent_stage_dir 指向。
+    files:
+      - chrome/BUILD.gn
+
   agent_channel:
-    description: Phase 1 AgentChannel UDS accept loop + ego command dispatch (faithful ego contract)
+    description: >-
+      Phase 1 AgentChannel：Unix domain socket + 行 JSON、ego 命令派发、Space 模型
+      （一个 Space = 一个 Browser 窗口）、Space 内迷你 Target/Browser CDP 域、
+      APC 快照、用户控制交接、按 Space 隔离下载、Space overlay / 概览 / 任务环 UI。
+      命令行开关：--browseokay-enable-agent-channel / --browseokay-agent-sock。
     files:
       - chrome/browser/browseokay/**
       - chrome/browser/BUILD.gn
-      - chrome/app/generated_resources.grd
-      - chrome/app/resources/generated_resources_zh-CN.xtb
-      - chrome/browser/ui/cocoa/main_menu_builder.mm
-      - chrome/browser/ui/toolbar/app_menu_model.cc
-      - chrome/browser/ui/browser_actions.cc
-      - chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
-      - chrome/browser/ui/views/toolbar/toolbar_view.cc
+      - chrome/browser/chrome_browser_main.cc
+      - chrome/common/chrome_switches.h
+      - chrome/browser/sessions/BUILD.gn
+      - chrome/browser/sessions/session_restore.cc
+      - chrome/browser/ui/views/frame/browser_view.cc
       - chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
       - chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h
-      - chrome/browser/chrome_browser_main.cc
+      - chrome/browser/ui/views/toolbar/toolbar_view.cc
+      - chrome/browser/app_controller_mac.mm
+      - chrome/app/chrome_command_ids.h
+      - chrome/browser/ui/actions/chrome_action_id.h
+      - chrome/browser/ui/browser_actions.cc
+      - chrome/browser/ui/browser_command_controller.cc
+      - chrome/browser/ui/navigator/browser_navigator.cc
+      - chrome/browser/ui/cocoa/accelerators_cocoa.mm
+      - chrome/browser/ui/cocoa/main_menu_builder.mm
+      - chrome/browser/ui/toolbar/app_menu_model.cc
+      - chrome/browser/ui/BUILD.gn
+      - chrome/app/generated_resources.grd
+      - chrome/app/resources/generated_resources_zh-CN.xtb
+
+  settings:
+    description: 设置里「允许本机 agent 连接」总开关（prefs 注册 + chrome://settings/system 行 + 文案）
+    files:
+      - chrome/browser/prefs/browser_prefs.cc
+      - chrome/browser/extensions/api/settings_private/prefs_util.cc
+      - chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+      - chrome/browser/resources/settings/system_page/system_page.html.ts
+
+  handoff_permissions:
+    description: 权限请求 / 设备选择器 → ego 交接原因 key（相机、麦克风、定位、蓝牙、USB、串口、HID 等）
+    files:
+      - components/permissions/permission_request_manager.cc
+      - chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
+
+  downloads:
+    description: 下载落到 Space 私有目录、Space 内不弹保存框、关 Space 清理
+    files:
+      - chrome/browser/download/chrome_download_manager_delegate.cc
+
+  crypto:
+    description: Keychain 查询 fail-closed，避免同步 SessionRestore 期间弹 Safe Storage 对话框
+    files:
+      - crypto/apple/keychain_v2.mm

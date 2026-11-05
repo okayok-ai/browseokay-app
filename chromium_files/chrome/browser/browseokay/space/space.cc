@@ -7,7 +7,9 @@
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
+#include "chrome/browser/browseokay/cdp/space_target_discovery.h"
 #include "chrome/browser/browseokay/handoff/user_control_tracker.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -30,21 +32,24 @@ Space::Space(int id,
       ownership_(std::move(ownership)),
       profile_id_(std::move(profile_id)),
       profile_name_(std::move(profile_name)),
-      browser_(browser),
+      browser_(nullptr),
       devtools_client_(std::make_unique<SpaceDevToolsClient>()) {
-  if (browser_) {
-    browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
-        base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));
-  }
   // Agent-created spaces start Running. A user New Space stays kNone.
   if (ownership_ == "agent") {
     task_status_ = TaskStatus::kRunning;
   }
-  // Start permission → user_in_control tracking (design §5.6).
-  user_control_tracker_ = std::make_unique<UserControlTracker>(this);
+  target_discovery_ = std::make_unique<SpaceTargetDiscovery>(this);
+  AttachBrowser(browser);
 }
 
 Space::~Space() {
+  if (target_discovery_) {
+    target_discovery_->Detach();
+    target_discovery_.reset();
+  }
+  if (browser_) {
+    UnwatchBrowserActions(browser_);
+  }
   if (devtools_client_) {
     devtools_client_->ForceDetachAll();
   }
@@ -65,8 +70,38 @@ void Space::SetOverlay(SpaceOverlayView* overlay) {
   NotifyOverlay();
 }
 
-bool Space::is_pinned() const {
-  return false;
+void Space::SetPinned(bool pinned) {
+  pinned_ = pinned;
+}
+
+void Space::SetTaskError(std::string message) {
+  task_error_ = std::move(message);
+}
+
+void Space::SetDiscoverTargets(bool discover) {
+  if (target_discovery_) {
+    target_discovery_->SetEnabled(discover);
+  }
+}
+
+void Space::AttachBrowser(BrowserWindowInterface* browser) {
+  if (browser_) {
+    UnwatchBrowserActions(browser_);
+  }
+  if (target_discovery_) {
+    target_discovery_->Detach();
+  }
+  browser_closed_subscription_ = {};
+  browser_ = browser;
+  if (browser_) {
+    browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
+        base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));
+    WatchBrowserActions(browser_);
+  }
+  user_control_tracker_ = std::make_unique<UserControlTracker>(this);
+  if (target_discovery_) {
+    target_discovery_->Rebind();
+  }
 }
 
 bool Space::IsAssignedToAgent() const {
@@ -224,6 +259,10 @@ void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {
   if (browser != browser_) {
     return;
   }
+  if (target_discovery_) {
+    target_discovery_->Detach();
+  }
+  UnwatchBrowserActions(browser_);
   browser_ = nullptr;
   browser_closed_subscription_ = {};
   overlay_ = nullptr;

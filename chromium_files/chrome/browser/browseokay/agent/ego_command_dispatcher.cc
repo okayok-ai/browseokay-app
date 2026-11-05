@@ -6,6 +6,7 @@
 
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browser_process.h"
@@ -91,7 +92,7 @@ base::Value EgoCommandDispatcher::NotImplemented(
 base::Value EgoCommandDispatcher::GetBrowserVersion() {
   base::DictValue dict;
   dict.Set("currentVersion", std::string(version_info::GetVersionNumber()));
-  dict.Set("updateAvailable", false);
+  dict.Set("updateAvailable", LocalUpdateAvailable());
   return base::Value(std::move(dict));
 }
 
@@ -208,6 +209,36 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     }
     return spaces->AnimationHighlightMouseToPosition(selected_space_id_, *x,
                                                      *y);
+  }
+  if (name == "markTaskSpaceError") {
+    if (params.empty() || !params[0].is_string()) {
+      return ErrorResult(
+          "ego.markTaskSpaceError(message) expects a string error message.",
+          ego_errors::kInvalidArgument);
+    }
+    return spaces->MarkTaskSpaceError(selected_space_id_,
+                                      params[0].GetString());
+  }
+  if (name == "deleteSpaces") {
+    if (params.empty() || !params[0].is_dict()) {
+      return ErrorResult(
+          "ego.deleteSpaces(options) expects either {scope: 'all'|'task'} or "
+          "{ids: number[]} options.",
+          ego_errors::kInvalidArgument);
+    }
+    return spaces->DeleteSpaces(params[0].GetDict());
+  }
+  if (name == "showAgentGesture") {
+    if (params.empty() || !params[0].is_dict()) {
+      return ErrorResult(
+          "ego.showAgentGesture(command) expects { type: 'point', x, y }, "
+          "{ type: 'press', x?, y? }, { type: 'scroll', deltaX?, deltaY?, x?, "
+          "y? }, { type: 'write', chars? }, { type: 'key' }, { type: 'think', "
+          "label } or { type: 'outcome', ok }, with finite numbers and x and "
+          "y given together.",
+          ego_errors::kInvalidArgument);
+    }
+    return spaces->ShowAgentGesture(selected_space_id_, params[0].GetDict());
   }
   if (name == "snapshot") {
     // Sync callers should use DispatchAsync; keep reject for safety.

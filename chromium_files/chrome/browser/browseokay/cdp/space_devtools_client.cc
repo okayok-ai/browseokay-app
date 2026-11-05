@@ -33,6 +33,16 @@ void SpaceDevToolsClient::BindSink(Sink* sink) {
 
 void SpaceDevToolsClient::UnbindSink(Sink* sink) {
   sinks_.erase(sink);
+  // Keep the sessions attached (dialogs outlive the helper) but orphan their
+  // ownership so no message is ever delivered to the dead sink.
+  std::erase_if(session_owners_,
+                [sink](const auto& entry) { return entry.second == sink; });
+}
+
+SpaceDevToolsClient::Sink* SpaceDevToolsClient::OwnerForSession(
+    const std::string& session_id) const {
+  auto it = session_owners_.find(session_id);
+  return it == session_owners_.end() ? nullptr : it->second.get();
 }
 
 std::string SpaceDevToolsClient::AllocateSessionId() {
@@ -53,13 +63,26 @@ std::string SpaceDevToolsClient::SessionIdForHost(
 }
 
 std::string SpaceDevToolsClient::AttachHost(
-    scoped_refptr<content::DevToolsAgentHost> host) {
+    scoped_refptr<content::DevToolsAgentHost> host,
+    Sink* owner) {
   if (!host) {
     return {};
   }
-  // Reuse existing session for the same host (reconnect / second attach).
   const std::string existing = SessionIdForHost(host.get());
   if (!existing.empty()) {
+    Sink* current_owner = OwnerForSession(existing);
+    if (current_owner && current_owner != owner) {
+      // One CDP session id cannot address two helpers; reject the second
+      // attach instead of duplicating ids onto both connections.
+      LOG(WARNING) << "browseokay CDP: target already attached by another "
+                      "connection: "
+                   << host->GetId();
+      return {};
+    }
+    // Same owner re-attaching, or the previous owner disconnected: adopt it.
+    if (owner) {
+      session_owners_[existing] = owner;
+    }
     return existing;
   }
   if (!host->AttachClient(this)) {
@@ -68,23 +91,38 @@ std::string SpaceDevToolsClient::AttachHost(
   }
   const std::string session_id = AllocateSessionId();
   sessions_[session_id] = std::move(host);
+  if (owner) {
+    session_owners_[session_id] = owner;
+  }
   return session_id;
 }
 
-bool SpaceDevToolsClient::DetachSession(const std::string& session_id) {
+bool SpaceDevToolsClient::DetachSession(const std::string& session_id,
+                                        Sink* requester) {
   auto it = sessions_.find(session_id);
   if (it == sessions_.end()) {
+    return false;
+  }
+  Sink* owner = OwnerForSession(session_id);
+  if (owner && owner != requester) {
     return false;
   }
   if (it->second) {
     it->second->DetachClient(this);
   }
   sessions_.erase(it);
+  session_owners_.erase(session_id);
   return true;
 }
 
 bool SpaceDevToolsClient::HasSession(const std::string& session_id) const {
   return sessions_.contains(session_id);
+}
+
+bool SpaceDevToolsClient::IsSessionOwnedBy(const std::string& session_id,
+                                           Sink* sink) const {
+  Sink* owner = OwnerForSession(session_id);
+  return !owner || owner == sink;
 }
 
 content::DevToolsAgentHost* SpaceDevToolsClient::HostForSession(
@@ -146,7 +184,7 @@ void SpaceDevToolsClient::NoteDialogEvent(const std::string& session_id,
 void SpaceDevToolsClient::ReplayOpenDialogs(const std::string& session_id) {
   for (const OpenDialog& dialog : open_dialogs_) {
     if (dialog.session_id == session_id) {
-      FanOut(dialog.json);
+      Deliver(dialog.json, session_id, session_id);
     }
   }
 }
@@ -158,11 +196,64 @@ void SpaceDevToolsClient::ForceDetachAll() {
     }
   }
   sessions_.clear();
+  session_owners_.clear();
   open_dialogs_.clear();
 }
 
 void SpaceDevToolsClient::PushCdpJson(const std::string& json) {
   FanOut(json);
+}
+
+void SpaceDevToolsClient::PushCdpJsonToSink(Sink* sink,
+                                            const std::string& json) {
+  if (sink && sinks_.contains(sink)) {
+    sink->OnCdpMessage(json);
+  }
+}
+
+void SpaceDevToolsClient::Deliver(const std::string& json,
+                                  const std::string& session_id,
+                                  const std::string& root_session_id) {
+  Sink* owner = OwnerForSession(session_id);
+  if (!owner) {
+    // Child frame sessions (content-allocated ids) belong to the owner of the
+    // root session of the host that sent them.
+    owner = OwnerForSession(root_session_id);
+  }
+  if (!owner) {
+    // Orphaned session: the attachor is gone. Drop instead of broadcasting so
+    // another connection cannot receive a foreign session's response.
+    return;
+  }
+  owner->OnCdpMessage(json);
+}
+
+void SpaceDevToolsClient::SetAutomationSuppressed(const std::string& session_id,
+                                                 bool suppressed) {
+  if (suppressed) {
+    automation_suppressed_.insert(session_id);
+  } else {
+    automation_suppressed_.erase(session_id);
+  }
+}
+
+bool SpaceDevToolsClient::IsAutomationSuppressed(
+    const std::string& session_id) const {
+  return automation_suppressed_.contains(session_id);
+}
+
+void StripStackTraces(base::Value& value) {
+  if (value.is_dict()) {
+    base::DictValue& dict = value.GetDict();
+    dict.Remove("stackTrace");
+    for (auto [key, child] : dict) {
+      StripStackTraces(child);
+    }
+  } else if (value.is_list()) {
+    for (base::Value& child : value.GetList()) {
+      StripStackTraces(child);
+    }
+  }
 }
 
 void SpaceDevToolsClient::FanOut(const std::string& json) {
@@ -195,6 +286,10 @@ void SpaceDevToolsClient::DispatchProtocolMessage(
       return root_session;
     }();
     if (const std::string* method = dict.FindString("method")) {
+      if (IsAutomationSuppressed(session_id) &&
+          *method == "Runtime.consoleAPICalled") {
+        return;
+      }
       if (*method == "Page.javascriptDialogOpening" ||
           *method == "Page.javascriptDialogClosed") {
         if (!dict.FindString("sessionId") && !session_id.empty()) {
@@ -203,9 +298,21 @@ void SpaceDevToolsClient::DispatchProtocolMessage(
         std::string wrapped;
         if (base::JSONWriter::Write(base::Value(dict.Clone()), &wrapped)) {
           NoteDialogEvent(session_id, *method, wrapped);
-          FanOut(wrapped);
+          Deliver(wrapped, session_id, root_session);
           return;
         }
+      }
+    }
+    if (IsAutomationSuppressed(session_id)) {
+      base::Value stripped(dict.Clone());
+      StripStackTraces(stripped);
+      if (!stripped.GetDict().FindString("sessionId") && !session_id.empty()) {
+        stripped.GetDict().Set("sessionId", session_id);
+      }
+      std::string wrapped;
+      if (base::JSONWriter::Write(stripped, &wrapped)) {
+        Deliver(wrapped, session_id, root_session);
+        return;
       }
     }
     // Child flat sessions already carry sessionId from content.
@@ -213,12 +320,13 @@ void SpaceDevToolsClient::DispatchProtocolMessage(
       dict.Set("sessionId", root_session);
       std::string wrapped;
       if (base::JSONWriter::Write(base::Value(dict.Clone()), &wrapped)) {
-        FanOut(wrapped);
+        Deliver(wrapped, session_id, root_session);
         return;
       }
     }
   }
-  FanOut(json);
+  // Not a JSON object: it can only be attributed to the host's root session.
+  Deliver(json, root_session, root_session);
 }
 
 void SpaceDevToolsClient::AgentHostClosed(
@@ -226,6 +334,7 @@ void SpaceDevToolsClient::AgentHostClosed(
   const std::string session_id = SessionIdForHost(agent_host);
   if (!session_id.empty()) {
     sessions_.erase(session_id);
+    session_owners_.erase(session_id);
     std::erase_if(open_dialogs_, [&](const OpenDialog& dialog) {
       return dialog.session_id == session_id;
     });

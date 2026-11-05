@@ -1,8 +1,8 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 604a0f0738..d0142c7293 100644
+index 604a0f0738..830055793f 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
-@@ -10839,4 +10839,35 @@
+@@ -10839,4 +10839,44 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
  <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
@@ -37,5 +37,14 @@ index 604a0f0738..d0142c7293 100644
 +<translation id="2550371921503607326">将此空间交给 Agent？</translation>
 +<translation id="8207547616756349310">Agent 将控制此空间中的标签页。</translation>
 +<translation id="5801123854757978209">随时使用 + 创建新空间</translation>
++<translation id="3479517204122796301">为此空间命名</translation>
++<translation id="5561205474142934513">就当前页面提问。</translation>
++<translation id="439356871463263723">空间管理器</translation>
++<translation id="9192990502580258130">为空间命名</translation>
++<translation id="4170206215572903262">切换空间</translation>
++<translation id="5485476659236233717">关闭所有空间</translation>
++<translation id="6774210783448966288">关闭所有任务空间</translation>
++<translation id="1433844950284449581">关闭 Agent 精灵</translation>
++<translation id="5580000943347215299">资料库</translation>
  </translationbundle>
 \ No newline at end of file

@@ -8,11 +8,15 @@
 #include <string>
 
 #include "base/values.h"
+#include "chrome/browser/browseokay/cdp/space_devtools_client.h"
+
+namespace content {
+class DevToolsAgentHost;
+}
 
 namespace browseokay {
 
 class Space;
-class SpaceDevToolsClient;
 
 // Handles one inbound CDP JSON string for |space|.
 // On success may push responses via |client| sinks; on hard failure returns
@@ -25,7 +29,17 @@ struct SpaceCdpResult {
 
 // |cdp_json| is the raw CDP protocol message (already a JSON object string).
 // |space| must be agent-owned and not user_in_control (caller may pre-check).
-SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json);
+// |requester| is the connection that sent it; responses the router produces
+// are delivered only to it. Host messages provoked by the request come back
+// through SpaceDevToolsClient and are routed by session ownership.
+SpaceCdpResult HandleSpaceCdpMessage(
+    Space& space,
+    const std::string& cdp_json,
+    SpaceDevToolsClient::Sink* requester);
+
+// TargetInfo for one page target, shared by the mini Target domain and
+// SpaceTargetDiscovery so both report the same fields.
+base::DictValue MakeTargetInfo(content::DevToolsAgentHost* host);
 
 // Build a CDP success/error response object as JSON string for a request id.
 std::string MakeCdpSuccess(int id,

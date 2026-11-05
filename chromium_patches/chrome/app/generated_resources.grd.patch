@@ -1,8 +1,8 @@
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index 4d72289fef..24aa12a339 100644
+index 4d72289fef..4b72ba3937 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -16054,6 +16054,99 @@ Please help our engineers fix this problem. Tell us what happened right before y
+@@ -16054,6 +16054,132 @@ Please help our engineers fix this problem. Tell us what happened right before y
          <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
            New Window
          </message>
@@ -98,6 +98,39 @@ index 4d72289fef..24aa12a339 100644
 +        </message>
 +        <message name="IDS_BROWSEOKAY_USE_PLUS" desc="Tooltip on the plus control in the space overview.">
 +          Use + to create a new Space anytime
++        </message>
++        <message name="IDS_BROWSEOKAY_SPACE_MANAGER" desc="Menu item and command that opens the Space overview manager.">
++          Space Manager
++        </message>
++        <message name="IDS_BROWSEOKAY_NAME_SPACE" desc="Menu item that renames the current Space.">
++          Name Space
++        </message>
++        <message name="IDS_BROWSEOKAY_CYCLE_SPACE" desc="Menu item that cycles focus to the next Space window.">
++          Cycle Spaces
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_ALL_SPACES" desc="Menu item that closes every non-pinned Space window.">
++          Close All Spaces
++        </message>
++        <message name="IDS_BROWSEOKAY_CLOSE_ALL_TASK_SPACES" desc="Menu item that stops and closes every running agent task Space.">
++          Close All Task Spaces
++        </message>
++        <message name="IDS_BROWSEOKAY_TURN_OFF_SPRITE" desc="Menu item that disables the agent sprite overlay.">
++          Turn Off Agent Sprite
++        </message>
++        <message name="IDS_BROWSEOKAY_LIBRARY" desc="Menu item that opens the local Browseokay library folder.">
++          Library
++        </message>
++        <message name="IDS_BROWSEOKAY_SIGN_OUT" desc="Menu item that signs the local Browseokay account state out.">
++          Sign Out
++        </message>
++        <message name="IDS_BROWSEOKAY_NAME_THIS_SPACE" desc="Dialog title and text field label for naming the current Space.">
++          Name this space
++        </message>
++        <message name="IDS_BROWSEOKAY_ASK" desc="Toolbar button and panel title for the local Ask sidebar.">
++          Ask
++        </message>
++        <message name="IDS_BROWSEOKAY_ASK_SIDEBAR_BODY" desc="Placeholder body text in the local Ask sidebar.">
++          Ask about this page.
 +        </message>
          <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
            New Incognito Window

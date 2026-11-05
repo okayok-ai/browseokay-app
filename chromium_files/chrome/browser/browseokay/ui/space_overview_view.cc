@@ -7,30 +7,39 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/browseokay/browseokay_agent_service.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/dialogs/browser_dialogs.h"
 #include "chrome/grit/generated_resources.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/accessibility/ax_enums.mojom.h"
+#include "ui/base/interaction/element_identifier.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/models/dialog_model.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
+#include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
+#include "ui/views/window/dialog_delegate.h"
 
 namespace browseokay {
 namespace {
@@ -177,13 +186,32 @@ class SpaceOverviewContents : public views::View {
       if (name.empty()) {
         name = l10n_util::GetStringUTF16(IDS_BROWSEOKAY_UNTITLED_TASK);
       }
+      if (card.pinned) {
+        name = u"📌 " + name;
+      }
+      if (!card.window_open) {
+        name = u"○ " + name;
+      }
       const std::u16string status = StatusText(card.task_status);
       const bool glow = card.task_status == TaskStatus::kRunning;
       const int id = card.id;
-      AddChildView(std::make_unique<SpaceCardView>(
+      auto* row = AddChildView(std::make_unique<views::View>());
+      auto* row_layout =
+          row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+              views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+      row_layout->set_cross_axis_alignment(
+          views::BoxLayout::CrossAxisAlignment::kCenter);
+      auto* card_view = row->AddChildView(std::make_unique<SpaceCardView>(
           id, name, status, glow,
           base::BindRepeating(&SpaceOverviewContents::OpenCard,
                               base::Unretained(this), id)));
+      row_layout->SetFlexForView(card_view, 1);
+      auto* pin = row->AddChildView(std::make_unique<views::LabelButton>(
+          base::BindRepeating(&SpaceOverviewContents::TogglePin,
+                              base::Unretained(this), id, !card.pinned),
+          card.pinned ? u"Unpin" : u"Pin"));
+      pin->SetEnabledTextColors(SK_ColorWHITE);
+      pin->GetViewAccessibility().SetName(card.pinned ? u"Unpin" : u"Pin");
     }
     gfx::Size size = GetPreferredSize();
     size.set_width(kPanelWidth);
@@ -213,6 +241,11 @@ class SpaceOverviewContents : public views::View {
     if (views::Widget* widget = GetWidget()) {
       widget->Close();
     }
+  }
+
+  void TogglePin(int space_id, bool pinned) {
+    SpaceService::GetInstance()->SetSpacePinned(space_id, pinned);
+    Rebuild();
   }
 
   raw_ptr<BrowserWindowInterface> browser_;
@@ -334,6 +367,149 @@ std::unique_ptr<views::View> CreateSpaceOverviewButton(
 
 std::unique_ptr<views::View> CreateAgentConnectionButton() {
   return std::make_unique<AgentConnectionButton>();
+}
+
+namespace {
+
+DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kSpaceNameFieldId);
+
+class AskSidebarButton : public views::LabelButton {
+  METADATA_HEADER(AskSidebarButton, views::LabelButton)
+
+ public:
+  explicit AskSidebarButton(BrowserWindowInterface* browser)
+      : LabelButton(base::BindRepeating(&AskSidebarButton::Toggle,
+                                        base::Unretained(this)),
+                    l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ASK)),
+        browser_(browser) {
+    GetViewAccessibility().SetName(
+        l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ASK));
+    SetTextSubpixelRenderingEnabled(false);
+    ApplyVisible();
+  }
+
+ private:
+  void Toggle() { ToggleAskSidebar(browser_); ApplyVisible(); }
+
+  void ApplyVisible() {
+    SetEnabledTextColors(AskSidebarVisible() ? kGlow : SK_ColorWHITE);
+  }
+
+  raw_ptr<BrowserWindowInterface> browser_;
+};
+
+BEGIN_METADATA(AskSidebarButton)
+END_METADATA
+
+views::Widget* g_ask_panel = nullptr;
+
+void CloseAskPanel() {
+  if (g_ask_panel && !g_ask_panel->IsClosed()) {
+    g_ask_panel->Close();
+  }
+  g_ask_panel = nullptr;
+}
+
+}  // namespace
+
+void ShowSpaceOverview(BrowserWindowInterface* browser) {
+  if (!browser) {
+    return;
+  }
+  // Reuse the same popup the toolbar Spaces button builds.
+  auto contents = std::make_unique<SpaceOverviewContents>(browser);
+  SpaceOverviewContents* raw = contents.get();
+  raw->Rebuild();
+  const gfx::Size size = raw->GetPreferredSize();
+  auto* widget = new views::Widget();
+  views::Widget::InitParams params(
+      views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET,
+      views::Widget::InitParams::TYPE_POPUP);
+  params.bounds = gfx::Rect(80, 80, size.width(), size.height());
+  params.activatable = views::Widget::InitParams::Activatable::kYes;
+  params.shadow_type = views::Widget::InitParams::ShadowType::kDefault;
+  widget->Init(std::move(params));
+  widget->SetContentsView(std::move(contents));
+  widget->Show();
+}
+
+void ShowNameSpacePrompt(BrowserWindowInterface* browser) {
+  Space* space =
+      browser ? SpaceService::GetInstance()->FindSpaceByBrowser(browser)
+              : nullptr;
+  if (!space) {
+    return;
+  }
+  const int space_id = space->id();
+  ui::DialogModel::Builder dialog_builder;
+  std::unique_ptr<ui::DialogModel> dialog =
+      dialog_builder.SetInternalName("BrowseokayNameSpace")
+          .SetTitle(l10n_util::GetStringUTF16(IDS_BROWSEOKAY_NAME_THIS_SPACE))
+          .AddOkButton(base::BindOnce(
+              [](int space_id, ui::DialogModel* model) {
+                SpaceService::GetInstance()->RenameSpace(
+                    space_id,
+                    base::UTF16ToUTF8(
+                        model->GetTextfieldByUniqueId(kSpaceNameFieldId)
+                            ->text()));
+              },
+              space_id, dialog_builder.model()))
+          .AddCancelButton(base::DoNothing())
+          .AddTextfield(
+              kSpaceNameFieldId, std::u16string(),
+              base::UTF8ToUTF16(space->name()),
+              ui::DialogModelTextfield::Params().SetAccessibleName(
+                  l10n_util::GetStringUTF16(IDS_BROWSEOKAY_NAME_THIS_SPACE)))
+          .SetInitiallyFocusedField(kSpaceNameFieldId)
+          .Build();
+  chrome::ShowBrowserModal(browser, std::move(dialog));
+}
+
+void ToggleAskSidebar(BrowserWindowInterface* browser) {
+  const bool next = !AskSidebarVisible();
+  SetAskSidebarVisible(next);
+  if (!next) {
+    CloseAskPanel();
+    return;
+  }
+  if (!browser) {
+    return;
+  }
+  CloseAskPanel();
+  auto* body = new views::View();
+  body->SetBackground(views::CreateSolidBackground(kPanelFill));
+  auto* layout = body->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(16), 8));
+  layout->set_cross_axis_alignment(
+      views::BoxLayout::CrossAxisAlignment::kStretch);
+  auto* title = body->AddChildView(std::make_unique<views::Label>(
+      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ASK)));
+  title->SetEnabledColor(SK_ColorWHITE);
+  title->SetBackgroundColor(kPanelFill);
+  auto* hint = body->AddChildView(std::make_unique<views::Label>(
+      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ASK_SIDEBAR_BODY)));
+  hint->SetEnabledColor(kMuted);
+  hint->SetBackgroundColor(kPanelFill);
+  hint->SetMultiLine(true);
+  hint->SetPreferredSize(gfx::Size(260, 64));
+  body->SetPreferredSize(gfx::Size(280, 140));
+
+  auto* widget = new views::Widget();
+  views::Widget::InitParams params(
+      views::Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET,
+      views::Widget::InitParams::TYPE_POPUP);
+  params.bounds = gfx::Rect(40, 120, 280, 140);
+  params.activatable = views::Widget::InitParams::Activatable::kYes;
+  params.shadow_type = views::Widget::InitParams::ShadowType::kDefault;
+  widget->Init(std::move(params));
+  widget->SetContentsView(body);
+  g_ask_panel = widget;
+  widget->Show();
+}
+
+std::unique_ptr<views::View> CreateAskSidebarButton(
+    BrowserWindowInterface* browser) {
+  return std::make_unique<AskSidebarButton>(browser);
 }
 
 }  // namespace browseokay

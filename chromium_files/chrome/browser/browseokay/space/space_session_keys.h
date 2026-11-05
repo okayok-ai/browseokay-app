@@ -17,6 +17,7 @@ inline constexpr char kSpaceUserInControlKey[] =
 inline constexpr char kSpaceUserInControlReasonKey[] =
     "browseokay.space_user_in_control_reason";
 inline constexpr char kSpaceTaskStatusKey[] = "browseokay.space_task_status";
+inline constexpr char kSpacePinnedKey[] = "browseokay.space_pinned";
 
 }  // namespace browseokay::space_session
 

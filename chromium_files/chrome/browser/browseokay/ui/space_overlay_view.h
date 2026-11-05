@@ -4,6 +4,9 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_
 #define CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERLAY_VIEW_H_
 
+#include <optional>
+#include <string>
+
 #include "base/memory/raw_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/timer/timer.h"
@@ -40,6 +43,11 @@ class SpaceOverlayView : public views::View,
 
   void RefreshFromSpace(const Space& space);
   void ShowMouseHighlight(double x, double y);
+  // Gesture draws its own marker. When the sprite pref is on, that marker
+  // moves with the gesture. The orange mouse ring stays independent.
+  void ShowAgentGesture(const std::string& label,
+                        std::optional<double> x,
+                        std::optional<double> y);
 
   // views::View:
   void Layout(PassKey) override;
@@ -74,6 +82,8 @@ class SpaceOverlayView : public views::View,
   raw_ptr<TaskStatusRingView> status_ring_ = nullptr;
   raw_ptr<views::View> task_icon_ = nullptr;
   raw_ptr<views::View> mouse_ring_ = nullptr;
+  raw_ptr<views::View> sprite_ = nullptr;
+  raw_ptr<views::Label> gesture_label_ = nullptr;
   bool show_border_ = false;
   base::OneShotTimer mouse_hide_timer_;
 };

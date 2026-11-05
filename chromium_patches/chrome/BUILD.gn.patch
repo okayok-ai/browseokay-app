@@ -1,8 +1,61 @@
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 3203ffcdd7..7d46a87c26 100644
+index 3203ffcdd7..645cc93389 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -680,9 +680,8 @@ if (is_win) {
+@@ -72,6 +72,19 @@ declare_args() {
+   # signing identity. If `include_branded_entitlements` is set to false, these
+   # entitlements will be skipped.
+   include_branded_entitlements = true
++
++  # Browseokay: directory containing the staged agent runtime (Node.js +
++  # helper/ + ego-browser SDK) that gets bundled into the .app. Stage it with
++  # //browseokay-app/scripts/stage-agent-runtime.sh before `gn gen`.
++  #
++  # The repository must not contain the ~117 MB Node.js binary, so the payload
++  # is staged outside the checkout. Empty (the default) means "use
++  # $BROWSEOKAY_AGENT_STAGE if set, else the default staging path on the build
++  # machines". Other machines MUST either set this arg or the environment
++  # variable:
++  #   gn gen out/Dist --args="browseokay_agent_stage_dir=/path/to/stage"
++  #   BROWSEOKAY_AGENT_STAGE=/path/to/stage gn gen out/Dist
++  browseokay_agent_stage_dir = ""
+ }
+ 
+ assert(!is_ios, "Chromium/iOS shouldn't use anything in //chrome")
+@@ -495,6 +508,15 @@ if (is_win) {
+   chrome_framework_name = chrome_product_full_name + " Framework"
+   chrome_framework_version = chrome_version_full
+ 
++  # Browseokay: product version, independent of the Chromium version.
++  #
++  # `chrome/VERSION` stays at the pinned Chromium version (it drives the
++  # framework directory, version_info(), crash keys, ...). The bundle's
++  # CFBundleShortVersionString is overridden here instead. tweak_info_plist.py
++  # requires a four-component numeric version, so the last component is the
++  # product build number: <major>.<minor>.<patch>.<build>.
++  browseokay_product_version = "0.1.0.1"
++
+   verify_dynamic_libraries = !is_component_build && !is_asan && !is_ubsan_any
+   if (host_os == "mac") {
+     objdump_path = mac_bin_path
+@@ -525,6 +547,7 @@ if (is_win) {
+       "--breakpad=0",
+       "--scm=1",
+       "--bundle_id=$chrome_mac_bundle_id",
++      "--version=$browseokay_product_version",
+     ]
+     if (enable_updater) {
+       args += [ "--privileged_helper_id=$privileged_helper_name" ]
+@@ -569,6 +592,8 @@ if (is_win) {
+     ]
+ 
+     bundle_deps = [
++      ":browseokay_agent_runtime_helpers",
++      ":browseokay_agent_runtime_sdk",
+       ":chrome_app_strings_bundle_data",
+       ":chrome_resources",
+       ":chrome_versioned_bundle_data",
+@@ -680,9 +705,8 @@ if (is_win) {
      outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
    }
  
@@ -14,3 +67,47 @@ index 3203ffcdd7..7d46a87c26 100644
    }
  
    bundle_data("chrome_resources") {
+@@ -699,6 +723,43 @@ if (is_win) {
+     ]
+   }
+ 
++  # Browseokay agent runtime: official Node.js + helper/ + ego-browser SDK.
++  #
++  # The payload is staged OUTSIDE this checkout (the Node.js runtime alone is
++  # ~117 MB and must not be committed) by
++  # //browseokay-app/scripts/stage-agent-runtime.sh, which mirrors the bundle
++  # layout:
++  #   <stage>/Contents/Helpers/browseokay-agent/node
++  #   <stage>/Contents/Resources/browseokay-agent/{browseokay-browser,*.mjs,
++  #       index.js,agent-skills/,ego-browser/}
++  # Run that script before `gn gen`; the packaging scripts do it automatically.
++  #
++  # Resolution order: browseokay_agent_stage_dir gn arg (see declare_args) >
++  # BROWSEOKAY_AGENT_STAGE environment variable > the default path below.
++  if (browseokay_agent_stage_dir == "") {
++    browseokay_agent_stage_dir = getenv("BROWSEOKAY_AGENT_STAGE")
++  }
++  if (browseokay_agent_stage_dir == "") {
++    browseokay_agent_stage_dir =
++        "/Volumes/Data1/workspace/okayok/.stage/browseokay-agent"
++  }
++
++  # Sources are directories: bundle_data copies them recursively (the same way
++  # chrome_versioned_bundle_data copies the framework), so the helper/SDK file
++  # set can evolve without editing this file. `{{source_file_part}}` expands to
++  # the directory name ("browseokay-agent").
++  bundle_data("browseokay_agent_runtime_helpers") {
++    sources =
++        [ "$browseokay_agent_stage_dir/Contents/Helpers/browseokay-agent" ]
++    outputs = [ "{{bundle_contents_dir}}/Helpers/{{source_file_part}}" ]
++  }
++
++  bundle_data("browseokay_agent_runtime_sdk") {
++    sources =
++        [ "$browseokay_agent_stage_dir/Contents/Resources/browseokay-agent" ]
++    outputs = [ "{{bundle_contents_dir}}/Resources/{{source_file_part}}" ]
++  }
++
+   bundle_data("chrome_versioned_bundle_data") {
+     sources = [ "$root_out_dir/$chrome_framework_name.framework" ]
+     outputs = [ "{{bundle_contents_dir}}/Frameworks/{{source_file_part}}" ]

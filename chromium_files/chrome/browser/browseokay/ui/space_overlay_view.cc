@@ -7,6 +7,7 @@
 
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/ego_task_icons.h"
@@ -397,6 +398,21 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
       2, 14, SkColorSetRGB(0xFF, 0x6A, 0x00)));
   mouse_ring_->SetVisible(false);
   mouse_ring_->SetCanProcessEventsWithinSubtree(false);
+
+  sprite_ = AddChildView(std::make_unique<views::View>());
+  sprite_->SetPaintToLayer();
+  sprite_->layer()->SetFillsBoundsOpaquely(false);
+  sprite_->SetBackground(views::CreateRoundedRectBackground(
+      SkColorSetRGB(0xFF, 0x6A, 0x00), 8));
+  sprite_->SetVisible(false);
+  sprite_->SetCanProcessEventsWithinSubtree(false);
+  sprite_->SetBounds(12, 12, 16, 16);
+
+  gesture_label_ = AddChildView(std::make_unique<views::Label>(u""));
+  gesture_label_->SetEnabledColor(SK_ColorWHITE);
+  gesture_label_->SetBackgroundColor(SkColorSetARGB(0xCC, 0x1C, 0x1D, 0x1F));
+  gesture_label_->SetVisible(false);
+  gesture_label_->SetCanProcessEventsWithinSubtree(false);
 }
 
 SpaceOverlayView::~SpaceOverlayView() = default;
@@ -437,7 +453,9 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
                        space.task_status() == TaskStatus::kFailed;
     stop_button_->SetVisible(!ended && space.IsAssignedToAgent());
   }
-  show_border_ = space.ownership() == "agent" && !space.user_in_control() &&
+  // Glass frame: ego's orange content border while the agent drives the Space.
+  show_border_ = GlassFrameEnabled() && space.ownership() == "agent" &&
+                 !space.user_in_control() &&
                  space.task_status() == TaskStatus::kRunning;
   if (border_) {
     border_->SetVisible(show_border_);
@@ -445,7 +463,34 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
   if (pill_) {
     pill_->SetVisible(PillVisibleFor(space));
   }
+  if (sprite_) {
+    sprite_->SetVisible(AgentSpriteEnabled());
+  }
   InvalidateLayout();
+}
+
+void SpaceOverlayView::ShowAgentGesture(const std::string& label,
+                                        std::optional<double> x,
+                                        std::optional<double> y) {
+  // ego 0.6.2.7 把 gesture 接到 agent sprite 上，但二进制里没有可还原的
+  // 时间线。这里由 gesture 自己给出可见反馈；sprite 开关只控制那个小标记。
+  if (x.has_value() && y.has_value()) {
+    ShowMouseHighlight(*x, *y);
+  }
+  if (gesture_label_) {
+    gesture_label_->SetText(base::UTF8ToUTF16(label));
+    gesture_label_->SetVisible(true);
+    const int left = x.has_value() ? static_cast<int>(*x) + 18 : 24;
+    const int top = y.has_value() ? static_cast<int>(*y) + 18 : 24;
+    gesture_label_->SetBounds(left, top, 160, 22);
+  }
+  if (sprite_ && AgentSpriteEnabled()) {
+    sprite_->SetVisible(true);
+    if (x.has_value() && y.has_value()) {
+      sprite_->SetBounds(static_cast<int>(*x) - 8, static_cast<int>(*y) - 24,
+                         16, 16);
+    }
+  }
 }
 
 void SpaceOverlayView::ShowMouseHighlight(double x, double y) {

@@ -14,6 +14,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "content/public/browser/render_frame_host.h"
 #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
 
 namespace browseokay {
@@ -294,17 +295,66 @@ std::string IframeDocumentToken(const ContentAttributes& attrs) {
   return {};
 }
 
+// APC names documents with DocumentIdentifier.serialized_token, a random
+// browser-process token (components/optimization_guide/content/browser/
+// page_content_proto_provider.cc:702-707). CDP clients such as ego-browser's
+// element-resolver key iframe sessions by CDP frame id, which is
+// IdentifiersFactory::IdFromToken(RenderFrameHost::GetDevToolsFrameToken())
+// (third_party/blink/renderer/core/inspector/identifiers_factory.cc:88-116).
+// AIPageContentResult::document_identifiers is documented to map the
+// serialized token back to a document specifically so callers can translate
+// frame identifiers (page_content_proto_provider.h, "A map from a serialized
+// unguessable token to the document pointer"); it is filled for every frame
+// the extraction saw, including OOPIFs (page_content_proto_provider.cc:
+// 471-487). Without this translation refs.frameId is a token the SDK can
+// never find in its frame graph, so it skips its own backfill
+// (browseokay-agent/package/ego-browser/src/snapshot-result.ts:318-327).
+using CdpFrameIds = base::flat_map<std::string, std::string>;
+
+CdpFrameIds BuildCdpFrameIds(
+    const optimization_guide::AIPageContentResult& result) {
+  CdpFrameIds ids;
+  for (const auto& [token, weak_document] : result.document_identifiers) {
+    content::RenderFrameHost* render_frame_host =
+        weak_document.AsRenderFrameHostIfValid();
+    if (!render_frame_host) {
+      // Document went away during extraction. Omitting frameId is valid
+      // (native-snapshot-ref-requirement.md: "It may be omitted for the
+      // top-level document") and the SDK backfills single-owner backend ids.
+      continue;
+    }
+    const base::UnguessableToken& frame_token =
+        render_frame_host->GetDevToolsFrameToken();
+    if (frame_token.is_empty()) {
+      continue;
+    }
+    ids[token] = frame_token.ToString();
+  }
+  return ids;
+}
+
+std::string CdpFrameIdFor(const CdpFrameIds& cdp_frame_ids,
+                          const std::string& document_token) {
+  if (document_token.empty()) {
+    return {};
+  }
+  auto it = cdp_frame_ids.find(document_token);
+  return it == cdp_frame_ids.end() ? std::string() : it->second;
+}
+
 // |frame_id| is the document that contains |node|. Children of an iframe
 // belong to that iframe's document token.
 void FindBackendMatches(const ContentNode& node,
                         const std::string& frame_id,
+                        const CdpFrameIds& cdp_frame_ids,
                         int backend_id,
                         const std::optional<std::string>& required_frame,
                         std::vector<const ContentNode*>* matches) {
   const ContentAttributes& attrs = node.content_attributes();
   if (attrs.has_common_ancestor_dom_node_id() &&
       attrs.common_ancestor_dom_node_id() == backend_id &&
-      (!required_frame.has_value() || *required_frame == frame_id)) {
+      (!required_frame.has_value() ||
+       *required_frame == CdpFrameIdFor(cdp_frame_ids, frame_id))) {
     matches->push_back(&node);
   }
   const std::string child_frame = [&] {
@@ -312,8 +362,8 @@ void FindBackendMatches(const ContentNode& node,
     return token.empty() ? frame_id : token;
   }();
   for (const auto& child : node.children_nodes()) {
-    FindBackendMatches(child, child_frame, backend_id, required_frame,
-                       matches);
+    FindBackendMatches(child, child_frame, cdp_frame_ids, backend_id,
+                       required_frame, matches);
   }
 }
 
@@ -321,6 +371,7 @@ std::unique_ptr<IntermediateNode> ConvertNode(
     const ContentNode& node,
     const std::string& frame_id,
     const std::string& main_frame_token,
+    const CdpFrameIds& cdp_frame_ids,
     bool filter_viewport,
     const optimization_guide::proto::BoundingRect& viewport,
     bool interactive_only) {
@@ -369,8 +420,8 @@ std::unique_ptr<IntermediateNode> ConvertNode(
     std::vector<std::unique_ptr<IntermediateNode>> kids;
     for (const auto& child : node.children_nodes()) {
       auto converted =
-          ConvertNode(child, next_frame, main_frame_token, filter_viewport,
-                      viewport, interactive_only);
+          ConvertNode(child, next_frame, main_frame_token, cdp_frame_ids,
+                      filter_viewport, viewport, interactive_only);
       if (converted) {
         kids.push_back(std::move(converted));
       }
@@ -404,8 +455,10 @@ std::unique_ptr<IntermediateNode> ConvertNode(
   out->role = std::move(role);
   out->name = std::move(name);
   out->backend_node_id = backend_id;
+  // Only the CDP frame id is useful to the SDK; empty means "top frame" and
+  // omits the field (snapshot-result.ts backfills when unambiguous).
   if (!frame_id.empty() && frame_id != main_frame_token) {
-    out->frame_id = frame_id;
+    out->frame_id = CdpFrameIdFor(cdp_frame_ids, frame_id);
   }
   out->actionable = actionable;
   out->structural_keep = IsStructuralKeepRole(out->role) || actionable;
@@ -673,6 +726,7 @@ base::Value BuildEgoSnapshot(
     main_token =
         apc.main_frame_data().document_identifier().serialized_token();
   }
+  const CdpFrameIds cdp_frame_ids = BuildCdpFrameIds(result);
 
   const ContentNode* convert_root = &apc.root_node();
   if (options.scope == "subtree") {
@@ -681,7 +735,7 @@ base::Value BuildEgoSnapshot(
                     ego_errors::kInvalidArgument);
     }
     std::vector<const ContentNode*> matches;
-    FindBackendMatches(apc.root_node(), main_token,
+    FindBackendMatches(apc.root_node(), main_token, cdp_frame_ids,
                        *options.root_backend_node_id, options.frame_id,
                        &matches);
     if (matches.size() > 1) {
@@ -694,9 +748,9 @@ base::Value BuildEgoSnapshot(
     convert_root = matches[0];
   }
 
-  auto tree =
-      ConvertNode(*convert_root, main_token, main_token, filter_viewport,
-                  viewport, options.interactive_only);
+  auto tree = ConvertNode(*convert_root, main_token, main_token,
+                          cdp_frame_ids, filter_viewport, viewport,
+                          options.interactive_only);
   CompactTree(tree);
   tree = EnsureRoot(std::move(tree));
 

@@ -2,6 +2,11 @@
 
 #include "chrome/browser/browseokay/browseokay_agent_service.h"
 
+#include "chrome/browser/browseokay/shell/local_shell.h"
+
+#include "chrome/common/chrome_switches.h"
+
+#include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -17,6 +22,23 @@
 #include "content/public/browser/browser_thread.h"
 
 namespace browseokay {
+namespace {
+
+// E2E only: --browseokay-enable-agent-channel starts the channel without
+// writing the Local State pref, so automation never mutates the user profile.
+bool AgentChannelEnabledBySwitch() {
+  return base::CommandLine::ForCurrentProcess()->HasSwitch(
+      switches::kBrowseokayEnableAgentChannel);
+}
+
+// --browseokay-agent-sock=<path> isolates concurrent E2E runs. Empty means the
+// default per-user socket (AgentChannelServer::Start falls back to it).
+base::FilePath AgentChannelSocketPath() {
+  return base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
+      switches::kBrowseokayAgentSock);
+}
+
+}  // namespace
 
 // static
 BrowseokayAgentService* BrowseokayAgentService::GetInstance() {
@@ -34,6 +56,7 @@ BrowseokayAgentService::~BrowseokayAgentService() {
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   // design §5.2: 默认关. An agent cannot attach until the user turns this on.
   registry->RegisterBooleanPref(kAgentChannelEnabledPref, false);
+  RegisterShellLocalStatePrefs(registry);
 }
 
 base::CallbackListSubscription
@@ -104,6 +127,7 @@ void BrowseokayAgentService::OnPrefChanged() {
     return;
   }
   const bool enabled =
+      AgentChannelEnabledBySwitch() ||
       g_browser_process->local_state()->GetBoolean(kAgentChannelEnabledPref);
   io_thread_->task_runner()->PostTask(
       FROM_HERE, base::BindOnce(&BrowseokayAgentService::ApplyOnIOThread,
@@ -122,14 +146,14 @@ void BrowseokayAgentService::ApplyOnIOThread(bool enabled) {
         }));
   }
   if (enabled) {
-    if (!server_->Start(base::FilePath())) {
+    if (!server_->Start(AgentChannelSocketPath())) {
       LOG(ERROR) << "browseokay: AgentChannelServer failed to start";
     }
     return;
   }
-  // Off: drop listeners and remove the socket so a new agent cannot attach.
+  // Off: drop listeners. Stop() unlinks whichever socket path it bound, so a
+  // custom --browseokay-agent-sock path never touches another instance.
   server_->Stop();
-  base::DeleteFile(AgentChannelServer::DefaultSocketPath());
 }
 
 void BrowseokayAgentService::Stop() {

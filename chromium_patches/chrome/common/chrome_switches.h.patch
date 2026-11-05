@@ -1,0 +1,21 @@
+diff --git a/chrome/common/chrome_switches.h b/chrome/common/chrome_switches.h
+index 1eca762262..853ac4abbd 100644
+--- a/chrome/common/chrome_switches.h
++++ b/chrome/common/chrome_switches.h
+@@ -165,6 +165,16 @@ inline constexpr char kAutoSelectWindowCaptureSourceByTitle[] =
+ inline constexpr char kBrowserSigninAutoAccept[] =
+     "auto-accept-browser-signin-for-tests";
+ 
++// Browseokay: treat the AgentChannel as enabled for this browser process
++// without writing the Local State pref. E2E runs use it to avoid touching the
++// user's profile.
++inline constexpr char kBrowseokayEnableAgentChannel[] =
++    "browseokay-enable-agent-channel";
++
++// Browseokay: override the AgentChannel Unix socket path. Isolates concurrent
++// E2E runs that would otherwise share the default per-user socket.
++inline constexpr char kBrowseokayAgentSock[] = "browseokay-agent-sock";
++
+ // If specified, allows syncing multiple profiles to the same account. Used for
+ // multi-client E2E tests.
+ inline constexpr char kBypassAccountAlreadyUsedByAnotherProfileCheck[] =

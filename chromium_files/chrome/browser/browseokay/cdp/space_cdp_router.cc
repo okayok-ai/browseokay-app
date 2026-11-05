@@ -31,25 +31,6 @@ constexpr int kCdpInvalidParams = -32602;
 constexpr int kCdpInternalError = -32603;
 constexpr int kCdpMethodNotFound = -32601;
 
-base::DictValue TargetInfoFromHost(content::DevToolsAgentHost* host) {
-  base::DictValue info;
-  if (!host) {
-    return info;
-  }
-  info.Set("targetId", host->GetId());
-  // Prefer "page" for web contents (ego/SDK expect page targets).
-  std::string type = host->GetType();
-  if (type == content::DevToolsAgentHost::kTypeTab) {
-    type = content::DevToolsAgentHost::kTypePage;
-  }
-  info.Set("type", type);
-  info.Set("title", host->GetTitle());
-  info.Set("url", host->GetURL().spec());
-  info.Set("attached", host->IsAttached());
-  info.Set("canAccessOpener", host->CanAccessOpener());
-  return info;
-}
-
 content::WebContents* FindWebContentsByTargetId(Space& space,
                                                 const std::string& target_id) {
   BrowserWindowInterface* browser = space.browser();
@@ -74,12 +55,37 @@ content::WebContents* FindWebContentsByTargetId(Space& space,
   return nullptr;
 }
 
-void PushJsonToSinks(Space& space, const std::string& json) {
-  // Responses go through the Space client's sinks (bound connections).
-  space.devtools_client().PushCdpJson(json);
+void PushJsonToSinks(Space& space,
+                     SpaceDevToolsClient::Sink* requester,
+                     const std::string& json) {
+  // Router-generated responses belong to the connection that asked.
+  space.devtools_client().PushCdpJsonToSink(requester, json);
 }
 
 }  // namespace
+
+base::DictValue MakeTargetInfo(content::DevToolsAgentHost* host) {
+  base::DictValue info;
+  if (!host) {
+    return info;
+  }
+  info.Set("targetId", host->GetId());
+  // Prefer "page" for web contents (ego/SDK expect page targets).
+  std::string type = host->GetType();
+  if (type == content::DevToolsAgentHost::kTypeTab) {
+    type = content::DevToolsAgentHost::kTypePage;
+  }
+  info.Set("type", type);
+  info.Set("title", host->GetTitle());
+  info.Set("url", host->GetURL().spec());
+  info.Set("attached", host->IsAttached());
+  info.Set("canAccessOpener", host->CanAccessOpener());
+  const std::string opener = host->GetOpenerId();
+  if (!opener.empty()) {
+    info.Set("openerId", opener);
+  }
+  return info;
+}
 
 std::string MakeCdpSuccess(int id,
                            base::DictValue result,
@@ -113,7 +119,10 @@ std::string MakeCdpError(int id,
   return out;
 }
 
-SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) {
+SpaceCdpResult HandleSpaceCdpMessage(
+    Space& space,
+    const std::string& cdp_json,
+    SpaceDevToolsClient::Sink* requester) {
   SpaceCdpResult result;
 
   auto parsed = base::JSONReader::ReadAndReturnValueWithError(
@@ -137,8 +146,25 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
   if (method && *method == "Page.setDownloadBehavior") {
     ApplySpaceDownloadBehavior(space, dict);
     if (id.has_value()) {
-      PushJsonToSinks(
-          space, MakeCdpSuccess(*id, base::DictValue(), session_id));
+      PushJsonToSinks(space, requester,
+                      MakeCdpSuccess(*id, base::DictValue(), session_id));
+    }
+    result.ok = true;
+    return result;
+  }
+
+  // egoAutomated is a page-session command. Handle it before content so
+  // unknown domains are not reported as browser-level misses.
+  if (method && method->starts_with("egoAutomated.") &&
+      session_id.has_value()) {
+    if (*method == "egoAutomated.enable") {
+      space.devtools_client().SetAutomationSuppressed(*session_id, true);
+    } else if (*method == "egoAutomated.disable") {
+      space.devtools_client().SetAutomationSuppressed(*session_id, false);
+    }
+    if (id.has_value()) {
+      PushJsonToSinks(space, requester,
+                      MakeCdpSuccess(*id, base::DictValue(), session_id));
     }
     result.ok = true;
     return result;
@@ -147,6 +173,11 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
   // Session-scoped messages → forward to attached host (content handles domains).
   if (session_id.has_value() &&
       space.devtools_client().HasSession(*session_id)) {
+    if (!space.devtools_client().IsSessionOwnedBy(*session_id, requester)) {
+      result.error_message = "No session with given id found";
+      result.error_code = ego_errors::kCdpSendFailed;
+      return result;
+    }
     space.devtools_client().DispatchToSession(*session_id, cdp_json);
     result.ok = true;
     return result;
@@ -161,13 +192,15 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
 
   auto reply_ok = [&](base::DictValue body) {
     if (id.has_value()) {
-      PushJsonToSinks(space, MakeCdpSuccess(*id, std::move(body), session_id));
+      PushJsonToSinks(space, requester,
+                      MakeCdpSuccess(*id, std::move(body), session_id));
     }
     result.ok = true;
   };
   auto reply_err = [&](int code, const std::string& message) {
     if (id.has_value()) {
-      PushJsonToSinks(space, MakeCdpError(*id, code, message, session_id));
+      PushJsonToSinks(space, requester,
+                      MakeCdpError(*id, code, message, session_id));
       result.ok = true;  // protocol-level error already delivered
     } else {
       result.error_message = message;
@@ -218,11 +251,14 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
         }
         scoped_refptr<content::DevToolsAgentHost> host =
             content::DevToolsAgentHost::GetOrCreateFor(contents);
-        target_infos.Append(TargetInfoFromHost(host.get()));
+        target_infos.Append(MakeTargetInfo(host.get()));
       }
     }
     if (*method == "Target.setDiscoverTargets") {
-      // No continuous discovery events in Phase 1; still succeed.
+      const base::DictValue* params = dict.FindDict("params");
+      const bool discover =
+          params ? params->FindBool("discover").value_or(true) : true;
+      space.SetDiscoverTargets(discover);
       reply_ok(base::DictValue());
       return result;
     }
@@ -249,7 +285,7 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
     scoped_refptr<content::DevToolsAgentHost> host =
         content::DevToolsAgentHost::GetOrCreateFor(contents);
     base::DictValue body;
-    body.Set("targetInfo", TargetInfoFromHost(host.get()));
+    body.Set("targetInfo", MakeTargetInfo(host.get()));
     reply_ok(std::move(body));
     return result;
   }
@@ -271,7 +307,7 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
     scoped_refptr<content::DevToolsAgentHost> host =
         content::DevToolsAgentHost::GetOrCreateFor(contents);
     const std::string new_session =
-        space.devtools_client().AttachHost(std::move(host));
+        space.devtools_client().AttachHost(std::move(host), requester);
     if (new_session.empty()) {
       reply_err(kCdpInternalError, "Failed to attach to target");
       return result;
@@ -286,7 +322,7 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
     const base::DictValue* params = dict.FindDict("params");
     const std::string* sid =
         params ? params->FindString("sessionId") : nullptr;
-    if (!sid || !space.devtools_client().DetachSession(*sid)) {
+    if (!sid || !space.devtools_client().DetachSession(*sid, requester)) {
       reply_err(kCdpInternalError, "Session not found");
       return result;
     }
@@ -373,7 +409,7 @@ SpaceCdpResult HandleSpaceCdpMessage(Space& space, const std::string& cdp_json) 
   }
 
   // Unknown browser-level method — no compatibility layer (design §5.3).
-  reply_err(kCdpMethodNotFound, "Browser-level method not supported: " + *method);
+  reply_err(kCdpMethodNotFound, "'" + *method + "' wasn't found");
   return result;
 }
 

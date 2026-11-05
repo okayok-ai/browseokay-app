@@ -21,6 +21,14 @@ std::unique_ptr<views::View> CreateSpaceOverviewButton(
 // Shown while at least one agent socket is open. Click drops every socket.
 std::unique_ptr<views::View> CreateAgentConnectionButton();
 
+// Space Manager popup. Cmd+Shift+S and the File menu call this.
+void ShowSpaceOverview(BrowserWindowInterface* browser);
+// "Name this Space" prompt for the active Space window.
+void ShowNameSpacePrompt(BrowserWindowInterface* browser);
+void ToggleAskSidebar(BrowserWindowInterface* browser);
+std::unique_ptr<views::View> CreateAskSidebarButton(
+    BrowserWindowInterface* browser);
+
 }  // namespace browseokay
 
 #endif  // CHROME_BROWSER_BROWSEOKAY_UI_SPACE_OVERVIEW_VIEW_H_

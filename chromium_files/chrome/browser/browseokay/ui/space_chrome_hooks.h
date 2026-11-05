@@ -19,6 +19,17 @@ using SpaceConfirmFn = bool (*)(BrowserWindowInterface* browser,
 
 void SetSpaceConfirmFn(SpaceConfirmFn fn);
 
+// Side effect of a browseokay:// navigation. The browser view installs this.
+using BrowseokayLaunchFn = void (*)(BrowserWindowInterface* browser,
+                                    std::string_view tag);
+
+void SetBrowseokayLaunchFn(BrowseokayLaunchFn fn);
+// Runs now when a window and the hook exist. Otherwise keeps the tag until
+// the first browser view is ready.
+void NoteBrowseokayLaunch(BrowserWindowInterface* browser,
+                          std::string_view tag);
+void ConsumePendingBrowseokayLaunch(BrowserWindowInterface* browser);
+
 // False when the user cancels or the hook is not installed yet.
 bool AskSpaceConfirm(BrowserWindowInterface* browser,
                      std::u16string_view title,

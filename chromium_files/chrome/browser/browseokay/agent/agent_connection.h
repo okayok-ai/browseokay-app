@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_AGENT_AGENT_CONNECTION_H_
 #define CHROME_BROWSER_BROWSEOKAY_AGENT_AGENT_CONNECTION_H_
 
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <string>
@@ -43,7 +44,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   // IO thread. Invoked once, after Close() marks the connection closed.
   void SetClosedCallback(base::RepeatingClosure callback);
 
-  bool is_closed() const { return closed_; }
+  bool is_closed() const { return closed_.load(std::memory_order_acquire); }
 
   // SpaceDevToolsClient::Sink (DevTools delivers on UI):
   void OnCdpMessage(const std::string& json) override;
@@ -62,6 +63,10 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   void HandleLineOnUI(const std::string& line);
   void HandleCdpOnUI(const std::string& cdp_json);
   void PushCdpErrOnIO(const std::string& message, const std::string& code);
+  void SendErrorOnUI(int request_id,
+                     const std::string& message,
+                     const std::string& error_code);
+  void EnqueueWriteOnIO(std::string line);
   void BindToSpaceOnUI(Space* space);
   void UnbindFromSpaceOnUI();
   void EnqueueWrite(std::string line);
@@ -71,13 +76,20 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   std::unique_ptr<net::StreamSocket> socket_;
   raw_ptr<EgoCommandDispatcher> dispatcher_;
   scoped_refptr<base::SingleThreadTaskRunner> io_runner_;
-  raw_ptr<Space> bound_space_ = nullptr;
+  // UI thread only. Weak so closeTaskSpace/deleteSpaces/window close can
+  // erase the Space without leaving this connection with a dangling pointer.
+  // UnbindFromSpaceOnUI no-ops when the Space is gone (its sink list is gone
+  // with it); the connection never dereferences a weak pointer that is null.
+  base::WeakPtr<Space> bound_space_;
   std::string read_pending_;
   scoped_refptr<net::IOBuffer> read_buffer_;
   std::deque<std::string> write_queue_;
   scoped_refptr<net::DrainableIOBuffer> write_buffer_;
   bool writing_ = false;
-  bool closed_ = false;
+  // Peer half-closed (read returned 0). Writes still flush before Close().
+  bool read_eof_ = false;
+  // Read on the IO thread, written by Close() which may run on either thread.
+  std::atomic<bool> closed_{false};
   base::RepeatingClosure closed_callback_;
 
   // WeakPtr only used on the IO thread (factory constructed there via Start).

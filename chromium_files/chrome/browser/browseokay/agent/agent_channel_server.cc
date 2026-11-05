@@ -118,7 +118,16 @@ bool AgentChannelServer::Start(const base::FilePath& socket_path) {
 void AgentChannelServer::Stop() {
   running_ = false;
   weak_factory_.InvalidateWeakPtrs();
-  connections_.clear();
+  // Close() instead of dropping refs: each close posts a UI-thread unbind that
+  // holds its own ref, so SpaceDevToolsClient sinks are removed on the UI
+  // thread and no connection is destroyed with a live sink (kernel fix C2).
+  std::vector<scoped_refptr<AgentConnection>> open;
+  open.swap(connections_);
+  for (const auto& connection : open) {
+    if (connection) {
+      connection->Close();
+    }
+  }
   NotifyConnectionCount();
   accepted_socket_.reset();
   listen_socket_.reset();

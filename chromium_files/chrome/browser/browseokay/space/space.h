@@ -11,6 +11,7 @@
 #include "base/callback_list.h"
 #include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/values.h"
 
 class BrowserWindowInterface;
@@ -23,6 +24,7 @@ namespace browseokay {
 
 class SpaceDevToolsClient;
 class SpaceOverlayView;
+class SpaceTargetDiscovery;
 class UserControlTracker;
 
 // Window task phases. 1–4 match ego's task-list status ids
@@ -47,6 +49,11 @@ enum class SpaceDownloadBehavior {
 // listTaskSpaces reports "agentDelegatedToUser" while an agent-owned Space
 // is handed to the user (handoff or a permission prompt). That value is not
 // stored; it is derived from ownership + user_in_control.
+//
+// A Space is a window + registry entry, not a storage partition: every Space
+// of the same profile shares cookies and localStorage. Verified against ego
+// lite 0.6.2.5 behaviour (cookie/localStorage written in one task space are
+// visible in another), so one BrowserContext per profile matches ego.
 class Space {
  public:
   Space(int id,
@@ -76,14 +83,31 @@ class Space {
   TaskStatus task_status() const { return task_status_; }
   BrowserWindowInterface* browser() const { return browser_; }
 
+  // AgentConnection holds a WeakPtr: closing the window or deleteSpaces can
+  // erase the Space while a helper is still connected (kernel fix K1).
+  base::WeakPtr<Space> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
+
   // Set once the user accepts the close dialog, so the second close pass
   // (tabs draining) does not ask again.
   bool close_confirmed() const { return close_confirmed_; }
   void SetCloseConfirmed() { close_confirmed_ = true; }
 
-  // Ego's pinned-space close sentence. §5.4 has no pin bit, so this stays
-  // false and that sentence is not shown.
-  bool is_pinned() const;
+  // Agent close/delete removes the registry entry. Closing the window does not.
+  bool pending_removal() const { return pending_removal_; }
+  void SetPendingRemoval() { pending_removal_ = true; }
+
+  // Reattach after the window was closed and the Space stayed registered.
+  void AttachBrowser(BrowserWindowInterface* browser);
+
+  void SetDiscoverTargets(bool discover);
+
+  void SetTaskError(std::string message);
+  const std::string& task_error() const { return task_error_; }
+
+  // Real pin bit. Closing a pinned space asks "Close this pinned space?".
+  // Batch close skips pinned spaces.
+  bool is_pinned() const { return pinned_; }
+  void SetPinned(bool pinned);
 
   SpaceDevToolsClient& devtools_client();
   const SpaceDevToolsClient& devtools_client() const;
@@ -136,6 +160,9 @@ class Space {
   std::string profile_id_;
   std::string profile_name_;
   bool close_confirmed_ = false;
+  bool pinned_ = false;
+  bool pending_removal_ = false;
+  std::string task_error_;
   bool user_in_control_ = false;
   std::string user_in_control_reason_;
   std::string agent_task_state_;
@@ -148,8 +175,13 @@ class Space {
   // Owned by Space so AttachClient survives AgentConnection disconnect (§5.3).
   std::unique_ptr<SpaceDevToolsClient> devtools_client_;
   std::unique_ptr<UserControlTracker> user_control_tracker_;
+  std::unique_ptr<SpaceTargetDiscovery> target_discovery_;
   // View is parented under BrowserView contents; not owned here.
   raw_ptr<SpaceOverlayView> overlay_ = nullptr;
+
+  // Must be last: invalidates every AgentConnection's WeakPtr before the
+  // members above are torn down.
+  base::WeakPtrFactory<Space> weak_factory_{this};
 };
 
 }  // namespace browseokay
