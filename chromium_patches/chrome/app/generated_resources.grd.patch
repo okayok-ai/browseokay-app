@@ -1,8 +1,8 @@
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index 4d72289fef..4b72ba3937 100644
+index 4d72289fef..a967e26d90 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -16054,6 +16054,132 @@ Please help our engineers fix this problem. Tell us what happened right before y
+@@ -16054,6 +16054,135 @@ Please help our engineers fix this problem. Tell us what happened right before y
          <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
            New Window
          </message>
@@ -125,6 +125,9 @@ index 4d72289fef..4b72ba3937 100644
 +        </message>
 +        <message name="IDS_BROWSEOKAY_NAME_THIS_SPACE" desc="Dialog title and text field label for naming the current Space.">
 +          Name this space
++        </message>
++        <message name="IDS_BROWSEOKAY_SWITCH_SPACES_HINT" desc="Floating hint at the bottom of the full-page Space overview.">
++          Hold ⌥ and press S to switch Spaces quickly.
 +        </message>
 +        <message name="IDS_BROWSEOKAY_ASK" desc="Toolbar button and panel title for the local Ask sidebar.">
 +          Ask

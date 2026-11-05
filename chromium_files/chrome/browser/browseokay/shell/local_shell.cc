@@ -136,14 +136,29 @@ class TabWatch : public TabStripModelObserver {
       const TabStripSelectionChange& selection) override {
     (void)tab_strip_model;
     (void)selection;
-    if (const auto* insert = change.GetInsert()) {
-      for (const auto& added : insert->contents) {
-        Watch(added.contents);
+    // Each Get*() is a std::get on the delta variant and aborts on the wrong
+    // alternative (build is -fno-exceptions). Branch on type() first; a close
+    // arrives as kRemoved/kReplaced, not kInserted.
+    switch (change.type()) {
+      case TabStripModelChange::kInserted:
+        for (const auto& added : change.GetInsert()->contents) {
+          Watch(added.contents);
+        }
+        break;
+      case TabStripModelChange::kRemoved:
+        for (const auto& gone : change.GetRemove()->contents) {
+          collectors_.erase(gone.contents.get());
+        }
+        break;
+      case TabStripModelChange::kReplaced: {
+        const auto* replace = change.GetReplace();
+        collectors_.erase(replace->old_contents.get());
+        Watch(replace->new_contents);
+        break;
       }
-    } else if (const auto* remove = change.GetRemove()) {
-      for (const auto& gone : remove->contents) {
-        collectors_.erase(gone.contents.get());
-      }
+      case TabStripModelChange::kMoved:
+      case TabStripModelChange::kSelectionOnly:
+        break;
     }
   }
 

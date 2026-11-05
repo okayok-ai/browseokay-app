@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
+#include "cc/paint/paint_shader.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
@@ -33,51 +35,41 @@
 namespace browseokay {
 namespace {
 
-// Sampled from ego lite's floating control pill (legacy-ego-controller crop).
-constexpr SkColor kPillFill = SkColorSetRGB(0x3C, 0x3E, 0x40);
-constexpr SkColor kStatusBlue = SkColorSetRGB(0x8A, 0xB4, 0xF8);
-// hn-bottom's Take over plate is a gray step above the pill, not a light
-// chip. Pill center in that JPEG is (70,71,69); the plate away from the
-// glyphs is (100,100,98), about +30. The live capture darkens this plate
-// a few levels more than the pill, so the authored color sits a step
-// above the +30 shift onto kPillFill.
-constexpr SkColor kTakeOverFill = SkColorSetRGB(0x5E, 0x5F, 0x61);
+// ego lite 0.6.2.7 floating control pill. User screenshot
+// /tmp/browseokay-ui/ego-user-agent-chrome.webp measures 390x62 css, corner
+// 16, bottom margin 30.5, horizontally centered, two lines (task name on top,
+// state below), semi-transparent vertical gradient rgb(74,81,92) ->
+// rgb(33,58,90) over the blue agent chrome. The old 372x94.5 three-line pill
+// with a solid rgb(53,54,56) plate is replaced here.
+constexpr int kPillWidth = 390;
+constexpr int kPillHeight = 62;
+// Alpha is sampled from the screenshot; the blue gradient behind the pill
+// shows through at roughly 10%.
+constexpr SkColor kPillTop = SkColorSetARGB(0xE6, 0x4A, 0x51, 0x5C);
+constexpr SkColor kPillBottom = SkColorSetARGB(0xE6, 0x21, 0x3A, 0x5A);
+constexpr SkColor kStatusBlue = SkColorSetRGB(0x4A, 0x90, 0xF5);
+// Take over plate: ego 0.6.2.7 keeps the neutral gray chip at #535456, 81 px
+// tall at 2x (40.5 css), corner 12.
+constexpr SkColor kTakeOverFill = SkColorSetRGB(0x53, 0x54, 0x56);
 constexpr SkColor kTakeOverText = SK_ColorWHITE;
-// Stop is the pak word in the error red, not a filled capsule. hn-bottom.png
-// keeps pill gray (#696A67 in that JPEG) through the whole control; the only
-// red pixels are the glyphs. #F28B82 is the same palette entry ego stores at
-// 0xd73f4cc next to the status blue #8AB4F8 and green #81C995.
-constexpr SkColor kStopText = SkColorSetRGB(0xF2, 0x8B, 0x82);
+// Stop stays a red word on the pill, not a filled capsule (ego #F0675A).
+constexpr SkColor kStopText = SkColorSetRGB(0xF0, 0x67, 0x5A);
+// Kept for the (hidden) task-state label that used to be the third row.
 constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
-
-constexpr int kPillBottomMargin = 18;
+constexpr int kPillBottomMargin = 30;
 constexpr int kPillSideMargin = 24;
-// Take over's background helper is called with radius 12 (fmov s0, #12
-// at 0x4492a68). The plate in hn-bottom runs about y364..y444, 81 px at
-// 2x. Equal 13 dip insets painted 83 px; dropping one bottom dip left 82.
-// The plate is then painted one physical pixel short of the button.
-// Horizontal inset stays 10, matching the empty border at 0x4492898.
-// The Chinese label is not padded out to the English "Take over" width.
 constexpr int kButtonCornerRadius = 12;
 constexpr int kTakeOverInsetH = 10;
-constexpr int kTakeOverInsetTop = 13;
-constexpr int kTakeOverInsetBottom = 12;
-// The same crop's left edge matches a 48 px quarter-circle (24 dip). Its
-// two-line pill is y331..475, 145 px. Vertical insets and the title size
-// below are what make a two-line pill land on that height; a third line
-// only adds its own label.
-constexpr int kPillCornerRadius = 24;
-// Title cap in that crop is ~24 px (12 dip). Default UI is 13 px; +4 reaches
-// a cap near 12 dip. The status line stays the default size (~22 px ink).
-constexpr int kTitleSizeDelta = 4;
-// The bar paint site passes 28 dip, but hn-bottom's sparkle at the same
-// luminance threshold is 44 px and a 28 dip slot renders 38 px. 32 dip
-// scales that ink onto the crop.
-constexpr int kIconDip = 32;
-// Pause bars sit in their own 20 dip slot left of the sparkle. The slot
-// matches a 20-canvas pause glyph so the empty padding on its right,
-// plus the row gap, lands on the gap in hn-bottom.
-constexpr int kPauseSlotDip = 20;
+// 11/11 dip around a 13 px label lands on the 40.5 css plate.
+constexpr int kTakeOverInsetTop = 11;
+constexpr int kTakeOverInsetBottom = 11;
+constexpr int kPillCornerRadius = 16;
+// Title is the heavier white line; default UI is 13 px, +3 reads as ego's
+// ~16 px title against the 62 css pill.
+constexpr int kTitleSizeDelta = 2;
+// Ego 0.6.2.7 pill icons are ~24 css, inside a 62 css pill.
+constexpr int kIconDip = 24;
+constexpr int kPauseSlotDip = 16;
 
 // Straight left edge of ego-lite-hn-space-live.webp (y=280..700). The wash
 // runs x16..x46, 2px per stop, and the page itself starts at x48. Pak has
@@ -158,27 +150,25 @@ class PauseBarsView : public views::View {
 BEGIN_METADATA(PauseBarsView)
 END_METADATA
 
-// The two-line row at 14/15 dip insets measures 144 px. hn-bottom's band is
-// 145. Views layout is integer DIP, so the plate is painted one physical
-// pixel shorter than the view and the extra dip of the view is empty.
-// color() stays opaque so Label's subpixel DCHECK accepts the pill layer.
+// Semi-transparent vertical gradient plate, corner 16 (ego 0.6.2.7 pill).
 class PillBackground : public views::Background {
  public:
-  PillBackground() { set_color(kPillFill); }
-
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
-    const float scale = std::max(canvas->image_scale(), 1.f);
-    const float painted_height =
-        static_cast<float>(view->height()) - (1.f / scale);
-    if (painted_height <= 0.f || view->width() <= 0) {
+    if (view->width() <= 0 || view->height() <= 0) {
       return;
     }
+    const SkPoint points[2] = {SkPoint::Make(0.f, 0.f),
+                               SkPoint::Make(0.f, view->height())};
+    const SkColor4f colors[2] = {SkColor4f::FromColor(kPillTop),
+                                 SkColor4f::FromColor(kPillBottom)};
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setStyle(cc::PaintFlags::kFill_Style);
-    flags.setColor(kPillFill);
+    flags.setShader(cc::PaintShader::MakeLinearGradient(
+        points, colors, /*pos=*/nullptr, 2, SkTileMode::kClamp));
     canvas->DrawRoundRect(
-        gfx::RectF(0.f, 0.f, static_cast<float>(view->width()), painted_height),
+        gfx::RectF(0.f, 0.f, static_cast<float>(view->width()),
+                   static_cast<float>(view->height())),
         static_cast<float>(kPillCornerRadius), flags);
   }
 };
@@ -238,6 +228,27 @@ class SpaceEdgeView : public views::View {
       flags.setColor(color);
       canvas->DrawRoundRect(rect, radius, flags);
     }
+    // ego 0.6.2.7's agent chrome prints a white dot matrix over the blue
+    // wash. The tab strip/toolbar live outside this overlay (a browser frame
+    // change, not a chrome/browser/browseokay/ui change), so only the page
+    // edges get the dots here.
+    cc::PaintFlags dot;
+    dot.setAntiAlias(true);
+    dot.setStyle(cc::PaintFlags::kFill_Style);
+    dot.setColor(SkColorSetARGB(0x3D, 0xFF, 0xFF, 0xFF));
+    constexpr float kDotSpacing = 16.f;
+    constexpr float kDotRadius = 1.2f;
+    constexpr float kDotBand = 26.f;
+    for (float x = bounds.x() + 8.f; x < bounds.right(); x += kDotSpacing) {
+      for (float y = bounds.y() + 8.f; y < bounds.bottom(); y += kDotSpacing) {
+        const bool near_edge =
+            y < bounds.y() + kDotBand || y > bounds.bottom() - kDotBand ||
+            x < bounds.x() + kDotBand || x > bounds.right() - kDotBand;
+        if (near_edge) {
+          canvas->DrawCircle(gfx::PointF(x, y), kDotRadius, dot);
+        }
+      }
+    }
   }
 };
 
@@ -283,7 +294,7 @@ void StyleStopLabel(views::LabelButton* button) {
   // leave the theme gray, which disappears on the pill.
   button->SetTextColor(views::Button::STATE_DISABLED, kStopText);
   button->SetBackground(nullptr);
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 8)));
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 6)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
@@ -356,12 +367,11 @@ SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
   pill_->SetPaintToLayer();
   pill_->layer()->SetFillsBoundsOpaquely(false);
   pill_->SetBackground(std::make_unique<PillBackground>());
-  // hn-bottom's two-line pill is y331..475, 145 px. 14/15 dip insets
-  // measured 144. PillBackground paints one physical pixel less than the
-  // view, and Layout adds the dip that holds that pixel.
+  // Two lines only (ego 0.6.2.7): task name + state. setAgentTaskState is
+  // folded into the state line instead of adding a third row.
   auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal,
-      gfx::Insets::TLBR(14, 12, 15, 12), 8));
+      gfx::Insets::TLBR(8, 12, 8, 12), 8));
   row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 
   pill_->AddChildView(std::make_unique<PauseBarsView>());
@@ -426,18 +436,26 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
     title_label_->SetText(name);
   }
   if (status_label_) {
-    status_label_->SetText(StatusLineFor(space));
+    std::u16string status = StatusLineFor(space);
+    // ego 0.6.2.7 keeps the pill at two lines. A task sentence is appended
+    // to the state line (the old third line grew the pill to 189 px).
+    if (!space.agent_task_state().empty()) {
+      status.append(u" · ");
+      status.append(base::UTF8ToUTF16(space.agent_task_state()));
+    }
+    status_label_->SetText(status);
     status_label_->SetEnabledColor(StatusColorFor(space));
   }
   if (task_state_) {
-    const bool has_state = !space.agent_task_state().empty();
-    task_state_->SetVisible(has_state);
-    if (has_state) {
-      task_state_->SetText(base::UTF8ToUTF16(space.agent_task_state()));
-    }
+    task_state_->SetVisible(false);
   }
   if (status_ring_) {
-    status_ring_->SetPhase(RingPhaseFor(space));
+    // ego 0.6.2.7's running pill shows only pause bars + sparkle; the ring
+    // is kept for the done/failed mark.
+    const TaskRingPhase phase = RingPhaseFor(space);
+    status_ring_->SetPhase(phase);
+    status_ring_->SetVisible(phase == TaskRingPhase::kDone ||
+                             phase == TaskRingPhase::kFailed);
   }
   if (takeover_button_) {
     const bool ended = space.task_status() == TaskStatus::kDone ||
@@ -561,12 +579,11 @@ void SpaceOverlayView::Layout(PassKey) {
     border_->SetBoundsRect(bounds);
   }
   if (pill_ && pill_->GetVisible()) {
-    const gfx::Size preferred = pill_->GetPreferredSize();
-    const int max_width = std::max(120, bounds.width() - kPillSideMargin * 2);
-    const int width = std::min(preferred.width(), max_width);
-    // +1 dip is the slot for the physical pixel PillBackground leaves
-    // unpainted, so a 144 px row becomes 145.
-    const int height = std::max(preferred.height(), 48) + 1;
+    // ego 0.6.2.7: fixed 390x62 css, horizontally centered, 30.5 css above
+    // the page bottom. Narrow windows clamp the width but keep the height.
+    const int max_width = std::max(160, bounds.width() - kPillSideMargin * 2);
+    const int width = std::min(kPillWidth, max_width);
+    const int height = kPillHeight;
     const int x = bounds.x() + (bounds.width() - width) / 2;
     const int y = bounds.bottom() - height - kPillBottomMargin;
     UpdatePillChrome();

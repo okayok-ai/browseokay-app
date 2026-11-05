@@ -112,6 +112,7 @@ bool SpaceDevToolsClient::DetachSession(const std::string& session_id,
   }
   sessions_.erase(it);
   session_owners_.erase(session_id);
+  ForgetChildSessions(session_id);
   return true;
 }
 
@@ -123,6 +124,89 @@ bool SpaceDevToolsClient::IsSessionOwnedBy(const std::string& session_id,
                                            Sink* sink) const {
   Sink* owner = OwnerForSession(session_id);
   return !owner || owner == sink;
+}
+
+void SpaceDevToolsClient::NoteChildSession(
+    const std::string& child_session_id,
+    const std::string& root_session_id) {
+  if (child_session_id.empty() || root_session_id.empty() ||
+      child_session_id == root_session_id) {
+    return;
+  }
+  child_session_to_root_[child_session_id] = root_session_id;
+}
+
+void SpaceDevToolsClient::ForgetChildSession(
+    const std::string& child_session_id) {
+  child_session_to_root_.erase(child_session_id);
+  auto target = child_session_targets_.find(child_session_id);
+  if (target != child_session_targets_.end()) {
+    child_target_infos_.erase(target->second);
+    child_session_targets_.erase(target);
+  }
+}
+
+void SpaceDevToolsClient::ForgetChildSessions(
+    const std::string& root_session_id) {
+  std::vector<std::string> children;
+  for (const auto& [child, root] : child_session_to_root_) {
+    if (root == root_session_id) {
+      children.push_back(child);
+    }
+  }
+  for (const std::string& child : children) {
+    ForgetChildSession(child);
+  }
+}
+
+void SpaceDevToolsClient::AppendChildTargetInfos(base::ListValue* out) const {
+  for (const auto& [target_id, info] : child_target_infos_) {
+    out->Append(info.Clone());
+  }
+}
+
+std::optional<base::DictValue> SpaceDevToolsClient::ChildTargetInfo(
+    const std::string& target_id) const {
+  auto it = child_target_infos_.find(target_id);
+  if (it == child_target_infos_.end()) {
+    return std::nullopt;
+  }
+  return it->second.Clone();
+}
+
+std::optional<std::string> SpaceDevToolsClient::ChildSessionForTarget(
+    const std::string& target_id,
+    Sink* requester) const {
+  for (const auto& [session_id, session_target] : child_session_targets_) {
+    if (session_target != target_id) {
+      continue;
+    }
+    auto root = child_session_to_root_.find(session_id);
+    if (root == child_session_to_root_.end() ||
+        !IsSessionOwnedBy(root->second, requester)) {
+      return std::nullopt;
+    }
+    return session_id;
+  }
+  return std::nullopt;
+}
+
+bool SpaceDevToolsClient::DispatchToChildSession(
+    const std::string& session_id,
+    const std::string& json_message,
+    Sink* requester) {
+  auto it = child_session_to_root_.find(session_id);
+  if (it == child_session_to_root_.end()) {
+    return false;
+  }
+  content::DevToolsAgentHost* host = HostForSession(it->second);
+  if (!host || !IsSessionOwnedBy(it->second, requester)) {
+    return false;
+  }
+  // Keep the child sessionId in the payload; content routes the command to
+  // the nested DevToolsSession (this is what resumes a paused OOPIF).
+  host->DispatchProtocolMessage(this, base::as_byte_span(json_message));
+  return true;
 }
 
 content::DevToolsAgentHost* SpaceDevToolsClient::HostForSession(
@@ -182,9 +266,13 @@ void SpaceDevToolsClient::NoteDialogEvent(const std::string& session_id,
 }
 
 void SpaceDevToolsClient::ReplayOpenDialogs(const std::string& session_id) {
+  // A dialog can be owned by a child session; deliver through its root owner.
+  const auto child = child_session_to_root_.find(session_id);
+  const std::string root_session_id =
+      child == child_session_to_root_.end() ? session_id : child->second;
   for (const OpenDialog& dialog : open_dialogs_) {
     if (dialog.session_id == session_id) {
-      Deliver(dialog.json, session_id, session_id);
+      Deliver(dialog.json, session_id, root_session_id);
     }
   }
 }
@@ -197,6 +285,9 @@ void SpaceDevToolsClient::ForceDetachAll() {
   }
   sessions_.clear();
   session_owners_.clear();
+  child_session_to_root_.clear();
+  child_target_infos_.clear();
+  child_session_targets_.clear();
   open_dialogs_.clear();
 }
 
@@ -285,7 +376,55 @@ void SpaceDevToolsClient::DispatchProtocolMessage(
       }
       return root_session;
     }();
+    // Child flat sessions are allocated by content; remember child -> root so
+    // inbound commands (e.g. Runtime.runIfWaitingForDebugger) can be routed
+    // back. Attached/detached announcements also carry the child id.
+    if (!session_id.empty() && session_id != root_session &&
+        !sessions_.contains(session_id)) {
+      NoteChildSession(session_id, root_session);
+    }
     if (const std::string* method = dict.FindString("method")) {
+      if (*method == "Target.targetInfoChanged") {
+        // attachedToTarget fires before the OOPIF commits, so its url is
+        // empty; the changed event carries the final url/title the SDK needs
+        // for Target.getTargets lookups.
+        const base::DictValue* params = dict.FindDict("params");
+        const base::DictValue* info =
+            params ? params->FindDict("targetInfo") : nullptr;
+        const std::string* target_id = info ? info->FindString("targetId")
+                                            : nullptr;
+        const std::string* type = info ? info->FindString("type") : nullptr;
+        if (target_id &&
+            (child_target_infos_.contains(*target_id) ||
+             (type && *type == content::DevToolsAgentHost::kTypeFrame))) {
+          child_target_infos_[*target_id] = info->Clone();
+        }
+      } else if (*method == "Target.attachedToTarget" ||
+          *method == "Target.detachedFromTarget" ||
+          *method == "Target.targetDestroyed") {
+        const base::DictValue* params = dict.FindDict("params");
+        const std::string* child = params ? params->FindString("sessionId")
+                                          : nullptr;
+        if (child && *method == "Target.attachedToTarget") {
+          NoteChildSession(*child, root_session);
+          // Keep the announced targetInfo so Target.getTargets can list the
+          // OOPIF as type=iframe with its url, which is how the SDK finds it.
+          if (const base::DictValue* info = params->FindDict("targetInfo")) {
+            if (const std::string* target_id = info->FindString("targetId")) {
+              child_target_infos_[*target_id] = info->Clone();
+              child_session_targets_[*child] = *target_id;
+            }
+          }
+        } else if (child) {
+          ForgetChildSession(*child);
+        } else if (const std::string* target_id =
+                       params ? params->FindString("targetId") : nullptr) {
+          child_target_infos_.erase(*target_id);
+          std::erase_if(child_session_targets_, [&](const auto& entry) {
+            return entry.second == *target_id;
+          });
+        }
+      }
       if (IsAutomationSuppressed(session_id) &&
           *method == "Runtime.consoleAPICalled") {
         return;
@@ -335,6 +474,7 @@ void SpaceDevToolsClient::AgentHostClosed(
   if (!session_id.empty()) {
     sessions_.erase(session_id);
     session_owners_.erase(session_id);
+    ForgetChildSessions(session_id);
     std::erase_if(open_dialogs_, [&](const OpenDialog& dialog) {
       return dialog.session_id == session_id;
     });

@@ -61,17 +61,28 @@ void SpaceTargetDiscovery::OnTabStripModelChanged(
   if (!enabled_) {
     return;
   }
-  if (const TabStripModelChange::Insert* insert = change.GetInsert()) {
-    for (const auto& added : insert->contents) {
-      EmitCreated(added.contents);
+  // Get*() is a std::get on the change variant; with -fno-exceptions the wrong
+  // alternative aborts. Branch on type() before touching the payload.
+  switch (change.type()) {
+    case TabStripModelChange::kInserted:
+      for (const auto& added : change.GetInsert()->contents) {
+        EmitCreated(added.contents);
+      }
+      break;
+    case TabStripModelChange::kRemoved:
+      for (const auto& gone : change.GetRemove()->contents) {
+        EmitDestroyed(gone.contents);
+      }
+      break;
+    case TabStripModelChange::kReplaced: {
+      const TabStripModelChange::Replace* replace = change.GetReplace();
+      EmitDestroyed(replace->old_contents);
+      EmitCreated(replace->new_contents);
+      break;
     }
-  } else if (const TabStripModelChange::Remove* remove = change.GetRemove()) {
-    for (const auto& gone : remove->contents) {
-      EmitDestroyed(gone.contents);
-    }
-  } else if (const TabStripModelChange::Replace* replace = change.GetReplace()) {
-    EmitDestroyed(replace->old_contents);
-    EmitCreated(replace->new_contents);
+    case TabStripModelChange::kMoved:
+    case TabStripModelChange::kSelectionOnly:
+      break;
   }
 }
 

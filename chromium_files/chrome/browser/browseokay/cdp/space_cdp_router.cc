@@ -170,16 +170,32 @@ SpaceCdpResult HandleSpaceCdpMessage(
     return result;
   }
 
-  // Session-scoped messages → forward to attached host (content handles domains).
-  if (session_id.has_value() &&
-      space.devtools_client().HasSession(*session_id)) {
-    if (!space.devtools_client().IsSessionOwnedBy(*session_id, requester)) {
-      result.error_message = "No session with given id found";
-      result.error_code = ego_errors::kCdpSendFailed;
+  // Session-scoped messages: our own root sessions and content-allocated
+  // child sessions (OOPIF / flatten, see Target.attachedToTarget) both go to
+  // the host of their session. The child path is required: SDK auto-attach
+  // uses waitForDebuggerOnStart:true, so the paused OOPIF only resumes when
+  // its child session receives Runtime.runIfWaitingForDebugger.
+  if (session_id.has_value()) {
+    if (space.devtools_client().HasSession(*session_id)) {
+      if (!space.devtools_client().IsSessionOwnedBy(*session_id, requester)) {
+        result.error_message = "No session with given id found";
+        result.error_code = ego_errors::kCdpSendFailed;
+        return result;
+      }
+      space.devtools_client().DispatchToSession(*session_id, cdp_json);
+      result.ok = true;
       return result;
     }
-    space.devtools_client().DispatchToSession(*session_id, cdp_json);
-    result.ok = true;
+    if (space.devtools_client().DispatchToChildSession(*session_id, cdp_json,
+                                                       requester)) {
+      result.ok = true;
+      return result;
+    }
+    // Unknown session id (neither ours nor a known child): reject instead of
+    // falling through to the browser-level mini Target domain, which would
+    // answer a session command with the wrong domain's result.
+    result.error_message = "No session with given id found";
+    result.error_code = ego_errors::kCdpSendFailed;
     return result;
   }
 
@@ -254,6 +270,7 @@ SpaceCdpResult HandleSpaceCdpMessage(
         target_infos.Append(MakeTargetInfo(host.get()));
       }
     }
+    space.devtools_client().AppendChildTargetInfos(&target_infos);
     if (*method == "Target.setDiscoverTargets") {
       const base::DictValue* params = dict.FindDict("params");
       const bool discover =
@@ -279,7 +296,16 @@ SpaceCdpResult HandleSpaceCdpMessage(
     content::WebContents* contents =
         FindWebContentsByTargetId(space, *target_id);
     if (!contents) {
-      reply_err(kCdpInternalError, "No target with given id found");
+      // OOPIF iframe target announced by Target.attachedToTarget.
+      std::optional<base::DictValue> child_info =
+          space.devtools_client().ChildTargetInfo(*target_id);
+      if (!child_info.has_value()) {
+        reply_err(kCdpInternalError, "No target with given id found");
+        return result;
+      }
+      base::DictValue body;
+      body.Set("targetInfo", std::move(*child_info));
+      reply_ok(std::move(body));
       return result;
     }
     scoped_refptr<content::DevToolsAgentHost> host =
@@ -301,7 +327,18 @@ SpaceCdpResult HandleSpaceCdpMessage(
     content::WebContents* contents =
         FindWebContentsByTargetId(space, *target_id);
     if (!contents) {
-      reply_err(kCdpInternalError, "No target with given id found");
+      // Already flat-attached by content auto-attach: hand the SDK the existing
+      // child session id instead of opening a second client session (content
+      // allows one DevToolsSession per client per host).
+      std::optional<std::string> child_session =
+          space.devtools_client().ChildSessionForTarget(*target_id, requester);
+      if (!child_session.has_value()) {
+        reply_err(kCdpInternalError, "No target with given id found");
+        return result;
+      }
+      base::DictValue body;
+      body.Set("sessionId", std::move(*child_session));
+      reply_ok(std::move(body));
       return result;
     }
     scoped_refptr<content::DevToolsAgentHost> host =
