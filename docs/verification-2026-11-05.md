@@ -14,8 +14,11 @@ DMG 内是一个 `Browseokay/` 文件夹，`Browseokay.app` 与 518 个 dylib �
 | 产物 | `release/Browseokay-0.1.0.1-portable.dmg`（376M）/ `-portable-mac.zip`（330M） |
 | 安装 | 解压/挂载后把整个 `Browseokay/` 文件夹拖到 /Applications |
 | 首次启动 | 实测 178s（macOS 校验 519 个 Mach-O），之后 ~2s |
-| 安装副本 E2E | **6/6 PASS（194 断言）**，/Applications/Browseokay 上执行 |
-| 安装副本 smoke | **4/4 PASS**（kernel 首轮一次 flaky，单独复跑 26s PASS） |
+| 安装副本 E2E | **6/6 PASS（194 断言）**；独立复核（verify-harness §22）：另一份 /tmp 安装副本上同样 **6/6 PASS + observation PASS（51 断言）** |
+| 安装副本 smoke | **4/4 PASS**（kernel 26s / handoff 17s / ring 96s / control 9s；lead 首次安装时 kernel 曾一次 flaky，复跑通过） |
+| DMG/结构校验 | `hdiutil verify` VALID；`verify-bundle.sh --portable-dir` = **PASS 30 / WARN 2 / FAIL 0**（含 render smoke 三段：data/loopback/外网 https） |
+| 独立首启测量 | 161s（verify-harness）与 178s（lead）同量级；第二次启动 ~2s |
+| 签名状态 | adhoc/linker-signed；`codesign --deep --strict` 因 adhoc 报 resources 错误、`spctl` rejected（无 Developer ID/未公证，内部测试预期） |
 | 生成脚本 | `scripts/package-portable-dmg.sh` + `scripts/portable-README.txt` |
 
 为什么不是普通 .app：component 构建的 app 用 `@loader_path/../../..` 到「app 所在目录」找 dylib；
