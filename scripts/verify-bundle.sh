@@ -49,6 +49,7 @@ REQUIRE_SIGNED=0
 QUIET=0
 ALLOW_LEGACY_RPATHS=0
 SKIP_RENDER=0
+PORTABLE_DIR=""
 EXPECTED_VERSION_PREFIX="${BROWSEOKAY_EXPECTED_VERSION_PREFIX:-0.1.}"
 
 log() { [[ "$QUIET" == "1" ]] || printf '%s\n' "$*"; }
@@ -72,9 +73,14 @@ WARN=0
 
 usage() {
   cat >&2 <<'EOF'
-Usage: scripts/verify-bundle.sh [--app PATH] [--skip-launch] [--require-signed]
+Usage: scripts/verify-bundle.sh [--app PATH | --portable-dir DIR] [--skip-launch]
+                                [--skip-render] [--require-signed]
+                                [--allow-legacy-rpaths]
                                 [--expected-version-prefix 0.1.] [--quiet]
   --app PATH                 .app to verify (default: out/Dist, then release DMG mount, then out/Release)
+  --portable-dir DIR         portable layout: DIR contains Browseokay.app plus the
+                             runtime *.dylib siblings (this is the ONLY supported
+                             component distribution form; app alone is not movable)
   --skip-launch              skip the "app --version" launch test
   --require-signed           fail on ad-hoc / unsigned bundle
   --allow-legacy-rpaths      downgrade out-of-bundle LC_RPATH entries to WARN
@@ -95,6 +101,7 @@ while [[ $# -gt 0 ]]; do
     --require-signed) REQUIRE_SIGNED=1; shift ;;
     --allow-legacy-rpaths) ALLOW_LEGACY_RPATHS=1; shift ;;
     --skip-render) SKIP_RENDER=1; shift ;;
+    --portable-dir) PORTABLE_DIR="$2"; shift 2 ;;
     --expected-version-prefix) EXPECTED_VERSION_PREFIX="$2"; shift 2 ;;
     --quiet) QUIET=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -111,12 +118,22 @@ if [[ -z "$APP" ]]; then
     APP="$RELEASE_DIR/Browseokay.app"
   fi
 fi
+if [[ -n "$PORTABLE_DIR" ]]; then
+  [[ -d "$PORTABLE_DIR" ]] || {
+    printf '[verify] ERROR: portable dir not found: %s\n' "$PORTABLE_DIR" >&2
+    exit 2
+  }
+  PORTABLE_DIR="$(cd "$PORTABLE_DIR" && pwd)"
+  APP="$PORTABLE_DIR/Browseokay.app"
+fi
 [[ -d "$APP" ]] || {
   printf '[verify] ERROR: app not found: %s\n' "$APP" >&2
   exit 2
 }
 [[ "$APP" == /* ]] || APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
 
+SCAN_ALLOWED_ROOT=""
+[[ -n "$PORTABLE_DIR" ]] && SCAN_ALLOWED_ROOT="$PORTABLE_DIR"
 PLIST="$APP/Contents/Info.plist"
 MAIN_EXEC_DIR="$APP/Contents/MacOS"
 RUNTIME_HELPER="$APP/Contents/Helpers/browseokay-agent"
@@ -146,6 +163,18 @@ for path in "$PLIST" "$MAIN_EXEC" "$APP/Contents/Frameworks"; do
 done
 [[ -x "$MAIN_EXEC" ]] && ok "main executable is executable" || fail "main executable is not executable: $MAIN_EXEC"
 
+if [[ -n "$PORTABLE_DIR" ]]; then
+  PORTABLE_DYLIB_COUNT="$(find "$PORTABLE_DIR" -maxdepth 1 -name '*.dylib' -type f | wc -l | tr -d ' ')"
+  if [[ "$PORTABLE_DYLIB_COUNT" -gt 0 ]]; then
+    ok "portable layout: $PORTABLE_DYLIB_COUNT sibling dylib(s) next to Browseokay.app"
+    if [[ "$PORTABLE_DYLIB_COUNT" -lt 100 ]]; then
+      warn "suspiciously few sibling dylibs ($PORTABLE_DYLIB_COUNT); component build normally ships 500+"
+    fi
+  else
+    fail "portable layout: no *.dylib siblings next to $APP (install the whole folder, not just the .app)"
+  fi
+fi
+
 if [[ "$BUNDLE_ID" == "ai.okayok.browseokay" ]]; then
   ok "CFBundleIdentifier = $BUNDLE_ID"
 else
@@ -167,7 +196,7 @@ fi
 section "self-containment (otool dependencies + LC_RPATH)"
 SCAN_REPORT="$(mktemp "${TMPDIR:-/tmp}/browseokay-verify-otool.XXXXXX")"
 trap 'rm -f "$SCAN_REPORT"' EXIT
-python3 - "$APP" >"$SCAN_REPORT" <<'PY'
+python3 - "$APP" "$SCAN_ALLOWED_ROOT" >"$SCAN_REPORT" <<'PY'
 """Scan every Mach-O in the bundle.
 
 Prints TSV:  MACHO <count>
@@ -180,8 +209,10 @@ import subprocess
 import sys
 
 app = os.path.abspath(sys.argv[1])
+allowed_root = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else ""
 contents = os.path.join(app, "Contents")
 contents_prefix = contents + os.sep
+allowed_prefix = (allowed_root + os.sep) if allowed_root else ""
 
 
 def run(args):
@@ -278,7 +309,11 @@ for macho in machos:
         resolved = resolve(rp, macho)
         if not resolved:
             continue
-        if resolved != contents and not resolved.startswith(contents_prefix):
+        inside_app = resolved == contents or resolved.startswith(contents_prefix)
+        inside_portable = bool(allowed_prefix) and (
+            resolved == allowed_root or resolved.startswith(allowed_prefix)
+        )
+        if not inside_app and not inside_portable:
             print("BAD_RPATH\t%s\t%s\t%s" % (rel, rp, resolved))
 PY
 
@@ -428,15 +463,19 @@ elif [[ -x "$MAIN_EXEC" ]]; then
   LAUNCH_LOG="$(mktemp "${TMPDIR:-/tmp}/browseokay-launch.XXXXXX")"
   ( cd /tmp && "$MAIN_EXEC" --version >"$LAUNCH_LOG" 2>&1 ) &
   LAUNCH_PID=$!
+  LAUNCH_MAX=60
+  # Portable layout: the first launch validates 500+ Mach-O files (observed up
+  # to ~178s on a cold install). Allow up to 6 minutes before failing.
+  [[ -n "$PORTABLE_DIR" ]] && LAUNCH_MAX=720
   LAUNCH_WAIT=0
-  while kill -0 "$LAUNCH_PID" 2>/dev/null && [[ "$LAUNCH_WAIT" -lt 60 ]]; do
+  while kill -0 "$LAUNCH_PID" 2>/dev/null && [[ "$LAUNCH_WAIT" -lt "$LAUNCH_MAX" ]]; do
     sleep 0.5
     LAUNCH_WAIT=$((LAUNCH_WAIT + 1))
   done
   if kill -0 "$LAUNCH_PID" 2>/dev/null; then
     kill -9 "$LAUNCH_PID" 2>/dev/null || true
     wait "$LAUNCH_PID" 2>/dev/null || true
-    fail "app did not exit within 30s of --version"
+    fail "app did not exit within $((LAUNCH_MAX / 2))s of --version (cold portable first launch can take minutes; re-run after warmup if this is a cold copy)"
   else
     LAUNCH_STATUS=0
     wait "$LAUNCH_PID" 2>/dev/null || LAUNCH_STATUS=$?
@@ -478,7 +517,9 @@ else
   ) &
   RENDER_APP_PID=$!
   RSOCK_OK=0
-  for _ in $(seq 1 120); do
+  RSOCK_TRIES=120
+  [[ -n "$PORTABLE_DIR" ]] && RSOCK_TRIES=600
+  for _ in $(seq 1 "$RSOCK_TRIES"); do
     if [[ -S "$RSOCK" ]]; then RSOCK_OK=1; break; fi
     kill -0 "$RENDER_APP_PID" 2>/dev/null || break
     sleep 0.5
@@ -648,7 +689,9 @@ SMOKE_JS
       ) &
       RENDER_HELPER_PID=$!
       RENDER_WAIT=0
-      while kill -0 "$RENDER_HELPER_PID" 2>/dev/null && [[ "$RENDER_WAIT" -lt 240 ]]; do
+      RENDER_MAX=240
+      [[ -n "$PORTABLE_DIR" ]] && RENDER_MAX=600
+      while kill -0 "$RENDER_HELPER_PID" 2>/dev/null && [[ "$RENDER_WAIT" -lt "$RENDER_MAX" ]]; do
         sleep 0.5
         RENDER_WAIT=$((RENDER_WAIT + 1))
       done
@@ -703,6 +746,9 @@ printf '  PASS: %d   WARN: %d   FAIL: %d\n' "$PASS" "$WARN" "$FAIL"
 printf '  app:     %s\n' "$APP"
 printf '  runtime: %s\n' "$(du -sh "$RUNTIME_HELPER" 2>/dev/null | awk '{print $1}')"
 printf '  node:    %s\n' "${NODE_VERSION:-missing}"
+if [[ -n "$PORTABLE_DIR" ]]; then
+  printf '  portable dir: %s (%s sibling dylibs)\n' "$PORTABLE_DIR" "${PORTABLE_DYLIB_COUNT:-?}"
+fi
 if [[ "$FAIL" != "0" ]]; then
   printf 'verify-bundle: FAILED\n'
   exit 1
