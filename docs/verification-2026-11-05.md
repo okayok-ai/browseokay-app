@@ -69,6 +69,16 @@ fixture/命令用 `out/Release`(component) app 正常。结论：**fallback 产�
 `release/_invalid-fallback-render-defect/`（勿发）。下一步需要定位非 component 构建的
 网络/IPC 差异（或改回 component 的其他分发形态），属于未完成项。
 
+**23:40 关键诊断（指向 out/Dist 构建产物损坏/不一致，而非源码逻辑）**：
+- 在 out/Dist app 里用 `data:` 页面执行 `fetch('http://127.0.0.1:18888/')`：**立刻 `Failed to fetch`**，
+  且自建 Node 日志服务器**没有收到这个请求**（renderer→network service 的 URLLoaderFactory 链路不通）；
+- 但**浏览器发起的导航请求能到达服务器**（服务器日志有 `GET /`），响应回来后 renderer 永不 commit；
+- 对比 out/Release 同页面/同服务器：fetch 与导航都正常。
+- 即：renderer 侧网络接口（mojom/URLLoaderFactory）绑定失败，而浏览器侧 URLRequest 可用 →
+  高度怀疑该 out/Dist 目录里的目标文件**混入了不一致的 mojom/生成代码**（此前该目录经历过中断构建和
+  两个 ninja 并发写入）。因此已启动**全新目录 out/Dist2 的干净重建**（同一 args，2026-11-05 23:30 起，
+  ETA 2–3h），重建后先跑 `verify-bundle` render smoke 再决定是否打包。
+
 **23:25 追加排除实验**（均未改变结论）：
 - 视觉确认：out/Dist 打开本地 fixture 时地址栏是 URL、tab 标题「无标题」、页面纯白、
   刷新按钮为停止态 —— 导航真的卡住，不是 CDP-only 问题；
