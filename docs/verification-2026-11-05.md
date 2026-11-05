@@ -1,8 +1,27 @@
 # 验收报告 — 2026-11-05（内核修复 + helper + 打包 + UI 对齐）
 
-对应产物：`release/Browseokay-0.1.0.1-selfcontained.dmg`（359M，sha256 `4a4a1466…9e7b0e`），
-构建快照 `libchrome_dll.dylib` 19:23:25（sha256 `2f571ffe…954f8b`），即 UI 对齐版；
-该构建上官方 E2E 基线 6/6（194 断言）+ observation PASS。
+对应产物：**`release/Browseokay-0.1.0.1-portable.dmg`（376M，sha256 `3baa8353…a7018f`）
+与 `release/Browseokay-0.1.0.1-portable-mac.zip`（330M，sha256 `ae519c72…6eab7d`）**。
+构建来源：`out/Release` component 构建（`libchrome_dll` 19:23:25），**保留 out/Release 同级布局**：
+DMG 内是一个 `Browseokay/` 文件夹，`Browseokay.app` 与 518 个 dylib 同级。安装 = 整个文件夹拖到
+/Applications；首次启动 macOS 校验约 178s，之后约 2s。该形态在 /Applications 安装副本上实测：
+**官方 E2E 6/6 PASS + observation PASS + phase1 smoke 4/4**（见 §2.2）。
+
+## 2.2 可分发形态：portable 文件夹（已验证）
+
+| 项 | 结果 |
+|---|---|
+| 产物 | `release/Browseokay-0.1.0.1-portable.dmg`（376M）/ `-portable-mac.zip`（330M） |
+| 安装 | 解压/挂载后把整个 `Browseokay/` 文件夹拖到 /Applications |
+| 首次启动 | 实测 178s（macOS 校验 519 个 Mach-O），之后 ~2s |
+| 安装副本 E2E | **6/6 PASS（194 断言）**，/Applications/Browseokay 上执行 |
+| 安装副本 smoke | **4/4 PASS**（kernel 首轮一次 flaky，单独复跑 26s PASS） |
+| 生成脚本 | `scripts/package-portable-dmg.sh` + `scripts/portable-README.txt` |
+
+为什么不是普通 .app：component 构建的 app 用 `@loader_path/../../..` 到「app 所在目录」找 dylib；
+把 dylib 塞进 `Contents/Frameworks`（--self-contained）或改 rpath 会让 http(s) 导航不提交；
+非 component 构建（out/Dist）在 renderer→network 链路上失败（ERR_BLOCKED_BY_CLIENT，详见 §2.1）。
+portable 布局保留编译输出的原始相对位置，是唯一在真机验证可用的分发形态。
 
 ## 1. 本轮改动
 
