@@ -1,23 +1,117 @@
 #!/usr/bin/env node
 /**
- * Phase 1 browseokay-browser CLI — ego-compatible surface:
- *   browseokay-browser nodejs [--sdk-path <path>] [-e <script>]
- *   browseokay-browser skill [--sdk-path <path>]
+ * Browseokay browser helper CLI — ego-compatible agent entry point:
+ *   browseokay-browser nodejs [--sdk-path <index.js>] [-e <script>] [< script.js]
+ *   browseokay-browser skill  [--sdk-path <index.js>]
  *   browseokay-browser -h | --help | -v | --version
  *
- * Faithful: same subcommands agents use with ego-browser (subset needed for SDK).
- * Import/upgrade product commands deferred until packaging matches App (document).
+ * The upstream entry Skill runs `ego-browser nodejs` / `ego-browser skill`
+ * without a flag, so both subcommands resolve the SDK themselves:
+ *   --sdk-path > BROWSEOKAY_SDK_PATH > bundle next to this helper.
+ * See helper/sdk-resolver.mjs and browseokay-agent/docs/ego-browser-skill-command.md.
+ *
+ * import/upgrade product commands are deferred until packaging matches the app.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import vm from "node:vm";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { connectAgentChannel } from "./agent-channel-client.mjs";
 import { installEgoBindings } from "./ego-bindings.mjs";
+import {
+  ensureSdkInstalled,
+  resolveSdkPath,
+  resolveSkillGuide,
+} from "./sdk-resolver.mjs";
+import { compileUserScript } from "./user-script.mjs";
 
-const HELPER_VERSION = "0.0.1-phase1";
+const HELPER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const HELPER_VERSION = "0.1.0";
+
+const USAGE = `Usage:
+  browseokay-browser nodejs [--sdk-path <index.js>] [-e <script>] < script.js
+  browseokay-browser skill [--sdk-path <index.js>]
+  browseokay-browser help
+  browseokay-browser --version
+`;
+
+function printHelp() {
+  process.stdout.write(`browseokay-browser ${HELPER_VERSION}
+
+${USAGE}
+Commands:
+  nodejs [--sdk-path <index.js>] [-e <script>]
+        Run a browser script. The script is read from stdin when -e is not
+        given. The SDK bundle is resolved automatically (--sdk-path, then
+        BROWSEOKAY_SDK_PATH, then the bundle shipped beside this helper).
+  skill [--sdk-path <index.js>]
+        Print the usage guide for this browser version. Resolution is the same
+        as for nodejs, so the guide always matches the runtime.
+
+Global Options:
+  --sdk-path <path>          Explicit SDK index.js (overrides automatic lookup)
+  -e, --eval <script>        Script text instead of stdin
+  --help, -h                 Show help
+  --version, -v              Show helper version
+
+Environment:
+  BROWSEOKAY_SDK_PATH        SDK index.js for development (debug-sdk override)
+  BROWSEOKAY_AGENT_SOCK      AgentChannel socket (default:
+                             ~/Library/Application Support/Browseokay/agent.sock)
+  BROWSEOKAY_RPC_TIMEOUT_MS  RPC timeout in milliseconds (default 30000)
+
+Phase 1 notes:
+  - Implements the ego-compatible nodejs/skill entry for AgentChannel.
+  - Requires a running Browseokay.app (AgentChannel socket).
+  - import/upgrade product commands are not part of Phase 1.
+`);
+}
+
+/**
+ * @param {string[]} argv
+ * @returns {{ _: string[], help?: boolean, version?: boolean, sdkPath?: string, eval?: string }}
+ */
+function parseArgs(argv) {
+  const args = argv.slice(2);
+  /** @type {{ _: string[], help?: boolean, version?: boolean, sdkPath?: string, eval?: string }} */
+  const out = { _: [] };
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "-h" || arg === "--help") {
+      out.help = true;
+    } else if (arg === "-v" || arg === "--version") {
+      out.version = true;
+    } else if (arg === "--sdk-path") {
+      const value = args[++i];
+      if (value === undefined || value.startsWith("-")) {
+        throw new Error("Missing value for --sdk-path");
+      }
+      out.sdkPath = value;
+    } else if (arg.startsWith("--sdk-path=")) {
+      out.sdkPath = arg.slice("--sdk-path=".length);
+    } else if (arg === "-e" || arg === "--eval") {
+      const value = args[++i];
+      if (value === undefined) throw new Error("Missing value for -e/--eval");
+      out.eval = value;
+    } else if (arg.startsWith("--eval=")) {
+      out.eval = arg.slice("--eval=".length);
+    } else if (arg.startsWith("-") && arg !== "-") {
+      throw new Error(`Unknown option: ${arg}`);
+    } else {
+      out._.push(arg);
+    }
+  }
+  return out;
+}
+
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 function defaultSocketPath() {
   if (process.env.BROWSEOKAY_AGENT_SOCK) {
@@ -36,193 +130,187 @@ function defaultSocketPath() {
   return path.join(os.homedir(), ".browseokay", "agent.sock");
 }
 
-function printHelp() {
-  process.stdout.write(`browseokay-browser
-
-Usage:
-  browseokay-browser help
-  browseokay-browser skill [--sdk-path <index.js>]
-  browseokay-browser nodejs --sdk-path <index.js> [-e <script>]
-  browseokay-browser nodejs --sdk-path <index.js> < script.js
-
-Phase 1 notes:
-  - Implements ego-compatible nodejs/skill entry for Browseokay AgentChannel.
-  - Requires Browseokay.app AgentChannel socket (or BROWSEOKAY_AGENT_SOCK).
-  - import/upgrade product commands: not in Phase 1 (use ego lite App for those).
-
-Global Options:
-  --help, -h                 Show help
-  --version, -v              Show helper version
-  --sdk-path <path>          Path to ego-browser SDK index.js
-`);
+/**
+ * @param {string | undefined} explicitPath
+ * @returns {{ path: string, source: "sdk-path" | "debug-sdk" | "bundled", tried: string[] }}
+ */
+function resolveSdk(explicitPath) {
+  return resolveSdkPath({
+    explicitPath,
+    envPath: process.env.BROWSEOKAY_SDK_PATH,
+    helperDir: HELPER_DIR,
+  });
 }
 
-function parseArgs(argv) {
-  const args = argv.slice(2);
-  /** @type {Record<string, string | boolean>} */
-  const out = { _: [] };
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === "-h" || a === "--help") out.help = true;
-    else if (a === "-v" || a === "--version") out.version = true;
-    else if (a === "--sdk-path") {
-      out.sdkPath = args[++i];
-    } else if (a === "-e" || a === "--eval") {
-      out.eval = args[++i];
-    } else if (a.startsWith("-")) {
-      throw new Error(`Unknown option: ${a}`);
-    } else {
-      /** @type {string[]} */ (out._).push(a);
-    }
-  }
-  return out;
-}
-
-async function readStdin() {
-  const chunks = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-async function loadSdk(sdkPath) {
-  const resolved = path.resolve(sdkPath);
-  if (!fs.existsSync(resolved)) {
-    throw new Error(`SDK not found: ${resolved}`);
-  }
-  return import(pathToFileURL(resolved).href);
-}
-
+/**
+ * @param {Record<string, unknown>} opts
+ * @returns {Promise<number>}
+ */
 async function runNodejs(opts) {
-  const sdkPath = opts.sdkPath;
-  if (!sdkPath || typeof sdkPath !== "string") {
-    throw new Error("nodejs requires --sdk-path <index.js>");
+  const source =
+    typeof opts.eval === "string" ? opts.eval : await readStdin();
+  if (source.trim() === "") {
+    process.stderr.write("nodejs: empty script\n");
+    process.stderr.write(USAGE);
+    return 2;
   }
 
-  const socketPath = defaultSocketPath();
-  const client = await connectAgentChannel(socketPath);
+  // Compile before touching the browser so syntax diagnostics do not depend on
+  // a running app (native-sdk-lifecycle-requirement.md "Syntax diagnostics").
+  let script;
+  try {
+    script = compileUserScript(source);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      process.stderr.write(`${error.message}\n`);
+      return 1;
+    }
+    throw error;
+  }
+
+  const resolved = resolveSdk(opts.sdkPath);
+
+  const client = await connectAgentChannel(defaultSocketPath());
   const installed = installEgoBindings(client, {
     currentVersion: HELPER_VERSION,
   });
-
-  const sdk = await loadSdk(sdkPath);
-  if (typeof sdk.installEgoSdk === "function") {
-    sdk.installEgoSdk(globalThis);
-  }
-
-  const source =
-    typeof opts.eval === "string" ? opts.eval : await readStdin();
-
-  let disposeSdk = async () => {};
-  if (typeof sdk.disposeEgoSdk === "function") {
-    disposeSdk = () => sdk.disposeEgoSdk();
-  }
-
+  /** @type {Record<string, unknown> | null} */
+  let sdk = null;
+  let exitCode = 0;
   try {
-    // Phase 1: evaluate user script as classic async body (ego embeds Node similarly).
-    // Syntax errors: report message; V8 may attach line/column on the Error.
-    const wrapped = `(async () => {\n${source}\n})()`;
-    const script = new vm.Script(wrapped, {
-      filename: "browseokay-browser-user-script.js",
-    });
+    sdk = await import(pathToFileURL(resolved.path).href);
+    // Importing the SDK already calls installEgoSdk() (src/index.ts); calling it
+    // again only re-emits the update notice. Only older builds need the fallback.
+    ensureSdkInstalled(sdk);
     await script.runInThisContext({ displayErrors: true });
-  } catch (err) {
-    if (err instanceof SyntaxError) {
-      process.stderr.write(`SyntaxError: ${err.message}\n`);
-      process.exitCode = 1;
-    } else {
-      throw err;
-    }
+  } catch (error) {
+    writeRuntimeError(error);
+    exitCode = 1;
   } finally {
     try {
-      await disposeSdk();
+      if (sdk && typeof sdk.disposeEgoSdk === "function") {
+        await sdk.disposeEgoSdk();
+      }
     } catch {
-      /* ignore */
+      /* the host must not fail teardown because the SDK dispose failed */
     }
     installed.dispose();
     client.close();
   }
+  return exitCode;
 }
 
-async function runSkill(opts) {
-  // Prefer SDK-bundled guide when --sdk-path given; else print short Phase-1 note.
-  if (opts.sdkPath) {
-    const sdkPath = path.resolve(String(opts.sdkPath));
-    const skillBody = path.resolve(
-      path.dirname(sdkPath),
-      "../../skill-body/SKILL.md",
-    );
-    // dist/out/index.js → package/ego-browser/skill-body
-    const candidates = [
-      path.resolve(path.dirname(sdkPath), "../skill-body/SKILL.md"),
-      path.resolve(path.dirname(sdkPath), "../../skill-body/SKILL.md"),
-      path.resolve(
-        path.dirname(sdkPath),
-        "../../../package/ego-browser/skill-body/SKILL.md",
-      ),
-    ];
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        const text = fs.readFileSync(candidate, "utf8");
-        process.stdout.write(
-          `[browseokay-browser:skill] ego-browser usage guide (phase1 pass-through)\n\n`,
-        );
-        process.stdout.write(text);
-        if (!text.endsWith("\n")) process.stdout.write("\n");
-        process.stdout.write(`[browseokay-browser:skill] end of guide\n`);
-        return;
-      }
-    }
-  }
-  process.stdout.write(
-    `[browseokay-browser:skill] Phase 1: pass --sdk-path to a built ego-browser index.js to print the upstream usage guide.\n`,
+/**
+ * @param {unknown} error
+ */
+function writeRuntimeError(error) {
+  process.stderr.write(
+    `${error instanceof Error ? error.stack || error.message : String(error)}\n`,
   );
+}
+
+/**
+ * @param {Record<string, unknown>} opts
+ * @returns {number}
+ */
+function runSkill(opts) {
+  const resolved = resolveSdk(opts.sdkPath);
+  const guide = resolveSkillGuide(resolved.path, process.platform);
+  if (resolved.source !== "bundled") {
+    // Contract: one extra line so a developer notices the runtime override.
+    process.stdout.write(
+      `[ego-browser:skill] source=${resolved.source} dir=${path.dirname(guide.path)} (override, not the bundled guide)\n`,
+    );
+  }
+  return writeGuide(guide.path);
+}
+
+/**
+ * Write the bundled guide to stdout unchanged (the build already added the
+ * version header and end line). See docs/ego-browser-skill-command.md.
+ * @param {string} guidePath
+ * @returns {number}
+ */
+function writeGuide(guidePath) {
+  const text = fs.readFileSync(guidePath, "utf8");
+  process.stdout.write(text);
+  return 0;
+}
+
+/**
+ * @param {string} message
+ * @param {boolean} [withUsage]
+ * @returns {number}
+ */
+function usageError(message, withUsage = true) {
+  process.stderr.write(`${message}\n`);
+  if (withUsage) process.stderr.write(USAGE);
+  return 2;
+}
+
+/**
+ * @param {string[]} positionals
+ * @returns {number | null} exit code when the positionals are invalid
+ */
+function rejectExtraPositionals(command, positionals) {
+  if (positionals.length <= 1) return null;
+  const extra = positionals.slice(1).join(" ");
+  return usageError(`${command}: unexpected argument(s): ${extra}`);
 }
 
 async function main() {
   let opts;
   try {
     opts = parseArgs(process.argv);
-  } catch (err) {
-    process.stderr.write(String(err instanceof Error ? err.message : err) + "\n");
-    process.exitCode = 2;
-    return;
+  } catch (error) {
+    return usageError(error instanceof Error ? error.message : String(error));
   }
 
   if (opts.help) {
     printHelp();
-    return;
+    return 0;
   }
   if (opts.version) {
     process.stdout.write(`browseokay-browser ${HELPER_VERSION}\n`);
-    return;
+    return 0;
   }
 
-  const positional = /** @type {string[]} */ (opts._);
-  const cmd = positional[0] || "help";
+  const positionals = opts._;
+  const command = positionals[0] || "help";
 
-  if (cmd === "help") {
+  if (command === "help") {
+    if (positionals.length > 1) {
+      return usageError(`help: unexpected argument(s): ${positionals.slice(1).join(" ")}`);
+    }
     printHelp();
-    return;
+    return 0;
   }
-  if (cmd === "skill") {
-    await runSkill(opts);
-    return;
+  if (command === "skill") {
+    const invalid = rejectExtraPositionals("skill", positionals);
+    if (invalid !== null) return invalid;
+    return runSkill(opts);
   }
-  if (cmd === "nodejs") {
-    await runNodejs(opts);
-    return;
+  if (command === "nodejs") {
+    const invalid = rejectExtraPositionals("nodejs", positionals);
+    if (invalid !== null) return invalid;
+    return runNodejs(opts);
   }
 
-  process.stderr.write(`Unknown command: ${cmd}\n`);
-  printHelp();
-  process.exitCode = 2;
+  process.stderr.write(`Unknown command: ${command}\n`);
+  process.stderr.write(USAGE);
+  return 2;
 }
 
-main().catch((err) => {
-  process.stderr.write(
-    (err instanceof Error ? err.stack || err.message : String(err)) + "\n",
-  );
-  process.exitCode = 1;
-});
+main()
+  .then((code) => {
+    process.exitCode = code ?? 0;
+  })
+  .catch((error) => {
+    if (error && typeof error === "object" && typeof error.exitCode === "number") {
+      process.stderr.write(`${error.message}\n`);
+      process.exitCode = error.exitCode;
+      return;
+    }
+    writeRuntimeError(error);
+    process.exitCode = 1;
+  });

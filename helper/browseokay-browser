@@ -1,13 +1,41 @@
 #!/usr/bin/env bash
-# Phase 1 launcher — mirrors ego-browser Helper entry (JS façade, not libnode).
+# Phase 1 launcher — the Browseokay.app helper entry (JS façade, not libnode).
+#
+# The app ships its own Node runtime next to this script:
+#   Browseokay.app/Contents/Helpers/browseokay-agent/{node,browseokay-browser,cli.mjs,...}
+# so the shipped helper must never depend on a system-wide `node`. A PATH node is
+# only a development fallback.
 set -euo pipefail
+
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-if [[ -n "${BROWSEOKAY_NODE:-}" ]]; then
-  NODE="$BROWSEOKAY_NODE"
-elif command -v node >/dev/null 2>&1; then
-  NODE="$(command -v node)"
-else
-  echo "browseokay-browser: node not found (set BROWSEOKAY_NODE)" >&2
+
+resolve_node() {
+  # Explicit developer/test override wins (used by helper tests and packaging).
+  if [[ -n "${BROWSEOKAY_NODE:-}" ]]; then
+    printf '%s\n' "$BROWSEOKAY_NODE"
+    return 0
+  fi
+  # Bundled runtime from the app (Contents/Helpers/browseokay-agent/node).
+  if [[ -x "$ROOT/node" ]]; then
+    printf '%s\n' "$ROOT/node"
+    return 0
+  fi
+  # Development fallback for a checkout without a bundled runtime.
+  if command -v node >/dev/null 2>&1; then
+    command -v node
+    return 0
+  fi
+  return 1
+}
+
+if ! NODE="$(resolve_node)"; then
+  cat >&2 <<EOF
+browseokay-browser: no Node.js runtime found.
+  Expected the bundled runtime at: $ROOT/node
+  (Browseokay.app ships it at Contents/Helpers/browseokay-agent/node.)
+For a development checkout, install Node.js on PATH or set BROWSEOKAY_NODE to a Node binary.
+EOF
   exit 127
 fi
+
 exec "$NODE" "$ROOT/cli.mjs" "$@"

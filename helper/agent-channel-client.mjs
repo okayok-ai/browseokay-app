@@ -4,19 +4,79 @@
  *
  * Faithful agent-facing behavior: methods map 1:1 to ego.*; no redesign.
  * Transport differs from ego lite (UDS JSON vs mach/Mojo) — documented deviation.
+ *
+ * Failure semantics required by browseokay-agent/docs/native-bindings-api.md:
+ *   - request timeout     -> reject with error_code EGO_OPERATION_FAILED
+ *   - host disconnect     -> reject every pending request with
+ *                            error_code EGO_TASK_HOST_DISCONNECTED
+ *   - CDP write on a dead -> throw TypeError EGO_CDP_CHANNEL_UNAVAILABLE
+ *     channel
  */
 
 import net from "node:net";
 import { EventEmitter } from "node:events";
 
+export const DEFAULT_RPC_TIMEOUT_MS = 30_000;
+const RPC_TIMEOUT_ENV_VARS = Object.freeze([
+  "BROWSEOKAY_RPC_TIMEOUT_MS",
+  "EGO_BROWSER_RESPONSE_TIMEOUT_MS",
+]);
+
+/**
+ * Reject-style error carrying an ego error_code.
+ * @param {string} message
+ * @param {string} errorCode
+ * @returns {Error}
+ */
+export function egoChannelError(message, errorCode) {
+  const error = new Error(message);
+  /** @type {any} */ (error).error_code = errorCode;
+  return error;
+}
+
+/**
+ * TypeError thrown when the native CDP channel is gone (documented behavior of
+ * ego.sendCDPMessage when the CDP channel is not connected).
+ * @param {string} [message]
+ * @returns {TypeError}
+ */
+export function cdpChannelUnavailableError(
+  message = "CDP channel is not connected",
+) {
+  const error = new TypeError(message);
+  /** @type {any} */ (error).error_code = "EGO_CDP_CHANNEL_UNAVAILABLE";
+  return error;
+}
+
+/**
+ * Resolve the RPC timeout. Explicit option > BROWSEOKAY_RPC_TIMEOUT_MS >
+ * EGO_BROWSER_RESPONSE_TIMEOUT_MS (upstream env var) > 30s.
+ * @param {number | undefined} explicit
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {number}
+ */
+export function resolveRpcTimeoutMs(explicit, env = process.env) {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+  for (const name of RPC_TIMEOUT_ENV_VARS) {
+    const raw = env?.[name];
+    if (raw === undefined || raw === "") continue;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return DEFAULT_RPC_TIMEOUT_MS;
+}
+
 /**
  * @param {string} socketPath
+ * @param {{ timeoutMs?: number }} [options]
  * @returns {Promise<AgentChannelClient>}
  */
-export function connectAgentChannel(socketPath) {
+export function connectAgentChannel(socketPath, options = {}) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ path: socketPath });
-    const client = new AgentChannelClient(socket);
+    const client = new AgentChannelClient(socket, options);
 
     const onError = (err) => {
       cleanup();
@@ -37,26 +97,45 @@ export function connectAgentChannel(socketPath) {
 }
 
 export class AgentChannelClient extends EventEmitter {
-  /** @param {import('node:net').Socket} socket */
-  constructor(socket) {
+  /**
+   * @param {import('node:net').Socket} socket
+   * @param {{ timeoutMs?: number }} [options]
+   */
+  constructor(socket, options = {}) {
     super();
     this._socket = socket;
     this._nextId = 1;
+    /** @type {Map<number, { resolve: (value: unknown) => void, reject: (error: Error) => void, timer: NodeJS.Timeout }>} */
     this._pending = new Map();
     this._buffer = "";
     this._closed = false;
+    this.timeoutMs = resolveRpcTimeoutMs(options.timeoutMs);
 
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => this._onData(chunk));
-    socket.on("error", (err) => this.emit("error", err));
+    // Keep a socket error from re-entering the host as an uncaught EventEmitter
+    // "error" event: it is surfaced to pending callers through the close path.
+    socket.on("error", (err) => {
+      this._lastError = err;
+      this.emit("channelError", err);
+    });
     socket.on("close", () => {
       this._closed = true;
-      for (const [, pending] of this._pending) {
-        pending.reject(new Error("AgentChannel closed"));
-      }
-      this._pending.clear();
+      this._rejectAllPending(
+        egoChannelError(
+          "Task host disconnected (AgentChannel closed)",
+          "EGO_TASK_HOST_DISCONNECTED",
+        ),
+      );
       this.emit("close");
     });
+  }
+
+  /** @returns {boolean} */
+  isClosed() {
+    return (
+      this._closed || this._socket.destroyed || this._socket.writable === false
+    );
   }
 
   /**
@@ -64,10 +143,16 @@ export class AgentChannelClient extends EventEmitter {
    * @param {string} method
    * @param {unknown[]} [params]
    * @param {{ spaceId?: number | null }} [opts]
+   * @returns {Promise<unknown>}
    */
   call(method, params = [], opts = {}) {
-    if (this._closed) {
-      return Promise.reject(new Error("AgentChannel closed"));
+    if (this.isClosed()) {
+      return Promise.reject(
+        egoChannelError(
+          "Task host disconnected (AgentChannel closed)",
+          "EGO_TASK_HOST_DISCONNECTED",
+        ),
+      );
     }
     const id = this._nextId++;
     /** @type {Record<string, unknown>} */
@@ -80,36 +165,106 @@ export class AgentChannelClient extends EventEmitter {
     }
     const payload = JSON.stringify(body) + "\n";
     return new Promise((resolve, reject) => {
-      this._pending.set(id, { resolve, reject });
-      this._socket.write(payload, (err) => {
-        if (err) {
-          this._pending.delete(id);
-          reject(err);
-        }
+      const timer = setTimeout(() => {
+        if (!this._pending.has(id)) return;
+        this._pending.delete(id);
+        reject(
+          egoChannelError(
+            `RPC timed out after ${this.timeoutMs}ms: ${method}`,
+            "EGO_OPERATION_FAILED",
+          ),
+        );
+      }, this.timeoutMs);
+      this._pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+        timer,
       });
+      try {
+        this._socket.write(payload, (err) => {
+          if (!err) return;
+          const pending = this._pending.get(id);
+          if (!pending) return;
+          this._pending.delete(id);
+          pending.reject(
+            egoChannelError(
+              `AgentChannel write failed: ${err.message}`,
+              "EGO_TASK_HOST_DISCONNECTED",
+            ),
+          );
+        });
+      } catch (err) {
+        const pending = this._pending.get(id);
+        if (!pending) return;
+        this._pending.delete(id);
+        pending.reject(
+          egoChannelError(
+            `AgentChannel write failed: ${err instanceof Error ? err.message : String(err)}`,
+            "EGO_TASK_HOST_DISCONNECTED",
+          ),
+        );
+      }
     });
   }
 
   /**
    * Send raw CDP JSON string scoped to selected space (browser assigns space).
-   * Phase 1: match ego sendCDPMessage — fire-and-forget; errors via push cdpErr.
+   * Match ego sendCDPMessage: fire-and-forget; browser-side failures arrive via
+   * push cdpErr. A dead local channel throws TypeError as documented.
    * @param {string} cdpJson
    * @param {number | null} spaceId
    */
   sendCdp(cdpJson, spaceId) {
-    if (this._closed) {
-      throw new Error("AgentChannel closed");
+    if (this.isClosed()) {
+      throw cdpChannelUnavailableError(
+        "CDP channel is not connected (AgentChannel closed)",
+      );
     }
     const msg = { cdp: cdpJson };
     if (spaceId != null) {
       msg.space = spaceId;
     }
-    this._socket.write(JSON.stringify(msg) + "\n");
+    try {
+      this._socket.write(JSON.stringify(msg) + "\n", (err) => {
+        if (err) {
+          this.emit(
+            "cdpErr",
+            `CDP send failed: ${err.message}`,
+            "EGO_CDP_CHANNEL_UNAVAILABLE",
+          );
+        }
+      });
+    } catch (err) {
+      throw cdpChannelUnavailableError(
+        `CDP channel is not connected: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   close() {
     this._closed = true;
+    this._rejectAllPending(
+      egoChannelError(
+        "Task host disconnected (AgentChannel closed)",
+        "EGO_TASK_HOST_DISCONNECTED",
+      ),
+    );
     this._socket.destroy();
+  }
+
+  /** @param {Error} error */
+  _rejectAllPending(error) {
+    for (const [, pending] of this._pending) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+    }
+    this._pending.clear();
   }
 
   /** @param {string} chunk */
@@ -124,7 +279,7 @@ export class AgentChannelClient extends EventEmitter {
       try {
         msg = JSON.parse(line);
       } catch {
-        this.emit("error", new Error(`Invalid AgentChannel JSON: ${line}`));
+        this.emit("channelError", new Error(`Invalid AgentChannel JSON: ${line}`));
         continue;
       }
       this._dispatch(msg);

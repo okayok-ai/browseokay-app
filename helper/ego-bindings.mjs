@@ -5,7 +5,8 @@
  * Process-level useTaskSpace (same as ego) — no Phase-2 multi-connection redesign.
  */
 
-import { invalidArgument, egoRejectError } from "./ego-errors.mjs";
+import { invalidArgument } from "./ego-errors.mjs";
+import { cdpChannelUnavailableError } from "./agent-channel-client.mjs";
 
 /**
  * @param {import('./agent-channel-client.mjs').AgentChannelClient} client
@@ -20,9 +21,13 @@ export function installEgoBindings(client, options = {}) {
   /** @type {((msg: string, code: string) => void) | null} */
   let onSendCdpError = null;
 
+  // Native callbacks must be delivered through the Node event loop (a
+  // macrotask), not a microtask: scripts rely on being able to await other
+  // work first. See native-bindings-api.md "All async callbacks are bounced
+  // through the Node event loop before JS is invoked."
   const bounce = (fn) => {
     if (typeof fn !== "function") return;
-    queueMicrotask(() => {
+    setImmediate(() => {
       try {
         fn();
       } catch {
@@ -38,6 +43,11 @@ export function installEgoBindings(client, options = {}) {
   client.on("cdpErr", (message, code) => {
     const cb = onSendCdpError;
     bounce(() => cb && cb(String(message), String(code)));
+  });
+  // Channel death rejects pending RPCs; CDP has no pending map, so surface it
+  // through the documented local send-failure callback.
+  client.on("channelError", () => {
+    /* pending requests are rejected by the client's close path */
   });
 
   function requireArity(name, args, expected) {
@@ -62,6 +72,24 @@ export function installEgoBindings(client, options = {}) {
 
   async function call(method, params) {
     return client.call(method, params, { spaceId: selectedSpaceId });
+  }
+
+  /**
+   * Shared local CDP failure behaviour. When the caller registered
+   * onSendCDPMessageError the failure is reported there (documented path for
+   * local send failures); otherwise it is thrown so the caller is not silently
+   * failed, matching ego's TypeError for an unavailable channel.
+   * @param {string} message
+   * @param {string} code
+   * @param {Error} error
+   */
+  function reportCdpSendFailure(message, code, error) {
+    const cb = onSendCdpError;
+    if (typeof cb === "function") {
+      bounce(() => cb(message, code));
+      return;
+    }
+    throw error;
   }
 
   /** @type {Record<string, unknown>} */
@@ -99,14 +127,12 @@ export function installEgoBindings(client, options = {}) {
         throw invalidArgument("createTaskSpace: name must be non-empty");
       }
       if (arguments.length === 2) {
-        if (
-          profileId !== undefined &&
-          profileId !== null &&
-          typeof profileId !== "string"
-        ) {
+        // "profileId is present but not a string" is a TypeError even when the
+        // caller passes null/undefined explicitly (native-bindings-api.md).
+        if (typeof profileId !== "string") {
           throw invalidArgument("createTaskSpace: profileId must be string");
         }
-        return call("createTaskSpace", [name, profileId ?? ""]);
+        return call("createTaskSpace", [name, profileId]);
       }
       return call("createTaskSpace", [name]);
     },
@@ -173,12 +199,16 @@ export function installEgoBindings(client, options = {}) {
       try {
         return await call("snapshot", arguments.length === 1 ? [opts] : []);
       } catch (err) {
+        // Never mask a browser-supplied error_code (e.g.
+        // EGO_TASK_HOST_DISCONNECTED) with EGO_SNAPSHOT_FAILED.
         if (err && typeof err === "object" && "error_code" in err) {
           throw err;
         }
         const message =
           err instanceof Error ? err.message : String(err ?? "snapshot failed");
-        throw egoRejectError(message, "EGO_SNAPSHOT_FAILED");
+        const wrapped = new Error(message);
+        /** @type {any} */ (wrapped).error_code = "EGO_SNAPSHOT_FAILED";
+        throw wrapped;
       }
     },
 
@@ -195,6 +225,18 @@ export function installEgoBindings(client, options = {}) {
       try {
         client.sendCdp(message, selectedSpaceId);
       } catch (err) {
+        const unavailable =
+          err &&
+          typeof err === "object" &&
+          /** @type {any} */ (err).error_code === "EGO_CDP_CHANNEL_UNAVAILABLE";
+        if (unavailable) {
+          reportCdpSendFailure(
+            err instanceof Error ? err.message : String(err),
+            "EGO_CDP_CHANNEL_UNAVAILABLE",
+            /** @type {Error} */ (err),
+          );
+          return undefined;
+        }
         const code =
           selectedSpaceId == null
             ? "EGO_TASK_SPACE_NOT_SELECTED"

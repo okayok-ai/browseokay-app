@@ -12,6 +12,12 @@ import fs from "node:fs";
  */
 export function startFakeAgentChannelServer(options) {
   const socketPath = options.socketPath;
+  // Tests use this to hold responses open (timeout / disconnect / pending).
+  const responseDelayMs = Number(options.responseDelayMs) || 0;
+  // Methods that are received but never answered (pending-request tests).
+  const holdMethods = new Set(options.holdMethods || []);
+  /** @type {Set<import('node:net').Socket>} */
+  const sockets = new Set();
   try {
     fs.unlinkSync(socketPath);
   } catch {
@@ -30,9 +36,21 @@ export function startFakeAgentChannelServer(options) {
   const selected = new Map();
 
   const server = net.createServer((socket) => {
+    sockets.add(socket);
     selected.set(socket, null);
     let buf = "";
     socket.setEncoding("utf8");
+    if (responseDelayMs > 0) {
+      // Hold every server->client frame so tests can exercise timeouts and
+      // disconnect-with-pending without changing the handler logic.
+      const rawWrite = socket.write.bind(socket);
+      /** @type {any} */ (socket).write = (chunk, encoding, callback) => {
+        setTimeout(() => {
+          if (!socket.destroyed) rawWrite(chunk, encoding, callback);
+        }, responseDelayMs);
+        return true;
+      };
+    }
     socket.on("data", (chunk) => {
       buf += chunk;
       let idx;
@@ -43,7 +61,10 @@ export function startFakeAgentChannelServer(options) {
         handleLine(socket, JSON.parse(line));
       }
     });
-    socket.on("close", () => selected.delete(socket));
+    socket.on("close", () => {
+      sockets.delete(socket);
+      selected.delete(socket);
+    });
   });
 
   function reply(socket, id, r) {
@@ -201,6 +222,7 @@ export function startFakeAgentChannelServer(options) {
     if (typeof msg.id !== "number" || typeof msg.m !== "string") return;
     const id = msg.id;
     const method = msg.m;
+    if (holdMethods.has(method)) return;
     const params = Array.isArray(msg.p) ? msg.p : [];
     // Prefer per-request space (from helper useTaskSpace) over create/claim sticky.
     if (typeof msg.space === "number") {
@@ -386,8 +408,14 @@ export function startFakeAgentChannelServer(options) {
         server,
         socketPath,
         spaces,
+        sockets,
+        /** Simulate the browser host dying: every open AgentChannel drops. */
+        dropConnections: () => {
+          for (const socket of sockets) socket.destroy();
+        },
         close: () =>
           new Promise((res) => {
+            for (const socket of sockets) socket.destroy();
             server.close(() => {
               try {
                 fs.unlinkSync(socketPath);

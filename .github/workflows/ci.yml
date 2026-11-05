@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helper-tests:
+    name: helper unit tests (${{ matrix.os }} / node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: ["22"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax-check helper modules
+        run: |
+          for file in helper/*.mjs; do node --check "$file"; done
+          node --check helper/cli.mjs
+          bash -n helper/browseokay-browser
+          bash -n scripts/verify-patches.sh
+
+      - name: Helper unit tests
+        # Tests use only Node built-ins (node:test/assert/net/fs/...) and the
+        # in-repo fake AgentChannel server; no npm install is required.
+        run: node --test helper/tests/*.mjs
+
+  patch-verify:
+    name: patch protocol (static)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify chromium_patches export protocol
+        run: bash scripts/verify-patches.sh --static
+
+  patch-verify-deep:
+    # A full `git apply --check --3way` + round-trip run needs the Chromium
+    # checkout with BASE_COMMIT. Hosted runners do not have it, so this job is
+    # opt-in: register a self-hosted macOS runner and set the repository
+    # variable BROWSEOKAY_CHROMIUM_SRC to that runner's chromium/src path.
+    name: patch protocol (deep, self-hosted)
+    if: ${{ vars.BROWSEOKAY_CHROMIUM_SRC != '' }}
+    runs-on: [self-hosted, macOS]
+    env:
+      CHROMIUM_SRC: ${{ vars.BROWSEOKAY_CHROMIUM_SRC }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify patches against BASE_COMMIT (read-only)
+        run: bash scripts/verify-patches.sh --require-deep
