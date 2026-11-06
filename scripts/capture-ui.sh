@@ -53,6 +53,11 @@ UI_SUITE_LABEL=""
 UI_BOOT_TIMEOUT=500
 UI_SKIP_OVERVIEW=0
 UI_KEEP_UDD=0
+UI_CHROME_W=1252
+UI_CHROME_H=836
+UI_BOOKMARK_BAR=1
+UI_CHROME_POS_X=20
+UI_CHROME_POS_Y=60
 UI_CUR_PID=""
 UI_CUR_UDD=""
 UI_CUR_SOCK=""
@@ -82,6 +87,9 @@ Usage: capture-ui.sh [options]
   --boot-timeout SEC   app boot/socket wait for --ui-suite (default: 500)
   --skip-overview      --ui-suite: skip the Space overview scene
   --keep-udd           --ui-suite: keep the isolated profile for debugging
+  --chrome-size WxH    --ui-suite: agent window size in css (default: 1252x836,
+                       matching the ego reference 2504x1673 @2x)
+  --no-bookmark-bar    --ui-suite: do not toggle the bookmarks bar (default on)
   -h, --help           this help
 
 Screenshots are written to OUT as TARGET-LABEL-N-SLUG.png; a JSON manifest
@@ -151,6 +159,17 @@ while (($#)); do
       ;;
     --keep-udd)
       UI_KEEP_UDD=1
+      shift
+      ;;
+    --chrome-size)
+      vl_need_arg "$@"
+      UI_CHROME_W="${2%%x*}"
+      UI_CHROME_H="${2##*x}"
+      [[ "$UI_CHROME_W" =~ ^[0-9]+$ && "$UI_CHROME_H" =~ ^[0-9]+$ ]] || vl_die "--chrome-size expects WxH, got: $2"
+      shift 2
+      ;;
+    --no-bookmark-bar)
+      UI_BOOKMARK_BAR=0
       shift
       ;;
     --min-size)
@@ -600,6 +619,48 @@ end tell
   return 0
 }
 
+# Match the ego reference framing: 1252x836 css (2504x1673 @2x) with the
+# browser window as wide as possible, and (for the blue-chrome comparison)
+# the bookmarks bar visible. Both steps are best effort.
+ui_setup_agent_window() { # pid width_css height_css
+  local pid="$1" w="$2" h="$3" out
+  [[ -n "$pid" ]] || return 1
+  out="$(osascript -e "
+tell application \"System Events\"
+  set targetProc to first process whose unix id is $pid
+  set frontmost of targetProc to true
+  delay 0.5
+  tell targetProc
+    set targetWindow to missing value
+    repeat with win in windows
+      try
+        if (name of win as string) contains \"example\" then
+          set targetWindow to win
+          exit repeat
+        end if
+      end try
+    end repeat
+    if targetWindow is missing value then
+      set targetWindow to window 1
+    end if
+    set position of targetWindow to {$UI_CHROME_POS_X, $UI_CHROME_POS_Y}
+    set size of targetWindow to {$w, $h}
+    if $UI_BOOKMARK_BAR is 1 then
+      keystroke \"b\" using {command down, shift down}
+    end if
+    return \"ok\"
+  end tell
+end tell
+" 2>&1 || true)"
+  if [[ "$out" != "ok" ]]; then
+    vl_log "WARNING: could not resize agent window (${w}x${h}): $(printf '%s' "$out" | head -1)"
+    return 1
+  fi
+  sleep 1
+  vl_log "ui-suite: agent window framed at ${w}x${h} css (position $UI_CHROME_POS_X,$UI_CHROME_POS_Y, bookmark bar=$UI_BOOKMARK_BAR)"
+  return 0
+}
+
 ui_write_manifest() { # rowsfile dest base-label
   local rows="$1" dest="$2" label="$3"
   "$NODE" -e '
@@ -760,7 +821,8 @@ SCENE_EOF
   fi
   grep -q "SCENE_OK" "$OUT/.ui-suite-helper.log" ||
     vl_log "WARNING: helper scene output missing SCENE_OK (continuing)"
-  sleep 2
+  ui_setup_agent_window "$ui_pid" "$UI_CHROME_W" "$UI_CHROME_H" || true
+  sleep 0.8
 
   local chrome_line chrome_meta winw
   if chrome_line="$(ui_wait_window "$ui_pid" "example" 20)"; then

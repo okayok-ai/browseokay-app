@@ -4,6 +4,7 @@
 #   2) observation helpers
 #   3) phase1 smoke 4 个（kernel / handoff / ring / control）
 #   4) UI 三张对比图（任务 pill / Space 全页概览 / agent 控制态 chrome）
+#   5) 蓝 chrome 像素校验（对 agent-chrome 顶部蓝条采样，断言偏蓝或与 ego 参照色差达标）
 #
 # 每一步自己起停隔离 app（switch + per-UDD socket + --no-proxy-server），失败不中断，
 # 最后汇总 PASS/FAIL 与 summary 路径。UI 截图由 capture-ui.sh --ui-suite 负责造场景。
@@ -52,7 +53,8 @@ Usage: run-ui-acceptance.sh --app PATH [options]
   -h, --help         this help
 
 Steps (each launches its own isolated app instance):
-  E2E baseline 6 cases, observation helpers, smoke x4, UI suite (pill/overview/chrome)
+  E2E baseline 6 cases, observation helpers, smoke x4, UI suite (pill/overview/chrome),
+  blue-chrome pixel gate (top chrome band vs ego reference)
 USAGE
 }
 
@@ -167,7 +169,7 @@ record_step() {
 # 1) E2E baseline 6 cases
 # ---------------------------------------------------------------------------
 E2E_LOG="$OUT/e2e.log"
-log_stamp "step 1/4: E2E baseline 6 cases (boot-timeout ${BOOT_TIMEOUT}s)"
+log_stamp "step 1/5: E2E baseline 6 cases (boot-timeout ${BOOT_TIMEOUT}s)"
 rm -f /tmp/browseokay-e2e/summary.json
 set +e
 "$SCRIPT_DIR/run-ego-e2e.sh" --app "$APP_BIN" --cli "$CLI_INPUT" --boot-timeout "$BOOT_TIMEOUT" >"$E2E_LOG" 2>&1
@@ -187,7 +189,7 @@ fi
 # 2) observation helpers
 # ---------------------------------------------------------------------------
 OBS_LOG="$OUT/observation.log"
-log_stamp "step 2/4: observation helpers"
+log_stamp "step 2/5: observation helpers"
 rm -f /tmp/browseokay-e2e/summary.json
 set +e
 "$SCRIPT_DIR/run-ego-e2e.sh" --app "$APP_BIN" --cli "$CLI_INPUT" \
@@ -211,7 +213,7 @@ if ((SKIP_SMOKES)); then
   record_step "smoke-4" "SKIP" "-"
 else
   SMOKE_LOG="$OUT/smokes.log"
-  log_stamp "step 3/4: smoke x4 (kernel/handoff/ring/control)"
+  log_stamp "step 3/5: smoke x4 (kernel/handoff/ring/control)"
   set +e
   "$SCRIPT_DIR/run-smokes.sh" --app "$APP_BIN" --boot-timeout "$BOOT_TIMEOUT" >"$SMOKE_LOG" 2>&1
   SMOKE_RC=$?
@@ -235,7 +237,7 @@ if ((SKIP_UI)); then
   record_step "ui-3-shots" "SKIP" "-"
 else
   UI_LOG="$OUT/ui-suite.log"
-  log_stamp "step 4/4: UI acceptance screenshots (pill / overview / agent chrome)"
+  log_stamp "step 4/5: UI acceptance screenshots (pill / overview / agent chrome)"
   set +e
   "$SCRIPT_DIR/capture-ui.sh" --ui-suite "$APP_BUNDLE" --cli "$CLI_INPUT" \
     --label "$LABEL" --out "$OUT" --boot-timeout "$BOOT_TIMEOUT" >"$UI_LOG" 2>&1
@@ -247,6 +249,29 @@ else
     tail -40 "$UI_LOG" >&2 || true
     record_step "ui-3-shots" "FAIL" "$UI_LOG"
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# 5) blue-chrome pixel gate
+# ---------------------------------------------------------------------------
+BLUE_SHOT="$OUT/ui-$LABEL-agent-chrome.png"
+if ((SKIP_UI)); then
+  record_step "blue-chrome" "SKIP" "-"
+elif [[ -f "$BLUE_SHOT" ]]; then
+  BLUE_LOG="$OUT/blue-chrome.log"
+  log_stamp "step 5/5: blue-chrome pixel gate"
+  set +e
+  "$SCRIPT_DIR/check-blue-chrome.sh" --shot "$BLUE_SHOT" --json >"$BLUE_LOG" 2>&1
+  BLUE_RC=$?
+  set -e
+  if [[ $BLUE_RC -eq 0 ]]; then
+    record_step "blue-chrome" "PASS" "$BLUE_LOG"
+  else
+    tail -40 "$BLUE_LOG" >&2 || true
+    record_step "blue-chrome" "FAIL" "$BLUE_LOG"
+  fi
+else
+  record_step "blue-chrome" "FAIL" "$BLUE_SHOT (missing)"
 fi
 
 # ---------------------------------------------------------------------------
