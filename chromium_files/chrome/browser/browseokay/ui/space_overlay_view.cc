@@ -13,6 +13,7 @@
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/ego_task_icons.h"
+#include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
 #include "chrome/grit/generated_resources.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -475,6 +476,9 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
   show_border_ = GlassFrameEnabled() && space.ownership() == "agent" &&
                  !space.user_in_control() &&
                  space.task_status() == TaskStatus::kRunning;
+  // agent 0.6.2.7 chrome wash: only while this window is agent-owned.
+  SetAgentChrome(space.browser(),
+                 space.ownership() == "agent" && !space.user_in_control());
   if (border_) {
     border_->SetVisible(show_border_);
   }
@@ -560,6 +564,9 @@ void SpaceOverlayView::SyncBoundsToParent() {
     return;
   }
   SetBoundsRect(parent()->GetLocalBounds());
+  if (Space* space = SpaceService::GetInstance()->FindSpace(space_id_)) {
+    SyncAgentChrome(space->browser());
+  }
 }
 
 void SpaceOverlayView::UpdatePillChrome() {

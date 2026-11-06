@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/task/bind_post_task.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 #include "chrome/browser/browseokay/cdp/space_target_discovery.h"
@@ -14,8 +15,14 @@
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/render_view_host.h"
+#include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 
 namespace browseokay {
 
@@ -253,6 +260,45 @@ content::WebContents* Space::ActiveWebContents() const {
   }
   TabStripModel* model = browser_->GetTabStripModel();
   return model ? model->GetActiveWebContents() : nullptr;
+}
+
+void Space::CaptureThumbnail(
+    gfx::Size size,
+    base::OnceCallback<void(const SkBitmap&)> callback) {
+  content::WebContents* contents = ActiveWebContents();
+  content::RenderViewHost* render_view_host =
+      contents && contents->GetPrimaryMainFrame()
+          ? contents->GetPrimaryMainFrame()->GetRenderViewHost()
+          : nullptr;
+  content::RenderWidgetHost* render_widget_host =
+      render_view_host ? render_view_host->GetWidget() : nullptr;
+  content::RenderWidgetHostView* view =
+      render_widget_host ? render_widget_host->GetView() : nullptr;
+  if (!view) {
+    // Window already closed or the tab has no live renderer. Report failure
+    // (empty bitmap) instead of DCHECK'ing; the overview shows a placeholder.
+    std::move(callback).Run(SkBitmap());
+    return;
+  }
+  auto finish = base::BindOnce(
+      [](base::WeakPtr<Space> self,
+         base::OnceCallback<void(const SkBitmap&)> callback,
+         const content::CopyFromSurfaceResult& result) {
+        // |self| is null when the Space was erased (closeTaskSpace /
+        // deleteSpaces) while the copy was in flight: drop the result.
+        SkBitmap bitmap;
+        if (self && result.has_value()) {
+          bitmap = result->bitmap;
+        }
+        std::move(callback).Run(bitmap);
+      },
+      GetWeakPtr(), std::move(callback));
+  // CopyFromSurface may answer on the compositor sequence and can fail for
+  // hidden/occluded windows (kFrameGone / kTimeout); the caller contract is a
+  // single UI-thread callback either way.
+  view->CopyFromSurface(
+      /*src_rect=*/gfx::Rect(), /*output_size=*/size, base::TimeDelta(),
+      base::BindPostTask(content::GetUIThreadTaskRunner({}), std::move(finish)));
 }
 
 void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {

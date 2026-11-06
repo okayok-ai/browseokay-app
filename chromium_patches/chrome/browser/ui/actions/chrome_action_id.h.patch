@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index 6a0d7d37eb..9a36ec496a 100644
+index 6a0d7d37eb..19177fa042 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
-@@ -580,7 +580,17 @@
+@@ -580,7 +580,18 @@
    E(kActionRecentTabsSubmenu, IDC_RECENT_TABS_MENU)                       \
    E(kActionDeveloperSubmenu, IDC_DEVELOPER_MENU)                               \
    E(kActionExtensionsSubmenu, IDC_EXTENSIONS_SUBMENU)                          \
@@ -11,6 +11,7 @@ index 6a0d7d37eb..9a36ec496a 100644
 +  E(kActionNewBrowseokaySpace, IDC_NEW_BROWSEOKAY_SPACE)              \
 +  E(kActionBrowseokaySpaceManager, IDC_BROWSEOKAY_SPACE_MANAGER)    \
 +  E(kActionBrowseokayCycleSpace, IDC_BROWSEOKAY_CYCLE_SPACE)        \
++  E(kActionBrowseokayNextSpace, IDC_BROWSEOKAY_NEXT_SPACE)          \
 +  E(kActionBrowseokayNameSpace, IDC_BROWSEOKAY_NAME_SPACE)          \
 +  E(kActionBrowseokayCloseAllSpaces, IDC_BROWSEOKAY_CLOSE_ALL_SPACES) \
 +  E(kActionBrowseokayCloseAllTaskSpaces, IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES) \

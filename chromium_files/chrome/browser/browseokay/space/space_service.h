@@ -15,6 +15,9 @@
 #include "base/no_destructor.h"
 #include "base/values.h"
 #include "chrome/browser/browseokay/space/space.h"
+#include "ui/gfx/geometry/size.h"
+
+class SkBitmap;
 
 class BrowserWindowInterface;
 class Profile;
@@ -98,6 +101,8 @@ class SpaceService {
                                const base::DictValue& command);
 
   void SetSpacePinned(int id, bool pinned);
+  // Overview card / context menu entry point. Persists the pin bit.
+  void SetPinned(int space_id, bool pinned);
   bool RenameSpace(int id, const std::string& name);
   // task_only false: close non-task, non-pinned windows.
   // task_only true: stop active tasks and close task windows, skip pinned.
@@ -114,6 +119,13 @@ class SpaceService {
 
   // Show and activate the Space window for an overview card.
   void ShowSpace(int id);
+
+  // Asynchronous thumbnail of the Space's active tab surface (UI thread,
+  // exactly once; empty bitmap on failure/closed window). Used by the overview
+  // cards. The Space may be erased while the copy is in flight.
+  void CaptureThumbnail(int space_id,
+                        gfx::Size size,
+                        base::OnceCallback<void(const SkBitmap&)> callback);
 
   // Ego close copy, before the Space window is allowed to close.
   // True when this browser is not a Space, or the user accepted.

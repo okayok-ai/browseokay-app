@@ -1,8 +1,8 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 604a0f0738..73c63093bf 100644
+index 604a0f0738..18426f6892 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
-@@ -10839,4 +10839,45 @@
+@@ -10839,4 +10839,49 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
  <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
@@ -47,5 +47,9 @@ index 604a0f0738..73c63093bf 100644
 +<translation id="1433844950284449581">关闭 Agent 精灵</translation>
 +<translation id="5580000943347215299">资料库</translation>
 +<translation id="6060820981531828930">按住 ⌥ 后连按 S，可快速切换空间。</translation>
++<translation id="2275087169209347135">下一个空间</translation>
++<translation id="1196559294149787328">固定空间</translation>
++<translation id="4446005691443785601">取消固定</translation>
++<translation id="8473389728820972492">在窗口中显示</translation>
  </translationbundle>
 \ No newline at end of file

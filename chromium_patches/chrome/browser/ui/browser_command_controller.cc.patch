@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index dc91372cb0..cf9e6ddb70 100644
+index dc91372cb0..aa8cc49477 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -4,6 +4,10 @@
@@ -21,7 +21,7 @@ index dc91372cb0..cf9e6ddb70 100644
  #include "base/functional/bind.h"
  #include "base/i18n/number_formatting.h"
  #include "base/i18n/rtl.h"
-@@ -741,6 +746,43 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -741,6 +746,48 @@ void BrowserCommandController::HandleCommandWithDisposition(
      case IDC_NEW_WINDOW:
        NewWindow(browser_);
        break;
@@ -32,6 +32,11 @@ index dc91372cb0..cf9e6ddb70 100644
 +      browseokay::ShowSpaceOverview(browser_);
 +      break;
 +    case IDC_BROWSEOKAY_CYCLE_SPACE:
++      browseokay::SpaceService::GetInstance()->CycleSpace(browser_);
++      break;
++    case IDC_BROWSEOKAY_NEXT_SPACE:
++      // Option+S: cycle forward through Space windows (ShowSpace activates
++      // the next registered Space, wrapping at the end). No-op without Spaces.
 +      browseokay::SpaceService::GetInstance()->CycleSpace(browser_);
 +      break;
 +    case IDC_BROWSEOKAY_NAME_SPACE:
@@ -65,13 +70,14 @@ index dc91372cb0..cf9e6ddb70 100644
      case IDC_NEW_INCOGNITO_WINDOW:
        NewIncognitoWindow(profile());
        break;
-@@ -1755,6 +1797,18 @@ void BrowserCommandController::InitCommandState() {
+@@ -1755,6 +1802,19 @@ void BrowserCommandController::InitCommandState() {
    // Window management commands
    command_updater_->UpdateCommandEnabled(IDC_CLOSE_WINDOW, true);
    command_updater_->UpdateCommandEnabled(IDC_NEW_TAB, true);
 +  command_updater_->UpdateCommandEnabled(IDC_NEW_BROWSEOKAY_SPACE, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_SPACE_MANAGER, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_CYCLE_SPACE, true);
++  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_NEXT_SPACE, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_NAME_SPACE, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_SPACES, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES,

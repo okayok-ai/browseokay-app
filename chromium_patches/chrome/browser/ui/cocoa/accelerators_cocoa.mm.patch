@@ -1,14 +1,15 @@
 diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
-index 12d6be60e2..291843cb7e 100644
+index 12d6be60e2..ade60ecc33 100644
 --- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
 +++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
-@@ -31,6 +31,9 @@
+@@ -31,6 +31,10 @@
    ui::KeyboardCode key_code;  // The key used for cross-platform compatibility.
  } kAcceleratorMap[] = {
      // Accelerators used in the toolbar menu.
 +    {IDC_BROWSEOKAY_SPACE_MANAGER, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
 +     ui::VKEY_S},
 +    {IDC_BROWSEOKAY_CYCLE_SPACE, ui::EF_ALT_DOWN, ui::VKEY_OEM_3},
++    {IDC_BROWSEOKAY_NEXT_SPACE, ui::EF_ALT_DOWN, ui::VKEY_S},
      {IDC_CLEAR_BROWSING_DATA, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
       ui::VKEY_BACK},
      {IDC_COPY, ui::EF_COMMAND_DOWN, ui::VKEY_C},

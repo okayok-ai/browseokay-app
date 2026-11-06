@@ -10,11 +10,14 @@
 
 #include "base/callback_list.h"
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
+#include "ui/gfx/geometry/size.h"
 
 class BrowserWindowInterface;
+class SkBitmap;
 
 namespace content {
 class WebContents;
@@ -148,6 +151,14 @@ class Space {
   std::vector<std::string> RecentTabTitles(size_t max_titles) const;
   base::ListValue ListTabs() const;
   content::WebContents* ActiveWebContents() const;
+
+  // Asynchronously copies the active tab's surface into a |size| thumbnail.
+  // The callback runs on the UI thread exactly once and receives an empty
+  // SkBitmap when the window/tab/renderer is gone, the Space is destroyed, or
+  // the compositor cannot provide a surface (e.g. a fully hidden window).
+  // Never DCHECKs on those paths: the overview draws a placeholder instead.
+  void CaptureThumbnail(gfx::Size size,
+                        base::OnceCallback<void(const SkBitmap&)> callback);
 
  private:
   void OnBrowserDidClose(BrowserWindowInterface* browser);

@@ -37,6 +37,14 @@ bool AskSpaceConfirm(BrowserWindowInterface* browser,
                      std::u16string_view accept_label,
                      std::u16string_view cancel_label);
 
+// ego's agent-control chrome: light blue gradient + white dot matrix over the
+// tab strip and toolbar, only for the agent-owned Space window. Implemented in
+// the UI layer by walking the BrowserView hierarchy, so //chrome/browser/ui is
+// still not a dependency of this target. Idempotent.
+void SetAgentChrome(BrowserWindowInterface* browser, bool enabled);
+// Window resize: keep the toolbar wash sized to its host view.
+void SyncAgentChrome(BrowserWindowInterface* browser);
+
 }  // namespace browseokay
 
 #endif  // CHROME_BROWSER_BROWSEOKAY_UI_SPACE_CHROME_HOOKS_H_

@@ -44,6 +44,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/base_window.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
@@ -215,6 +216,20 @@ void SpaceService::ShowSpace(int id) {
     return;
   }
   EnsureSpaceWindow(space, /*activate=*/true);
+}
+
+void SpaceService::CaptureThumbnail(
+    int space_id,
+    gfx::Size size,
+    base::OnceCallback<void(const SkBitmap&)> callback) {
+  Space* space = FindSpace(space_id);
+  if (!space) {
+    // Space was deleted or never existed; answer with an empty bitmap rather
+    // than dropping the callback.
+    std::move(callback).Run(SkBitmap());
+    return;
+  }
+  space->CaptureThumbnail(size, std::move(callback));
 }
 
 bool SpaceService::ConfirmSpaceWindowClose(BrowserWindowInterface* browser) {
@@ -1204,8 +1219,12 @@ base::Value SpaceService::ShowAgentGesture(
 }
 
 void SpaceService::SetSpacePinned(int id, bool pinned) {
-  Space* space = FindSpace(id);
-  if (!space) {
+  SetPinned(id, pinned);
+}
+
+void SpaceService::SetPinned(int space_id, bool pinned) {
+  Space* space = FindSpace(space_id);
+  if (!space || space->is_pinned() == pinned) {
     return;
   }
   space->SetPinned(pinned);
