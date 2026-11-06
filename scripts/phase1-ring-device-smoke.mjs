@@ -264,14 +264,36 @@ try {
         item.kind,
         item.expression,
       );
+      // The device chooser prompt can arrive a moment after the click; poll
+      // and re-trigger once (same race as the camera/mic handoff smoke).
       let text = "";
-      try {
-        text = stateTextOf(await ego.setAgentTaskState("running"));
-      } catch (err) {
-        text = err instanceof Error ? err.message : String(err);
+      let handed = false;
+      for (let round = 0; round < 2 && !handed; round += 1) {
+        if (round > 0) {
+          await sleep(500);
+          try {
+            await clickChooser(
+              session,
+              sessionId,
+              item.origin,
+              item.kind,
+              item.expression,
+            );
+          } catch {
+            /* second click is best effort */
+          }
+        }
+        for (let attempt = 0; attempt < 20 && !handed; attempt += 1) {
+          try {
+            text = stateTextOf(await ego.setAgentTaskState("running"));
+          } catch (err) {
+            text = err instanceof Error ? err.message : String(err);
+          }
+          handed = text.includes(item.kind) && text.includes("USER_IN_CONTROL");
+          if (!handed) await sleep(300);
+        }
       }
       const shot = captureWindow(`bo-${item.kind}`, `${item.kind}.png`);
-      const handed = text.includes(item.kind) && text.includes("USER_IN_CONTROL");
       if (handed) ok(`${item.kind}-handoff`, { text, click, shot });
       else fail(`${item.kind}-handoff`, new Error(`${text} click=${JSON.stringify(click)} shot=${JSON.stringify(shot)}`));
     } catch (err) {

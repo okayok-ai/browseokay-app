@@ -404,19 +404,23 @@ try {
     try {
       const sessionId = await attachPage(session);
       await session.send("Page.enable", {}, sessionId);
-      await clickMedia(session, sessionId, origin, kind);
-      // The permission prompt can appear a moment after getUserMedia(); poll a
-      // few times so the camera path is not a race against the mic path.
+      // The permission prompt can appear a moment after getUserMedia(); poll
+      // and re-trigger once if the first attempt is too slow (camera/mic
+      // prompts race each other on a busy machine).
       let text = "";
       let handedOff = false;
-      for (let attempt = 0; attempt < 12 && !handedOff; attempt += 1) {
-        try {
-          text = stateTextOf(await ego.setAgentTaskState("running"));
-        } catch (err) {
-          text = err instanceof Error ? err.message : String(err);
+      for (let round = 0; round < 2 && !handedOff; round += 1) {
+        await clickMedia(session, sessionId, origin, kind);
+        await sleep(500);
+        for (let attempt = 0; attempt < 20 && !handedOff; attempt += 1) {
+          try {
+            text = stateTextOf(await ego.setAgentTaskState("running"));
+          } catch (err) {
+            text = err instanceof Error ? err.message : String(err);
+          }
+          handedOff = text.includes(kind) && text.includes("USER_IN_CONTROL");
+          if (!handedOff) await sleep(300);
         }
-        handedOff = text.includes(kind) && text.includes("USER_IN_CONTROL");
-        if (!handedOff) await sleep(300);
       }
       const shot = captureWindow(`bo-${kind}`, `${kind}.png`);
       const ax = axWindow(`bo-${kind}`);
