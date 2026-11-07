@@ -53,6 +53,12 @@ agent 端在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-
 - 只在 `main` 上开发，不建分支和 worktree。
 - 代码保持简洁，不写兜底逻辑。
 
+### Cursor 工作区
+
+使用仓库内的 `browseokay.code-workspace` 打开项目，只包含
+`browseokay-app` 和 `chromium/src` 两个根目录，并关闭 Chromium submodule
+的自动仓库发现，避免 Source Control 中出现上百个嵌套仓库。
+
 ## 6. 锁定 Xcode
 
 Chromium 会把 Xcode 构建号写进每条编译命令（`-DCR_XCODE_BUILD=...`），同时依赖 SDK 生成系统模块。Xcode 一旦升级，就会触发数万步的全量重编；Metal Toolchain 也必须与 Xcode 版本匹配。

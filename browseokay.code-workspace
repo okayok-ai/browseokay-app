@@ -1,0 +1,26 @@
+{
+  "folders": [
+    {
+      "name": "browseokay-app",
+      "path": "."
+    },
+    {
+      "name": "chromium/src",
+      "path": "../chromium/src"
+    }
+  ],
+  "settings": {
+    "git.autoRepositoryDetection": false,
+    "git.detectSubmodules": false,
+    "git.detectWorktrees": false,
+    "git.openRepositoryInParentFolders": "never",
+    "files.exclude": {
+      "**/.DS_Store": true
+    },
+    "search.exclude": {
+      "**/.DS_Store": true,
+      "**/.git": true,
+      "**/out": true
+    }
+  }
+}
