@@ -30,6 +30,33 @@ agent 端在独立仓库 [okayok-ai/browseokay-agent](https://github.com/okayok-
 6. 在 `chromium_patches/.features.yaml` 中把新增或改动的文件登记到对应功能下。
 7. 提交并推送到 `main`。
 
+### 状态判断
+
+- `browseokay-app` 是唯一需要提交和推送的下游仓库。
+- `chromium/src` 是可丢弃的编译工作区，不是 Browseokay 的源码事实来源。
+- `scripts/apply-patches` 执行后，`chromium/src` 显示数十个 `M` / `U`
+  文件是正常状态，不是临时垃圾，也不代表发生了错误。
+- 不要在 `chromium/src` 的 Source Control 中提交这些改动，更不能把它们推到
+  官方 Chromium。
+- 判断工作区是否干净，应看 `browseokay-app` 的 Git 状态；判断 Chromium
+  是否正确，应确认 HEAD 等于 `BASE_COMMIT` 且补丁验证通过。
+
+一次完整提交应执行：
+
+```bash
+cd /Volumes/Data1/workspace/okayok/browseokay-app
+scripts/extract-patches
+scripts/verify-patches.sh --require-deep
+git status
+git add chromium_patches chromium_files series_patches
+git commit
+git push origin main
+```
+
+如果 `chromium/src` 存在自定义分支或 commit，不能直接重置。先执行
+`scripts/extract-patches` 并验证，再切回 `BASE_COMMIT`，最后用
+`scripts/apply-patches` 从干净基线重建工作区。
+
 ## 3. 合并上游流程（roll Chromium）
 
 1. 选定新的 Stable 版本，可在 https://chromiumdash.appspot.com/releases?platform=Mac 查询。
