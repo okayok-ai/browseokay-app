@@ -264,13 +264,17 @@ entitlements_for_bundle() {
   esac
 }
 
+# Developer ID 公证要求安全时间戳。Apple Development / ad-hoc 保持原来的
+# --timestamp=none，避免内部包的签名行为变掉。
+TS_ARGS=(--timestamp=none)
+
 codesign_one() {
   local path="$1" ent="$2"
   if [[ -n "$ent" && -f "$ent" ]]; then
-    codesign --force --sign "$SIGN_ID" --options runtime --timestamp=none \
+    codesign --force --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} \
       --entitlements "$ent" "$path"
   else
-    codesign --force --sign "$SIGN_ID" --options runtime --timestamp=none "$path"
+    codesign --force --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} "$path"
   fi
 }
 
@@ -327,7 +331,7 @@ sign_app() {
   )
 
   # 4. The outer bundle. This seals everything above.
-  codesign --force --sign "$SIGN_ID" --options runtime --timestamp=none \
+  codesign --force --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} \
     --entitlements "$ENT_DIR/browseokay-app.plist" "$APP"
 }
 
@@ -336,6 +340,12 @@ if [[ "$DO_SIGN" == "1" ]]; then
   log "signing identity: $SIGN_ID"
   [[ "$SIGN_ID" == "-" ]] &&
     warn "ad-hoc signing: Gatekeeper will never accept this build on another Mac"
+  if [[ "$SIGN_ID" == "Developer ID "* ]]; then
+    TS_ARGS=(--timestamp)
+    log "secure timestamp: on (required for notarization)"
+  else
+    TS_ARGS=(--timestamp=none)
+  fi
   # Best effort: the builder's files can be read-only inside the framework
   # (e.g. gpu_shader_cache.bin), so a blanket xattr -cr may fail. Quarantine
   # attributes are what matter for Gatekeeper and they are not present on a
@@ -393,7 +403,16 @@ DMG_STAGE="$WORK/dmg"
 mkdir -p "$DMG_STAGE"
 ditto --rsrc --extattr "$APP" "$DMG_STAGE/$PRODUCT_NAME.app"
 ln -s /Applications "$DMG_STAGE/Applications"
-cat >"$DMG_STAGE/READ-ME-FIRST.txt" <<EOF
+if [[ "${SIGN_ID:-}" == "Developer ID "* ]]; then
+  cat >"$DMG_STAGE/READ-ME-FIRST.txt" <<EOF
+$PRODUCT_SHORT $VERSION
+
+Install: drag "$PRODUCT_NAME.app" to the Applications folder.
+
+Requirements: macOS on Apple Silicon.
+EOF
+else
+  cat >"$DMG_STAGE/READ-ME-FIRST.txt" <<EOF
 $PRODUCT_SHORT $VERSION — internal test build
 
 Install: drag "$PRODUCT_NAME.app" to the Applications folder.
@@ -408,6 +427,7 @@ and is NOT notarized. macOS Gatekeeper will refuse to open it on first launch:
 Requirements: macOS on Apple Silicon. No automatic updates; reinstall to
 upgrade. Built from $(plist_get CFBundleIdentifier) ($(date -u +%Y-%m-%d)).
 EOF
+fi
 
 log "creating DMG: $DMG_PATH"
 rm -f "$DMG_PATH" "$ZIP_PATH"
