@@ -193,6 +193,7 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kOnDeviceAiEnabledPref, false);
   registry->RegisterBooleanPref(kAccountSignedInPref, false);
   registry->RegisterBooleanPref(kUpdateAvailablePref, false);
+  registry->RegisterStringPref(kUpdatePromptedVersionPref, std::string());
 }
 
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
@@ -244,8 +245,8 @@ void SetAccountSignedIn(bool signed_in) {
 }
 
 bool LocalUpdateAvailable() {
-  // No Browseokay updater. Prefer a stable false so getBrowserVersion never
-  // waits on network. A local pref remains for offline tests.
+  // The startup check writes this pref. getBrowserVersion must not wait on
+  // the network, so this stays a plain read.
   return LocalBool(kUpdateAvailablePref);
 }
 

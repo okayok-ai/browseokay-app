@@ -248,7 +248,7 @@ scripts/verify-bundle.sh <app>     # 自包含 / 运行时 / 签名 / 启动自�
 scripts/package-app.sh <app>       # 深签 + hardened runtime + DMG/ZIP（输出到 ../release/）
 ```
 
-签名用本机 `Apple Development` 证书，**没有 Developer ID，因此不能公证**；DMG 只用于内部测试（Gatekeeper 会拦，需要右键打开或用 `xattr -dr com.apple.quarantine`）。
+`package-app.sh` 默认用本机 Apple Development 证书，这个签名不能公证。正式对外的安装包和 Sparkle 更新包要改用 Developer ID，见 11.5。`package-portable-dmg.sh` 打出来的「app 旁边一堆 dylib」只给内部用，不能当自动更新包。
 
 ### 11.3 验收
 
@@ -263,6 +263,58 @@ AgentChannel 默认关闭。自动化脚本会往隔离 profile 的 Local State 
 
 ### 11.4 当前已知限制
 
-- 没有 Developer ID 证书，不能公证；也没有 Sparkle/自动更新服务，`getBrowserVersion().updateAvailable` 目前只反映本地 pref（不会联网）。
+- 启动更新检查读 GitHub Releases 的 appcast（没有则读 Releases API），有新版本就提示下载公证 DMG。Sparkle.framework 还没链进二进制，也不会自动替换正在运行的 app。见 11.5。
+- `notarize.sh` 只处理 portable DMG。正式更新通道要另外公证 out/Dist 的普通 DMG 和只含 Browseokay.app 的 zip。
 - CI 只跑 helper 单测与补丁往返校验（`.github/workflows/ci.yml`）；Chromium 编译依赖本机工具链，不进 CI。
 - Chromium 每 4 周一个 stable，补丁面需要每轮 roll 验证；详见 `docs/agent-channel-design.md` §0.2/§3。
+
+## 11.5 正式发布（Sparkle + GitHub Releases）
+
+自动更新只认 **out/Dist 的自包含 Browseokay.app**。Sparkle 只会替换一个 .app。`package-portable-dmg.sh` 的包是 app 旁边再放 518 个 dylib（component 构建用 `@loader_path/../../..` 去旁边找库），换掉 app 本身也跑不起来，所以不能做更新包。`package-portable-dmg.sh` 和 `sign-portable.sh` 继续只出内部包。
+
+给人安装的是已公证的 DMG。Sparkle 的更新包是已公证的 zip，根上只有 `Browseokay.app`。`package-app.sh` 里 `ditto -c -k --keepParent` 打出来的 `Browseokay-<版本>-mac.zip` 就是这个 zip。DMG 里还有 Applications 替身和说明文件，不能拿去当 Sparkle enclosure。
+
+版本号是 `chromium_patches/chrome/BUILD.gn.patch` 里的 `browseokay_product_version`（现在是 `0.1.0.1`）。它同时写成 `CFBundleShortVersionString` 和 `CFBundleVersion`。Mac 上 `tweak_info_plist.py` 默认把 `CFBundleVersion` 写成 `BUILD.PATCH`（`0.1.0.1` 会变成 `0.1`），Sparkle 用 `sparkle:version` 对 `CFBundleVersion`，对不上就不会认为有更新。app 的 plist 因此传了 `--full-bundle-version=1`。不要打开 Chromium 的 `enable_updater`（那是 Omaha/Keystone）。
+
+启动后约 8 秒检查一次，不阻塞启动。先请求：
+
+`https://github.com/okayok-ai/browseokay-app/releases/latest/download/appcast.xml`
+
+读到 `sparkle:version` 就和当前 `CFBundleVersion` 比较。这份文件还不在最新 Release 上时，再请求
+
+`https://api.github.com/repos/okayok-ai/browseokay-app/releases/latest`
+
+用 tag（去掉开头的 `v`）做同一次比较。有新版本就弹窗，打开 appcast 里的 https `.dmg` 链接，没有则打开 Release 页面。不下载 zip，不覆盖正在运行的 app。请求不带 token，Release 得匿名能读。带 `--browseokay-enable-agent-channel` 的自动化启动会跳过这次检查，避免弹窗卡住测试。`getBrowserVersion().updateAvailable` 仍只读本地 pref，检查完成后才会变成 true。
+
+这一轮 **没有** 把 Sparkle.framework 链进二进制。卡点：
+
+- 仓库不提交二进制框架（和 Node 运行时一样）。本机没有已暂存的 Sparkle.framework，编进 Chromium 还要改 GN 的 bundle 拷贝，并让签名覆盖这个嵌套框架。
+- 没有 EdDSA 密钥对。`SUPublicEDKey` 以后再写进 Info.plist。没有公钥时 Sparkle 会拒绝 feed。不要把钥匙写进仓库，也不要现造一对充数。
+- `notarize.sh` 只签、公证 portable DMG。正式通道要另外用 Developer ID 公证「普通 DMG」和「app zip」。
+
+发布步骤：
+
+1. 把 `browseokay_product_version` 改成新的四段版本，例如 `0.1.0.2`。这就是 `CFBundleVersion`。
+2. `scripts/build-dist`（`scripts/args.dist.gn`，`is_component_build=false`）。不要用 out/Release 的 portable 包。
+3. `scripts/package-dist.sh`。产物是 `release/Browseokay-<版本>.dmg` 和 `release/Browseokay-<版本>-mac.zip`。
+4. 用钥匙串里已有的 **Developer ID Application** 重签（`package-app.sh --identity`，或 `BROWSEOKAY_SIGN_IDENTITY`）。默认的 Apple Development 不能公证。然后分别公证 DMG 和 zip（`notarytool submit`，成功后 `stapler staple`）。不要把 `notarize.sh` 用在这两个文件上，它今天只会走 portable 的 `sign-portable.sh`。issuer 和 API key 用本机已经配好的，不要新造。
+5. `git tag v<CFBundleVersion>`，例如 `v0.1.0.2`。tag 比 bundle 版本多一个 `v`；`sparkle:version` 不要带 `v`。
+6. 在这个 tag 上发 GitHub Release，上传 DMG、zip、`appcast.xml`，并写 release notes。
+7. `appcast.xml` 放进该 Release 的附件，文件名就叫 `appcast.xml`。`sparkle:version` 等于 `CFBundleVersion`。`<enclosure>` 的 url 指向 zip（Sparkle 更新包）。`<link>` 指向 dmg（给人下载的安装包）。有 EdDSA 私钥之后，再用 Sparkle 的 `sign_update` 把 `sparkle:edSignature` 填上；在此之前启动检查不校验签名。
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Browseokay</title>
+    <item>
+      <title>0.1.0.2</title>
+      <sparkle:version>0.1.0.2</sparkle:version>
+      <sparkle:shortVersionString>0.1.0.2</sparkle:shortVersionString>
+      <link>https://github.com/okayok-ai/browseokay-app/releases/download/v0.1.0.2/Browseokay-0.1.0.2.dmg</link>
+      <enclosure url="https://github.com/okayok-ai/browseokay-app/releases/download/v0.1.0.2/Browseokay-0.1.0.2-mac.zip"
+                 length="BYTE_SIZE" type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
+```

@@ -1,5 +1,5 @@
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 3203ffcdd7..645cc93389 100644
+index 3203ffc..3f4b7c3 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -72,6 +72,19 @@ declare_args() {
@@ -22,31 +22,34 @@ index 3203ffcdd7..645cc93389 100644
  }
  
  assert(!is_ios, "Chromium/iOS shouldn't use anything in //chrome")
-@@ -495,6 +508,15 @@ if (is_win) {
+@@ -495,6 +508,17 @@ if (is_win) {
    chrome_framework_name = chrome_product_full_name + " Framework"
    chrome_framework_version = chrome_version_full
  
 +  # Browseokay: product version, independent of the Chromium version.
 +  #
 +  # `chrome/VERSION` stays at the pinned Chromium version (it drives the
-+  # framework directory, version_info(), crash keys, ...). The bundle's
-+  # CFBundleShortVersionString is overridden here instead. tweak_info_plist.py
-+  # requires a four-component numeric version, so the last component is the
-+  # product build number: <major>.<minor>.<patch>.<build>.
++  # framework directory, version_info(), crash keys, ...). Both
++  # CFBundleShortVersionString and CFBundleVersion are this four-component
++  # value. Sparkle compares sparkle:version to CFBundleVersion; the Mac
++  # tweak_info_plist default would store only BUILD.PATCH ("0.1" for
++  # 0.1.0.1), so chrome_app_plist passes --full-bundle-version=1.
++  # Do not set enable_updater: that wires Omaha/Keystone, not Sparkle.
 +  browseokay_product_version = "0.1.0.1"
 +
    verify_dynamic_libraries = !is_component_build && !is_asan && !is_ubsan_any
    if (host_os == "mac") {
      objdump_path = mac_bin_path
-@@ -525,6 +547,7 @@ if (is_win) {
+@@ -525,6 +549,8 @@ if (is_win) {
        "--breakpad=0",
        "--scm=1",
        "--bundle_id=$chrome_mac_bundle_id",
 +      "--version=$browseokay_product_version",
++      "--full-bundle-version=1",
      ]
      if (enable_updater) {
        args += [ "--privileged_helper_id=$privileged_helper_name" ]
-@@ -569,6 +592,8 @@ if (is_win) {
+@@ -569,6 +595,8 @@ if (is_win) {
      ]
  
      bundle_deps = [
@@ -55,7 +58,7 @@ index 3203ffcdd7..645cc93389 100644
        ":chrome_app_strings_bundle_data",
        ":chrome_resources",
        ":chrome_versioned_bundle_data",
-@@ -680,9 +705,8 @@ if (is_win) {
+@@ -680,9 +708,8 @@ if (is_win) {
      outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
    }
  
@@ -67,7 +70,7 @@ index 3203ffcdd7..645cc93389 100644
    }
  
    bundle_data("chrome_resources") {
-@@ -699,6 +723,43 @@ if (is_win) {
+@@ -699,6 +726,43 @@ if (is_win) {
      ]
    }
  

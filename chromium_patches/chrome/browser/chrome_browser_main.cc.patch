@@ -1,26 +1,28 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index b2619baa8f..086a489446 100644
+index b2619ba..4aae61f 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,8 @@
  #include "chrome/browser/after_startup_task_utils.h"
  #include "chrome/browser/browser_features.h"
  #include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseokay/browseokay_agent_service.h"
++#include "chrome/browser/browseokay/update/update_check.h"
  #include "chrome/browser/browser_process_impl.h"
  #include "chrome/browser/chrome_browser_main_extra_parts.h"
  #include "chrome/browser/component_updater/registration.h"
-@@ -1766,6 +1767,9 @@ void ChromeBrowserMainParts::PostBrowserStart() {
+@@ -1766,6 +1768,10 @@ void ChromeBrowserMainParts::PostBrowserStart() {
    }
  #endif
    AfterStartupTaskUtils::BeginMonitoringStartupCompletion();
 +
 +  // Browseokay Phase 1: start AgentChannel UDS accept loop (ego-compatible).
 +  browseokay::BrowseokayAgentService::GetInstance()->Start();
++  browseokay::StartUpdateCheck();
  }
  
  int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
-@@ -2225,6 +2229,7 @@ void ChromeBrowserMainParts::OnFirstIdle() {
+@@ -2225,6 +2231,7 @@ void ChromeBrowserMainParts::OnFirstIdle() {
  }
  
  void ChromeBrowserMainParts::PostMainMessageLoopRun() {

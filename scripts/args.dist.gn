@@ -1,5 +1,6 @@
 # 可分发构建的 GN args：非 component、无调试符号、非官方构建（本机 Apple Development 签名）。
 # 由 scripts/build-dist 拷进 $CHROMIUM_SRC/out/Dist/args.gn。
+# 不要设 enable_updater。那是 Chromium 的 Omaha/Keystone，不是 Sparkle。
 is_debug = false
 is_component_build = false
 is_official_build = false

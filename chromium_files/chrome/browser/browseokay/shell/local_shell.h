@@ -1,6 +1,6 @@
 // Copyright 2026 Okayok AI
 // Local Browseokay shell: prefs, library files, action log, update flag.
-// No ego account, model, or update server calls.
+// No ego account or model calls. The update flag is filled by update_check.
 
 #ifndef CHROME_BROWSER_BROWSEOKAY_SHELL_LOCAL_SHELL_H_
 #define CHROME_BROWSER_BROWSEOKAY_SHELL_LOCAL_SHELL_H_
@@ -33,8 +33,12 @@ inline constexpr char kGlassFrameEnabledPref[] =
 inline constexpr char kOnDeviceAiEnabledPref[] =
     "browseokay.on_device_ai.enabled";
 inline constexpr char kAccountSignedInPref[] = "browseokay.account.signed_in";
-// Offline stand-in for the updater. Default false. Nothing fetches a server.
+// Set by the startup update check. Default false. LocalUpdateAvailable()
+// only reads this; it does not fetch.
 inline constexpr char kUpdateAvailablePref[] = "browseokay.update.available";
+// Remote CFBundleVersion already shown in the download prompt.
+inline constexpr char kUpdatePromptedVersionPref[] =
+    "browseokay.update.prompted_version";
 inline constexpr char kClosedSpacesPref[] = "browseokay.closed_spaces";
 
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry);
@@ -52,7 +56,8 @@ bool OnDeviceAiEnabled();
 bool AccountSignedIn();
 void SetAccountSignedIn(bool signed_in);
 
-// No local updater. Always false unless a test flips the offline pref.
+// Reads browseokay.update.available. The startup check sets it after comparing
+// CFBundleVersion with the appcast or GitHub release. Does not block on network.
 bool LocalUpdateAvailable();
 
 // Record clicks, keys, and scrolls while the collector pref is on.

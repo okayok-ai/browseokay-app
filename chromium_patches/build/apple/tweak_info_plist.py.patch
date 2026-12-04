@@ -1,0 +1,33 @@
+diff --git a/build/apple/tweak_info_plist.py b/build/apple/tweak_info_plist.py
+index d91204a..55d017d 100755
+--- a/build/apple/tweak_info_plist.py
++++ b/build/apple/tweak_info_plist.py
+@@ -428,6 +428,14 @@ def Main(argv):
+         default=None,
+         help='The version string [major.minor.build.patch]',
+     )
++    parser.add_option(
++        '--full-bundle-version',
++        dest='full_bundle_version',
++        action='store',
++        type='int',
++        default=0,
++        help='Write CFBundleVersion as major.minor.build.patch [1 or 0]',
++    )
+     parser.add_option(
+         '--privileged_helper_id',
+         dest='privileged_helper_id',
+@@ -490,6 +498,13 @@ def Main(argv):
+             'CFBundleVersion': '@MAJOR@.@MINOR@.@BUILD@.@PATCH@',
+         }
+ 
++    # Browseokay: Sparkle compares sparkle:version to CFBundleVersion. The Mac
++    # default of BUILD.PATCH would turn product version 0.1.0.1 into "0.1".
++    if options.full_bundle_version:
++        version_format_for_key['CFBundleVersion'] = (
++            '@MAJOR@.@MINOR@.@BUILD@.@PATCH@'
++        )
++
+     if options.use_breakpad:
+         version_format_for_key['BreakpadVersion'] = (
+             '@MAJOR@.@MINOR@.@BUILD@.@PATCH@'
