@@ -17,6 +17,9 @@
 #   BROWSEOKAY_NOTARY_KEY_ID   key id   (default 3626RB3MM9)
 #   BROWSEOKAY_NOTARY_ISSUER   issuer UUID — REQUIRED unless --skip-notarize.
 #                              App Store Connect -> Users and Access -> Integrations.
+#                              If unset, scripts/notarize.local.env is sourced
+#                              when that gitignored file exists. An exported
+#                              value wins over the file.
 #   BROWSEOKAY_KEYCHAIN_PASSWORD  optional; only used for `security unlock-keychain`
 #                              (never logged/reported).
 #
@@ -39,6 +42,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 WORKSPACE="$(cd "$APP_REPO/.." && pwd)"
+
+# Issuer has no default. Load the gitignored local file only when unset.
+if [[ -z "${BROWSEOKAY_NOTARY_ISSUER:-}" && -f "$SCRIPT_DIR/notarize.local.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/notarize.local.env"
+  set +a
+fi
 
 INPUT_DMG=""
 OUT_DIR="${BROWSEOKAY_RELEASE_DIR:-$WORKSPACE/release}"
@@ -70,6 +81,7 @@ Usage: scripts/notarize.sh --dmg <portable.dmg> [options]
 
 Environment (notary):
   BROWSEOKAY_NOTARY_ISSUER   issuer UUID (REQUIRED for notarization)
+                             unset → scripts/notarize.local.env if present
   BROWSEOKAY_NOTARY_KEY      .p8 API key path
   BROWSEOKAY_NOTARY_KEY_ID   API key id
   BROWSEOKAY_NOTARY_TIMEOUT  notarytool wait timeout (default 30m)

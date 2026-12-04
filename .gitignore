@@ -6,3 +6,6 @@ ehthumbs.db
 Desktop.ini
 desktop.ini
 $RECYCLE.BIN/
+
+# Local notarization issuer. Never commit.
+scripts/notarize.local.env
