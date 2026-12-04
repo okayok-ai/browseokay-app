@@ -10,6 +10,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
+#include "base/scoped_observation.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
@@ -24,6 +25,7 @@
 #include "ui/views/background.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/view_observer.h"
 #include "ui/views/widget/widget.h"
 
 namespace browseokay {
@@ -61,17 +63,17 @@ struct WashStop {
 };
 
 constexpr std::array<WashStop, 7> kWashStops = {{
-    {0.00f, SkColorSetRGB(0x7B, 0xAB, 0xE4)},
-    {0.20f, SkColorSetRGB(0x93, 0xBA, 0xEF)},
-    {0.45f, SkColorSetRGB(0xAA, 0xC5, 0xE2)},
-    {0.62f, SkColorSetRGB(0xBB, 0xCD, 0xE7)},
-    {0.80f, SkColorSetRGB(0xD2, 0xDC, 0xE4)},
-    {0.92f, SkColorSetRGB(0xE2, 0xEB, 0xF1)},
-    {1.00f, SkColorSetRGB(0xEA, 0xF0, 0xF6)},
+    {0.00f, SkColorSetRGB(0x37, 0x86, 0xF2)},
+    {0.20f, SkColorSetRGB(0x47, 0x92, 0xF5)},
+    {0.45f, SkColorSetRGB(0x5E, 0xA2, 0xF8)},
+    {0.65f, SkColorSetRGB(0x74, 0xB1, 0xFA)},
+    {0.82f, SkColorSetRGB(0x88, 0xBE, 0xFB)},
+    {0.93f, SkColorSetRGB(0x9A, 0xCA, 0xFC)},
+    {1.00f, SkColorSetRGB(0xA8, 0xD2, 0xFD)},
 }};
 constexpr float kChromeDotSpacing = 5.5f;
-constexpr float kChromeDotRadius = 1.4f;
-constexpr SkColor kChromeDot = SkColorSetARGB(0x6E, 0xFF, 0xFF, 0xFF);
+constexpr float kChromeDotRadius = 1.1f;
+constexpr SkColor kChromeDot = SkColorSetARGB(0x22, 0xFF, 0xFF, 0xFF);
 
 SkColor WashColorAt(float t) {
   t = std::clamp(t, 0.f, 1.f);
@@ -157,26 +159,71 @@ class AgentChromeBackground : public views::Background {
   WashSegment segment_;
 };
 
-// Paint-only wash for toolbar / bookmarks bar. Added as the first child so it
-// stays below the controls, and removed on disable to restore whatever
-// background those views paint themselves.
-class AgentChromeOverlayView : public views::View {
+// Paint-only wash for top container / tab strip / toolbar / bookmarks bar.
+// Observes its parent so bounds stay synced across window resizes.
+class AgentChromeOverlayView : public views::View, public views::ViewObserver {
   METADATA_HEADER(AgentChromeOverlayView, views::View)
 
  public:
   AgentChromeOverlayView() { SetCanProcessEventsWithinSubtree(false); }
+  ~AgentChromeOverlayView() override = default;
 
   void SetSegment(const WashSegment& segment) {
     segment_ = segment;
     SchedulePaint();
   }
 
+  void SetHeightCap(int height_cap) {
+    height_cap_ = height_cap;
+    SyncToParent();
+  }
+
   void OnPaint(gfx::Canvas* canvas) override {
     PaintAgentChromeWash(canvas, GetLocalBounds(), segment_);
   }
 
+  void ViewHierarchyChanged(
+      const views::ViewHierarchyChangedDetails& details) override {
+    if (details.child != this) {
+      return;
+    }
+    if (details.is_add && parent()) {
+      parent_observation_.Observe(parent());
+      SyncToParent();
+    } else if (!details.is_add) {
+      parent_observation_.Reset();
+    }
+  }
+
+  void OnViewBoundsChanged(views::View* observed_view) override {
+    if (observed_view == parent()) {
+      SyncToParent();
+    }
+  }
+
+  void OnViewIsDeleting(views::View* observed_view) override {
+    if (observed_view == parent()) {
+      parent_observation_.Reset();
+    }
+  }
+
  private:
+  void SyncToParent() {
+    if (!parent()) {
+      return;
+    }
+    gfx::Rect rect = parent()->GetLocalBounds();
+    if (height_cap_ > 0 && rect.height() > height_cap_) {
+      rect.set_height(height_cap_);
+    }
+    SetBoundsRect(rect);
+    SchedulePaint();
+  }
+
   WashSegment segment_;
+  int height_cap_ = 0;
+  base::ScopedObservation<views::View, views::ViewObserver> parent_observation_{
+      this};
 };
 
 BEGIN_METADATA(AgentChromeOverlayView)
@@ -203,11 +250,25 @@ views::View* FindByClassName(views::View* root,
 // outside this target's dependency list; the view classes are resolved by
 // their metadata class name, which the views layer exposes.
 struct AgentChromeHosts {
+  raw_ptr<views::View> frame_view = nullptr;
   raw_ptr<views::View> top_container = nullptr;
   raw_ptr<views::View> tab_strip = nullptr;
+  raw_ptr<views::View> vertical_tab_strip = nullptr;
   raw_ptr<views::View> toolbar = nullptr;
   raw_ptr<views::View> bookmark_bar = nullptr;
 };
+
+views::View* FindTabStripView(views::View* root) {
+  if (views::View* v =
+          FindByClassName(root, "HorizontalTabStripRegionViewOld", 0)) {
+    return v;
+  }
+  if (views::View* v =
+          FindByClassName(root, "HorizontalTabStripRegionViewNew", 0)) {
+    return v;
+  }
+  return FindByClassName(root, "TabStripRegionView", 0);
+}
 
 AgentChromeHosts FindAgentChromeHosts(BrowserWindowInterface* browser) {
   AgentChromeHosts hosts;
@@ -225,8 +286,14 @@ AgentChromeHosts FindAgentChromeHosts(BrowserWindowInterface* browser) {
     return hosts;
   }
   views::View* root = widget->GetRootView();
+  hosts.frame_view = FindByClassName(root, "BrowserFrameViewMac", 0);
+  if (!hosts.frame_view) {
+    hosts.frame_view = FindByClassName(root, "BrowserView", 0);
+  }
   hosts.top_container = FindByClassName(root, "TopContainerView", 0);
-  hosts.tab_strip = FindByClassName(root, "TabStripRegionView", 0);
+  hosts.tab_strip = FindTabStripView(root);
+  hosts.vertical_tab_strip =
+      FindByClassName(root, "VerticalTabStripRegionView", 0);
   hosts.toolbar = FindByClassName(root, "ToolbarView", 0);
   hosts.bookmark_bar = FindByClassName(root, "BookmarkBarView", 0);
   return hosts;
@@ -283,15 +350,18 @@ WashSegment SegmentForTopContainer() {
 }
 
 void ApplyWash(const AgentChromeHosts& hosts) {
-  // Base sheet across the whole top container. It must be an overlay child,
-  // not SetBackground(): TopContainerView owns a CustomCornersBackground that
-  // has to survive the disable path. The overlay paints above that theme
-  // background and below the tab strip/toolbar children, so it fills the gaps
-  // (the white seam) and provides dots where no child covers.
+  // Paint the full-width top titlebar behind macOS traffic lights + tab strip.
+  const int tab_strip_h =
+      hosts.tab_strip && hosts.tab_strip->height() > 0
+          ? hosts.tab_strip->height()
+          : 42;
+  if (AgentChromeOverlayView* frame_wash = EnsureOverlay(hosts.frame_view)) {
+    frame_wash->SetSegment(SegmentForTabStrip());
+    frame_wash->SetHeightCap(tab_strip_h + 2);
+  }
   if (AgentChromeOverlayView* top_wash = EnsureOverlay(hosts.top_container)) {
     top_wash->SetSegment(SegmentForTopContainer());
-    top_wash->SetBoundsRect(hosts.top_container->GetLocalBounds());
-    top_wash->SchedulePaint();
+    top_wash->SetHeightCap(0);
   }
   if (hosts.tab_strip) {
     hosts.tab_strip->SetBackground(
@@ -300,13 +370,16 @@ void ApplyWash(const AgentChromeHosts& hosts) {
   }
   if (AgentChromeOverlayView* toolbar_wash = EnsureOverlay(hosts.toolbar)) {
     toolbar_wash->SetSegment(SegmentForToolbar());
-    toolbar_wash->SetBoundsRect(hosts.toolbar->GetLocalBounds());
-    toolbar_wash->SchedulePaint();
+    toolbar_wash->SetHeightCap(0);
   }
   if (AgentChromeOverlayView* bookmark_wash = EnsureOverlay(hosts.bookmark_bar)) {
     bookmark_wash->SetSegment(SegmentForBookmarks());
-    bookmark_wash->SetBoundsRect(hosts.bookmark_bar->GetLocalBounds());
-    bookmark_wash->SchedulePaint();
+    bookmark_wash->SetHeightCap(0);
+  }
+  if (AgentChromeOverlayView* vtab_wash =
+          EnsureOverlay(hosts.vertical_tab_strip)) {
+    vtab_wash->SetSegment(SegmentForTopContainer());
+    vtab_wash->SetHeightCap(0);
   }
 }
 
@@ -316,8 +389,10 @@ void ClearWash(const AgentChromeHosts& hosts) {
     hosts.tab_strip->SetBackground(nullptr);
     hosts.tab_strip->SchedulePaint();
   }
-  for (views::View* host : {hosts.top_container.get(), hosts.toolbar.get(),
-                           hosts.bookmark_bar.get()}) {
+  for (views::View* host :
+       {hosts.frame_view.get(), hosts.top_container.get(),
+        hosts.vertical_tab_strip.get(), hosts.toolbar.get(),
+        hosts.bookmark_bar.get()}) {
     if (!host) {
       continue;
     }
@@ -329,7 +404,9 @@ void ClearWash(const AgentChromeHosts& hosts) {
 }
 
 bool IsWashApplied(const AgentChromeHosts& hosts) {
-  return FindOverlay(hosts.top_container) != nullptr ||
+  return FindOverlay(hosts.frame_view) != nullptr ||
+         FindOverlay(hosts.top_container) != nullptr ||
+         FindOverlay(hosts.vertical_tab_strip) != nullptr ||
          FindOverlay(hosts.toolbar) != nullptr ||
          FindOverlay(hosts.bookmark_bar) != nullptr;
 }
