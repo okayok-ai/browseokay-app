@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 6a53aac935..1e36190294 100644
+index 6a53aac93576b..df1077372bda8 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -2094,6 +2094,18 @@ void AppMenuModel::Build() {
+@@ -2094,6 +2094,16 @@ void AppMenuModel::Build() {
    AddItemWithStringIdAndVectorIcon(
        this, IDC_NEW_WINDOW, IDS_NEW_WINDOW,
        features::IsRoundedIconsEnabled() ? kNewWindowIcon : kNewWindowOldIcon);
@@ -14,8 +14,6 @@ index 6a53aac935..1e36190294 100644
 +          l10n_util::GetStringUTF16(IDS_BROWSEOKAY_NAME_SPACE));
 +  AddItem(IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES,
 +          l10n_util::GetStringUTF16(IDS_BROWSEOKAY_CLOSE_ALL_TASK_SPACES));
-+  AddItem(IDC_BROWSEOKAY_TOGGLE_ASK,
-+          l10n_util::GetStringUTF16(IDS_BROWSEOKAY_ASK));
 +  AddItem(IDC_BROWSEOKAY_LIBRARY,
 +          l10n_util::GetStringUTF16(IDS_BROWSEOKAY_LIBRARY));
  

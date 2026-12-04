@@ -21,13 +21,17 @@ class PrefRegistrySyncable;
 
 namespace browseokay {
 
-// Mirrors ego.agent_sprite.enabled under Browseokay's pref naming.
+// Mirrors ego's visual/agent prefs under Browseokay's pref naming.
+inline constexpr char kAmbientEffectsEnabledPref[] =
+    "browseokay.ambient_effects.enabled";
 inline constexpr char kAgentSpriteEnabledPref[] =
     "browseokay.agent_sprite.enabled";
+inline constexpr char kAgentCursorFloatEnabledPref[] =
+    "browseokay.agent_cursor_float.enabled";
+inline constexpr char kTaskRingSpinEnabledPref[] =
+    "browseokay.task_ring_spin.enabled";
 inline constexpr char kActionCollectorEnabledPref[] =
     "browseokay.action_collector.enabled";
-inline constexpr char kAskSidebarVisiblePref[] =
-    "browseokay.ask_sidebar.visible";
 inline constexpr char kGlassFrameEnabledPref[] =
     "browseokay.glass_frame.enabled";
 inline constexpr char kOnDeviceAiEnabledPref[] =
@@ -44,14 +48,18 @@ inline constexpr char kClosedSpacesPref[] = "browseokay.closed_spaces";
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry);
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 
+bool AmbientEffectsEnabled();
+void SetAmbientEffectsEnabled(bool enabled);
 bool AgentSpriteEnabled();
 void SetAgentSpriteEnabled(bool enabled);
+bool AgentCursorFloatEnabled();
+void SetAgentCursorFloatEnabled(bool enabled);
+bool TaskRingSpinEnabled();
+void SetTaskRingSpinEnabled(bool enabled);
 bool ActionCollectorEnabled();
 void SetActionCollectorEnabled(bool enabled);
 bool GlassFrameEnabled();
 void SetGlassFrameEnabled(bool enabled);
-bool AskSidebarVisible();
-void SetAskSidebarVisible(bool visible);
 bool OnDeviceAiEnabled();
 bool AccountSignedIn();
 void SetAccountSignedIn(bool signed_in);
@@ -74,7 +82,7 @@ bool SaveImageBytesToLibrary(Profile* profile,
                              const std::string& name,
                              base::span<const uint8_t> bytes);
 // Rewrites browseokay:// to a chrome:// URL the tab can load.
-// Returns a side-effect tag: "spaces", "ask", "library", "settings", or "".
+// Returns a side-effect tag: "spaces", "library", "settings", or "".
 // Does not register or handle ego://.
 std::string RewriteBrowseokayUrl(GURL* url);
 

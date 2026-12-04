@@ -1,0 +1,15 @@
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+index c21e1893e6789..e027036c3b86b 100644
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -260,6 +260,10 @@
+     "META": {"sizes": {"includes": [10],}},
+     "includes": [2920],
+   },
++  "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/browseokay_spaces/resources.grd": {
++    "META": {"sizes": {"includes": [25],}},
++    "includes": [2925],
++  },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/certificate_manager/resources.grd": {
+     "META": {"sizes": {"includes": [50],}},
+     "includes": [2950],

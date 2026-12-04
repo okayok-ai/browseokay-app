@@ -3,304 +3,224 @@
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
+#include "cc/paint/paint_canvas.h"
+#include "cc/paint/paint_filter.h"
 #include "cc/paint/paint_flags.h"
+#include "cc/paint/paint_recorder.h"
 #include "cc/paint/paint_shader.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
-#include "chrome/browser/browseokay/ui/ego_task_icons.h"
 #include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
+#include "chrome/browser/browseokay/ui/space_overview_view.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/grit/generated_resources.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_delegate.h"
+#include "content/public/common/referrer.h"
+#include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
+#include "ui/gfx/draggable_region.h"
+#include "third_party/skia/include/core/SkClipOp.h"
 #include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkMatrix.h"
+#include "third_party/skia/include/core/SkPath.h"
+#include "third_party/skia/include/core/SkPathBuilder.h"
+#include "third_party/skia/include/core/SkPoint.h"
+#include "third_party/skia/include/core/SkTileMode.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/page_transition_types.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/scoped_layer_animation_settings.h"
+#include "ui/events/event.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font.h"
-#include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/insets.h"
+#include "ui/gfx/geometry/point.h"
+#include "ui/gfx/geometry/point_f.h"
+#include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
+#include "ui/gfx/text_elider.h"
+#include "ui/gfx/text_utils.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/webview/webview.h"
 #include "ui/views/layout/box_layout.h"
+#include "ui/views/view_class_properties.h"
 #include "ui/views/view_targeter.h"
+#include "ui/views/widget/widget.h"
 
 namespace browseokay {
 namespace {
 
-// ego lite 0.6.2.7 floating control pill. User screenshot
-// /tmp/browseokay-ui/ego-user-agent-chrome.webp measures 390x62 css, corner
-// 16, bottom margin 30.5, horizontally centered, two lines (task name on top,
-// state below), semi-transparent vertical gradient rgb(74,81,92) ->
-// rgb(33,58,90) over the blue agent chrome. The old 372x94.5 three-line pill
-// with a solid rgb(53,54,56) plate is replaced here.
-constexpr int kPillWidth = 390;
+constexpr int kPillWidth = 386;
 constexpr int kPillHeight = 62;
-// Alpha is sampled from the screenshot; the blue gradient behind the pill
-// shows through at roughly 10%.
-constexpr SkColor kPillTop = SkColorSetARGB(0xE6, 0x4A, 0x51, 0x5C);
-constexpr SkColor kPillBottom = SkColorSetARGB(0xE6, 0x21, 0x3A, 0x5A);
-constexpr SkColor kStatusBlue = SkColorSetRGB(0x4A, 0x90, 0xF5);
-// Take over plate: ego 0.6.2.7 keeps the neutral gray chip at #535456, 81 px
-// tall at 2x (40.5 css), corner 12.
-constexpr SkColor kTakeOverFill = SkColorSetRGB(0x53, 0x54, 0x56);
-constexpr SkColor kTakeOverText = SK_ColorWHITE;
-// Stop stays a red word on the pill, not a filled capsule (ego #F0675A).
-constexpr SkColor kStopText = SkColorSetRGB(0xF0, 0x67, 0x5A);
-// Kept for the (hidden) task-state label that used to be the third row.
-constexpr SkColor kTaskStateText = SkColorSetRGB(0xE8, 0xEA, 0xED);
-constexpr int kPillBottomMargin = 30;
+constexpr int kPillBottomMargin = 28;
 constexpr int kPillSideMargin = 24;
-constexpr int kButtonCornerRadius = 12;
-constexpr int kTakeOverInsetH = 10;
-// 11/11 dip around a 13 px label lands on the 40.5 css plate.
-constexpr int kTakeOverInsetTop = 11;
-constexpr int kTakeOverInsetBottom = 11;
-constexpr int kPillCornerRadius = 16;
-// Title is the heavier white line; default UI is 13 px, +3 reads as ego's
-// ~16 px title against the 62 css pill.
+constexpr int kPillCornerRadius = 20;
+constexpr int kButtonCornerRadius = 14;
+
+constexpr SkColor kPillTop = SkColorSetARGB(0xE0, 0x3D, 0x47, 0x56);
+constexpr SkColor kPillBottom = SkColorSetARGB(0xEB, 0x26, 0x33, 0x46);
+constexpr SkColor kPillHairline = SkColorSetARGB(0x2E, 0xFF, 0xFF, 0xFF);
+constexpr SkColor kStatusBlue = SkColorSetRGB(0x52, 0x9E, 0xFF);
+constexpr SkColor kTakeOverFill = SkColorSetARGB(0xB8, 0x4E, 0x57, 0x65);
+constexpr SkColor kTakeOverHoverFill = SkColorSetARGB(0xDC, 0x5E, 0x67, 0x76);
+constexpr SkColor kStopFill = SkColorSetARGB(0xA0, 0x3D, 0x46, 0x55);
+constexpr SkColor kStopHoverFill = SkColorSetARGB(0xCC, 0x4E, 0x42, 0x4B);
+constexpr SkColor kStopText = SkColorSetRGB(0xF0, 0x67, 0x5A);
+
 constexpr int kTitleSizeDelta = 2;
-// Ego 0.6.2.7 pill icons are ~24 css, inside a 62 css pill.
 constexpr int kIconDip = 24;
-constexpr int kPauseSlotDip = 16;
+constexpr int kGripSlotDip = 12;
 
-// Straight left edge of ego-lite-hn-space-live.webp (y=280..700). The wash
-// runs x16..x46, 2px per stop, and the page itself starts at x48. Pak has
-// no gradient stops; these are the sampled pixels.
-constexpr SkColor kPageEdgeStops[] = {
-    SkColorSetRGB(0xA2, 0xBD, 0xE9), SkColorSetRGB(0xA2, 0xC2, 0xF9),
-    SkColorSetRGB(0xAC, 0xC8, 0xFC), SkColorSetRGB(0xB2, 0xCA, 0xFB),
-    SkColorSetRGB(0xB7, 0xCD, 0xFC), SkColorSetRGB(0xBC, 0xD2, 0xFD),
-    SkColorSetRGB(0xC0, 0xD8, 0xFD), SkColorSetRGB(0xC7, 0xDC, 0xFE),
-    SkColorSetRGB(0xCD, 0xDF, 0xFE), SkColorSetRGB(0xD3, 0xE1, 0xFC),
-    SkColorSetRGB(0xDA, 0xE6, 0xFE), SkColorSetRGB(0xDE, 0xE9, 0xFC),
-    SkColorSetRGB(0xE6, 0xEE, 0xFE), SkColorSetRGB(0xEB, 0xF2, 0xFF),
-    SkColorSetRGB(0xF0, 0xF3, 0xFF), SkColorSetRGB(0xF8, 0xF8, 0xFF),
-};
-constexpr float kPageEdgeBandDip = 2.f;
-constexpr float kPageEdgeRadius = 18.f;
+// Top-right cutout for the global 28x28 circular Spaces/Task-count button
+// (centered at right=24, y=21 inside the 42px tabstrip) so it remains crystal
+// clear and clickable above the full-window scrim.
+gfx::Rect TopRightSpacesCutout(const gfx::Rect& bounds) {
+  return gfx::Rect(std::max(0, bounds.right() - 44), 0, 44, 42);
+}
 
-// ego kAgentTaskBarIcon reads as a white four-point sparkle on the pill.
-class AgentTaskIconView : public views::View {
-  METADATA_HEADER(AgentTaskIconView, views::View)
+// Top-left cutout for macOS traffic lights so close/minimize/zoom stay usable.
+gfx::Rect TopLeftTrafficLightCutout() {
+  return gfx::Rect(0, 0, 78, 42);
+}
+
+sk_sp<cc::PaintShader> CreateDotMatrixShader() {
+  constexpr float kTile = 7.f;
+  cc::PaintRecorder recorder;
+  cc::PaintCanvas* c = recorder.beginRecording();
+  cc::PaintFlags dot;
+  dot.setAntiAlias(true);
+  dot.setStyle(cc::PaintFlags::kFill_Style);
+  dot.setColor(SK_ColorWHITE);
+  c->drawOval(SkRect::MakeXYWH(kTile * 0.5f - 1.15f, kTile * 0.5f - 1.15f,
+                               2.3f, 2.3f),
+              dot);
+  return cc::PaintShader::MakePaintRecord(
+      recorder.finishRecordingAsPicture(), SkRect::MakeWH(kTile, kTile),
+      SkTileMode::kRepeat, SkTileMode::kRepeat, /*local_matrix=*/nullptr);
+}
+
+class GripBarsView : public views::View {
+  METADATA_HEADER(GripBarsView, views::View)
 
  public:
-  AgentTaskIconView() {
-    SetPreferredSize(gfx::Size(kIconDip, kIconDip));
+  GripBarsView() {
+    SetPreferredSize(gfx::Size(kGripSlotDip, 18));
     SetCanProcessEventsWithinSubtree(false);
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    // Color id 1700 is the SkColor literal 0xFFFFFFFF. Mixer key 0x39e3e5c
-    // stores it through the SkColor thunk at 0x26261e0 (ldr w0,[x0,#0x24]; ret).
-    gfx::PaintVectorIcon(canvas, EgoAgentTaskBarIcon(), kIconDip, SK_ColorWHITE);
-  }
-};
-
-BEGIN_METADATA(AgentTaskIconView)
-END_METADATA
-
-// Two vertical bars to the left of the sparkle in hn-bottom.png. They are
-// not part of kAgentTaskBarIcon. Bright cores are about 4 px wide and 24 px
-// tall at 2x, with about 6 px between them, so on the 20 dip slot that is
-// a 2 by 12 dip bar and a 3 dip gap. The right edge sits at 14.5, which is
-// where a 20-canvas pause glyph ends, and that is the gap to the sparkle.
-class PauseBarsView : public views::View {
-  METADATA_HEADER(PauseBarsView, views::View)
-
- public:
-  PauseBarsView() {
-    SetPreferredSize(gfx::Size(kPauseSlotDip, kPauseSlotDip));
-    SetCanProcessEventsWithinSubtree(false);
-  }
-
-  void OnPaint(gfx::Canvas* canvas) override {
-    const float scale = static_cast<float>(width()) / 20.f;
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
-    // Same white as the sparkle. The JPEG cores land near (116,117,114)
-    // because a 2 dip bar never fills a pixel the way the sparkle does.
-    flags.setColor(SK_ColorWHITE);
-    DrawBar(canvas, flags, scale, 7.5f);
-    DrawBar(canvas, flags, scale, 12.5f);
-  }
-
- private:
-  static void DrawBar(gfx::Canvas* canvas,
-                      const cc::PaintFlags& flags,
-                      float scale,
-                      float x) {
-    constexpr float kBarWidth = 2.f;
-    constexpr float kBarHeight = 12.f;
-    constexpr float kBarTop = 4.f;
-    canvas->DrawRoundRect(
-        gfx::RectF(x * scale, kBarTop * scale, kBarWidth * scale,
-                   kBarHeight * scale),
-        (kBarWidth * scale) / 2.f, flags);
+    flags.setColor(SkColorSetARGB(0x66, 0xFF, 0xFF, 0xFF));
+    canvas->DrawRoundRect(gfx::RectF(3.f, 3.f, 1.8f, 12.f), 0.9f, flags);
+    canvas->DrawRoundRect(gfx::RectF(7.2f, 3.f, 1.8f, 12.f), 0.9f, flags);
   }
 };
 
-BEGIN_METADATA(PauseBarsView)
+BEGIN_METADATA(GripBarsView)
 END_METADATA
 
-// Semi-transparent vertical gradient plate, corner 16 (ego 0.6.2.7 pill).
 class PillBackground : public views::Background {
  public:
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
     if (view->width() <= 0 || view->height() <= 0) {
       return;
     }
+    const gfx::RectF rect(0.f, 0.f, static_cast<float>(view->width()),
+                          static_cast<float>(view->height()));
     const SkPoint points[2] = {SkPoint::Make(0.f, 0.f),
-                               SkPoint::Make(0.f, view->height())};
+                               SkPoint::Make(0.f, rect.height())};
     const SkColor4f colors[2] = {SkColor4f::FromColor(kPillTop),
                                  SkColor4f::FromColor(kPillBottom)};
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setStyle(cc::PaintFlags::kFill_Style);
-    flags.setShader(cc::PaintShader::MakeLinearGradient(
+    cc::PaintFlags fill;
+    fill.setAntiAlias(true);
+    fill.setStyle(cc::PaintFlags::kFill_Style);
+    fill.setShader(cc::PaintShader::MakeLinearGradient(
         points, colors, /*pos=*/nullptr, 2, SkTileMode::kClamp));
-    canvas->DrawRoundRect(
-        gfx::RectF(0.f, 0.f, static_cast<float>(view->width()),
-                   static_cast<float>(view->height())),
-        static_cast<float>(kPillCornerRadius), flags);
+    canvas->DrawRoundRect(rect, static_cast<float>(kPillCornerRadius), fill);
+
+    gfx::RectF stroke_rect = rect;
+    stroke_rect.Inset(0.5f);
+    cc::PaintFlags border;
+    border.setAntiAlias(true);
+    border.setStyle(cc::PaintFlags::kStroke_Style);
+    border.setStrokeWidth(1.f);
+    border.setColor(kPillHairline);
+    canvas->DrawRoundRect(stroke_rect,
+                          static_cast<float>(kPillCornerRadius) - 0.5f, border);
   }
 };
 
-// 13/12 dip insets measured 82 px. hn-bottom's plate is 81. The rounded
-// rect stops one physical pixel above the button's bottom edge.
-class TakeOverPlateBackground : public views::Background {
+class PillActionBackground : public views::Background {
  public:
-  explicit TakeOverPlateBackground(SkColor color) { set_color(color); }
+  PillActionBackground(SkColor normal, SkColor hover)
+      : normal_(normal), hover_(hover) {}
 
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
-    const float scale = std::max(canvas->image_scale(), 1.f);
-    const float painted_height =
-        static_cast<float>(view->height()) - (1.f / scale);
-    if (painted_height <= 0.f || view->width() <= 0) {
+    if (view->width() <= 0 || view->height() <= 0) {
       return;
     }
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setStyle(cc::PaintFlags::kFill_Style);
-    flags.setColor(color().ResolveToSkColor(view->GetColorProvider()));
-    canvas->DrawRoundRect(
-        gfx::RectF(0.f, 0.f, static_cast<float>(view->width()), painted_height),
-        static_cast<float>(kButtonCornerRadius), flags);
+    flags.setColor(view->IsMouseHovered() ? hover_ : normal_);
+    canvas->DrawRoundRect(gfx::RectF(0.f, 0.f, static_cast<float>(view->width()),
+                                     static_cast<float>(view->height())),
+                          static_cast<float>(kButtonCornerRadius), flags);
   }
+
+ private:
+  SkColor normal_;
+  SkColor hover_;
 };
 
-// Soft blue edge around the page while the agent is actually driving.
-class SpaceEdgeView : public views::View {
-  METADATA_HEADER(SpaceEdgeView, views::View)
-
- public:
-  SpaceEdgeView() {
-    SetCanProcessEventsWithinSubtree(false);
-    SetPaintToLayer();
-    layer()->SetFillsBoundsOpaquely(false);
-  }
-
-  void OnPaint(gfx::Canvas* canvas) override {
-    // Sixteen 2 dip bands. A single stroke cannot follow the sampled ramp.
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setStyle(cc::PaintFlags::kStroke_Style);
-    flags.setStrokeWidth(kPageEdgeBandDip);
-    const gfx::RectF bounds(GetLocalBounds());
-    size_t band = 0;
-    for (const SkColor color : kPageEdgeStops) {
-      const float inset =
-          kPageEdgeBandDip * (0.5f + static_cast<float>(band));
-      ++band;
-      gfx::RectF rect = bounds;
-      rect.Inset(inset);
-      if (rect.width() <= 0.f || rect.height() <= 0.f) {
-        break;
-      }
-      const float radius = std::max(0.f, kPageEdgeRadius - inset);
-      flags.setColor(color);
-      canvas->DrawRoundRect(rect, radius, flags);
-    }
-    // ego 0.6.2.7's agent chrome prints a white dot matrix over the blue
-    // wash. The tab strip/toolbar live outside this overlay (a browser frame
-    // change, not a chrome/browser/browseokay/ui change), so only the page
-    // edges get the dots here.
-    cc::PaintFlags dot;
-    dot.setAntiAlias(true);
-    dot.setStyle(cc::PaintFlags::kFill_Style);
-    dot.setColor(SkColorSetARGB(0x3D, 0xFF, 0xFF, 0xFF));
-    constexpr float kDotSpacing = 16.f;
-    constexpr float kDotRadius = 1.2f;
-    constexpr float kDotBand = 26.f;
-    for (float x = bounds.x() + 8.f; x < bounds.right(); x += kDotSpacing) {
-      for (float y = bounds.y() + 8.f; y < bounds.bottom(); y += kDotSpacing) {
-        const bool near_edge =
-            y < bounds.y() + kDotBand || y > bounds.bottom() - kDotBand ||
-            x < bounds.x() + kDotBand || x > bounds.right() - kDotBand;
-        if (near_edge) {
-          canvas->DrawCircle(gfx::PointF(x, y), kDotRadius, dot);
-        }
-      }
-    }
-  }
-};
-
-BEGIN_METADATA(SpaceEdgeView)
-END_METADATA
-
-views::Label* MakePillLabel(views::View* parent, SkColor color, bool medium) {
+views::Label* MakePillLabel(views::View* parent, SkColor color, bool bold) {
   auto* label = parent->AddChildView(std::make_unique<views::Label>(u""));
   label->SetEnabledColor(color);
   label->SetAutoColorReadabilityEnabled(false);
   label->SetSkipSubpixelRenderingOpacityCheck(true);
   label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   label->SetElideBehavior(gfx::ELIDE_TAIL);
-  // Title is the heavier white line in ego's pill; the status line stays
-  // the default UI size.
   gfx::FontList font =
-      gfx::FontList().DeriveWithSizeDelta(medium ? kTitleSizeDelta : 0);
-  if (medium) {
+      gfx::FontList().DeriveWithSizeDelta(bold ? kTitleSizeDelta : -1);
+  if (bold) {
     font = font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
   }
   label->SetFontList(font);
   return label;
 }
 
-void StylePillButton(views::LabelButton* button, SkColor fill, SkColor text) {
+void StylePillButton(views::LabelButton* button,
+                     SkColor normal_fill,
+                     SkColor hover_fill,
+                     SkColor text) {
   button->SetEnabledTextColors(text);
-  // An inactive window paints STATE_DISABLED and would gray the label out.
   button->SetTextColor(views::Button::STATE_DISABLED, text);
-  button->SetBackground(std::make_unique<TakeOverPlateBackground>(fill));
-  // Horizontal 10 matches ego's empty border. Top 13 and bottom 12, then
-  // one unpainted physical pixel, are what the 82 px plate was short.
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(
-      kTakeOverInsetTop, kTakeOverInsetH, kTakeOverInsetBottom,
-      kTakeOverInsetH)));
+  button->SetBackground(
+      std::make_unique<PillActionBackground>(normal_fill, hover_fill));
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(9, 12)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
-// Ego's Stop sits on the pill fill. No second rounded rect; the word stays
-// on the text line.
-void StyleStopLabel(views::LabelButton* button) {
-  button->SetEnabledTextColors(kStopText);
-  // An inactive window paints STATE_DISABLED. The enabled-only setter would
-  // leave the theme gray, which disappears on the pill.
-  button->SetTextColor(views::Button::STATE_DISABLED, kStopText);
-  button->SetBackground(nullptr);
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 6)));
-  button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
-}
-
-// Blue line on the pill. Running keeps ego's "Agent is in control" sentence.
-// Done / Failed switch to those pak strings. setAgentTaskState is a third line.
 std::u16string StatusLineFor(const Space& space) {
   switch (space.task_status()) {
     case TaskStatus::kDone:
@@ -354,184 +274,1144 @@ bool PillVisibleFor(const Space& space) {
          !space.agent_task_state().empty();
 }
 
+std::string DefaultLabelForGesture(const std::string& type,
+                                   const std::string& raw_label) {
+  if (!raw_label.empty() && raw_label != type) {
+    return raw_label;
+  }
+  if (type == "point") return "正在定位元素";
+  if (type == "press") return "正在点击";
+  if (type == "scroll") return "正在滚动页面";
+  if (type == "write") return "正在输入内容";
+  if (type == "key") return "正在按键";
+  if (type == "think") return "正在思考…";
+  if (type == "outcome") return raw_label == "failed" ? "任务已终止" : "任务已完成";
+  return "正在浏览网页";
+}
+
 }  // namespace
 
-SpaceOverlayView::SpaceOverlayView(int space_id) : space_id_(space_id) {
-  SetCanProcessEventsWithinSubtree(true);
-  // Clicks outside the pill fall through to the page.
-  SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
+// Animated rotating white starburst loader on the left side of the dark pill.
+class SpaceOverlayView::SpinningStarView : public views::View {
+  METADATA_HEADER(SpinningStarView, views::View)
 
-  border_ = AddChildView(std::make_unique<SpaceEdgeView>());
-  border_->SetVisible(false);
-
-  pill_ = AddChildView(std::make_unique<views::View>());
-  pill_->SetPaintToLayer();
-  pill_->layer()->SetFillsBoundsOpaquely(false);
-  pill_->SetBackground(std::make_unique<PillBackground>());
-  // Two lines only (ego 0.6.2.7): task name + state. setAgentTaskState is
-  // folded into the state line instead of adding a third row.
-  auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal,
-      gfx::Insets::TLBR(8, 12, 8, 12), 8));
-  row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
-
-  pill_->AddChildView(std::make_unique<PauseBarsView>());
-  task_icon_ = pill_->AddChildView(std::make_unique<AgentTaskIconView>());
-  status_ring_ = pill_->AddChildView(std::make_unique<TaskStatusRingView>());
-
-  auto* text = pill_->AddChildView(std::make_unique<views::View>());
-  auto* text_col = text->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-  title_label_ = MakePillLabel(text, SK_ColorWHITE, true);
-  status_label_ = MakePillLabel(text, kStatusBlue, false);
-  task_state_ = MakePillLabel(text, kTaskStateText, false);
-  text_col->SetFlexForView(title_label_, 1);
-  row->SetFlexForView(text, 1);
-
-  takeover_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
-      base::BindRepeating(&SpaceOverlayView::OnTakeOverPressed,
-                          base::Unretained(this)),
-      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
-  StylePillButton(takeover_button_, kTakeOverFill, kTakeOverText);
-
-  stop_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
-      base::BindRepeating(&SpaceOverlayView::OnStopPressed,
-                          base::Unretained(this)),
-      l10n_util::GetStringUTF16(IDS_BROWSEOKAY_STOP)));
-  StyleStopLabel(stop_button_);
-
-  mouse_ring_ = AddChildView(std::make_unique<views::View>());
-  mouse_ring_->SetPaintToLayer();
-  mouse_ring_->layer()->SetFillsBoundsOpaquely(false);
-  mouse_ring_->SetBackground(views::CreateRoundedRectBackground(
-      SkColorSetARGB(0x59, 0xFF, 0x6A, 0x00), 14));
-  mouse_ring_->SetBorder(views::CreateRoundedRectBorder(
-      2, 14, SkColorSetRGB(0xFF, 0x6A, 0x00)));
-  mouse_ring_->SetVisible(false);
-  mouse_ring_->SetCanProcessEventsWithinSubtree(false);
-
-  sprite_ = AddChildView(std::make_unique<views::View>());
-  sprite_->SetPaintToLayer();
-  sprite_->layer()->SetFillsBoundsOpaquely(false);
-  sprite_->SetBackground(views::CreateRoundedRectBackground(
-      SkColorSetRGB(0xFF, 0x6A, 0x00), 8));
-  sprite_->SetVisible(false);
-  sprite_->SetCanProcessEventsWithinSubtree(false);
-  sprite_->SetBounds(12, 12, 16, 16);
-
-  gesture_label_ = AddChildView(std::make_unique<views::Label>(u""));
-  gesture_label_->SetEnabledColor(SK_ColorWHITE);
-  gesture_label_->SetBackgroundColor(SkColorSetARGB(0xCC, 0x1C, 0x1D, 0x1F));
-  gesture_label_->SetVisible(false);
-  gesture_label_->SetCanProcessEventsWithinSubtree(false);
-}
-
-SpaceOverlayView::~SpaceOverlayView() = default;
-
-void SpaceOverlayView::RefreshFromSpace(const Space& space) {
-  if (title_label_) {
-    const std::u16string name = space.name().empty()
-                                    ? l10n_util::GetStringUTF16(
-                                          IDS_BROWSEOKAY_AGENT_TASK)
-                                    : base::UTF8ToUTF16(space.name());
-    title_label_->SetText(name);
+ public:
+  SpinningStarView() {
+    SetPreferredSize(gfx::Size(kIconDip, kIconDip));
+    SetCanProcessEventsWithinSubtree(false);
   }
-  if (status_label_) {
-    std::u16string status = StatusLineFor(space);
-    // ego 0.6.2.7 keeps the pill at two lines. A task sentence is appended
-    // to the state line (the old third line grew the pill to 189 px).
-    if (!space.agent_task_state().empty()) {
-      status.append(u" · ");
-      status.append(base::UTF8ToUTF16(space.agent_task_state()));
+
+  ~SpinningStarView() override = default;
+
+  void SetSpinning(bool spinning) {
+    if (spinning_ == spinning) {
+      return;
     }
-    status_label_->SetText(status);
-    status_label_->SetEnabledColor(StatusColorFor(space));
+    spinning_ = spinning;
+    if (spinning_) {
+      start_ = base::TimeTicks::Now();
+      timer_.Start(FROM_HERE, base::Milliseconds(33),
+                   base::BindRepeating(&views::View::SchedulePaint,
+                                       base::Unretained(this)));
+    } else {
+      timer_.Stop();
+    }
+    SchedulePaint();
   }
-  if (task_state_) {
-    task_state_->SetVisible(false);
-  }
-  if (status_ring_) {
-    // ego 0.6.2.7's running pill shows only pause bars + sparkle; the ring
-    // is kept for the done/failed mark.
-    const TaskRingPhase phase = RingPhaseFor(space);
-    status_ring_->SetPhase(phase);
-    status_ring_->SetVisible(phase == TaskRingPhase::kDone ||
-                             phase == TaskRingPhase::kFailed);
-  }
-  if (takeover_button_) {
-    const bool ended = space.task_status() == TaskStatus::kDone ||
-                       space.task_status() == TaskStatus::kFailed;
-    const bool give_back = space.user_in_control();
-    takeover_button_->SetVisible(!ended && space.IsAssignedToAgent());
-    takeover_button_->SetText(l10n_util::GetStringUTF16(
-        give_back ? IDS_BROWSEOKAY_RETURN_TO_AGENT
-                  : IDS_BROWSEOKAY_TAKE_OVER));
-  }
-  if (stop_button_) {
-    const bool ended = space.task_status() == TaskStatus::kDone ||
-                       space.task_status() == TaskStatus::kFailed;
-    stop_button_->SetVisible(!ended && space.IsAssignedToAgent());
-  }
-  // Glass frame: ego's orange content border while the agent drives the Space.
-  show_border_ = GlassFrameEnabled() && space.ownership() == "agent" &&
-                 !space.user_in_control() &&
-                 space.task_status() == TaskStatus::kRunning;
-  // agent 0.6.2.7 chrome wash: only while this window is agent-owned.
-  SetAgentChrome(space.browser(),
-                 space.ownership() == "agent" && !space.user_in_control());
-  if (border_) {
-    border_->SetVisible(show_border_);
-  }
-  if (pill_) {
-    pill_->SetVisible(PillVisibleFor(space));
-  }
-  if (sprite_) {
-    sprite_->SetVisible(AgentSpriteEnabled());
-  }
-  InvalidateLayout();
-}
 
-void SpaceOverlayView::ShowAgentGesture(const std::string& label,
-                                        std::optional<double> x,
-                                        std::optional<double> y) {
-  // ego 0.6.2.7 把 gesture 接到 agent sprite 上，但二进制里没有可还原的
-  // 时间线。这里由 gesture 自己给出可见反馈；sprite 开关只控制那个小标记。
-  if (x.has_value() && y.has_value()) {
-    ShowMouseHighlight(*x, *y);
+  void OnPaint(gfx::Canvas* canvas) override {
+    const float cx = static_cast<float>(width()) * 0.5f;
+    const float cy = static_cast<float>(height()) * 0.5f;
+    const double t =
+        spinning_ ? (base::TimeTicks::Now() - start_).InSecondsF() : 0.0;
+    // Ego Lite Image 3 icon: 7 animated rays radiating around a crisp white
+    // mini pointer arrow tucked at the bottom-right quadrant.
+    constexpr int kRays = 8;
+    constexpr float kInner = 5.0f;
+    constexpr float kOuter = 9.2f;
+    const double phase = std::fmod(t * 1.4, 1.0) * kRays;
+
+    cc::PaintFlags ray;
+    ray.setAntiAlias(true);
+    ray.setStyle(cc::PaintFlags::kStroke_Style);
+    ray.setStrokeWidth(2.2f);
+    ray.setStrokeCap(cc::PaintFlags::kRound_Cap);
+
+    for (int i = 0; i < kRays; ++i) {
+      // Leave bottom-right ray slot (i == 1, 45 deg) open for the pointer.
+      if (i == 1) {
+        continue;
+      }
+      const double angle =
+          (static_cast<double>(i) / kRays) * 2.0 * std::numbers::pi;
+      double dist = std::fmod(static_cast<double>(i) - phase + kRays, kRays);
+      const float alpha_norm =
+          spinning_ ? static_cast<float>(0.32 + 0.68 * (1.0 - dist / kRays))
+                    : 0.90f;
+      ray.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(alpha_norm * 255.f)), 0xFF, 0xFF,
+          0xFF));
+      const float dx = static_cast<float>(std::cos(angle));
+      const float dy = static_cast<float>(std::sin(angle));
+      canvas->DrawLine(gfx::PointF(cx + dx * kInner, cy + dy * kInner),
+                       gfx::PointF(cx + dx * kOuter, cy + dy * kOuter), ray);
+    }
+
+    // Crisp white pointer arrow in the bottom-right quadrant (matching Ego).
+    SkPathBuilder ptr;
+    ptr.moveTo(cx + 0.8f, cy + 0.8f);
+    ptr.lineTo(cx + 2.4f, cy + 9.4f);
+    ptr.lineTo(cx + 4.9f, cy + 6.5f);
+    ptr.lineTo(cx + 9.2f, cy + 5.6f);
+    ptr.close();
+    cc::PaintFlags arrow;
+    arrow.setAntiAlias(true);
+    arrow.setStyle(cc::PaintFlags::kFill_Style);
+    arrow.setColor(SK_ColorWHITE);
+    canvas->DrawPath(ptr.detach(), arrow);
   }
-  if (gesture_label_) {
-    gesture_label_->SetText(base::UTF8ToUTF16(label));
-    gesture_label_->SetVisible(true);
-    const int left = x.has_value() ? static_cast<int>(*x) + 18 : 24;
-    const int top = y.has_value() ? static_cast<int>(*y) + 18 : 24;
-    gesture_label_->SetBounds(left, top, 160, 22);
+
+ private:
+  bool spinning_ = false;
+  base::TimeTicks start_;
+  base::RepeatingTimer timer_;
+};
+
+BEGIN_METADATA(SpaceOverlayView, SpinningStarView)
+END_METADATA
+
+// Single unified full-window topmost scrim (0, 0, window.w, window.h):
+// Covers tabstrip + toolbar + bookmarks + webpage seamlessly in ONE continuous
+// GPU pass (zero seam between top chrome and webpage), with:
+//  1. Continuous full-window 7x7dip dot matrix + flowing diagonal shimmer
+//     waves + cursor radial spotlight.
+//  2. Clockwise-orbiting perimeter blue/cyan flowing aura wrapping all 4
+//     window edges (including seamless soft top wash over the tabstrip/toolbar).
+//  3. Crisp circular cutout around the top-right global Spaces/Task-count
+//     button so it shines clearly above the wash and stays clickable.
+class SpaceOverlayView::AgentControlScrimView : public views::View {
+  METADATA_HEADER(AgentControlScrimView, views::View)
+
+ public:
+  AgentControlScrimView() : dot_shader_(CreateDotMatrixShader()) {
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    SetCanProcessEventsWithinSubtree(true);
   }
-  if (sprite_ && AgentSpriteEnabled()) {
-    sprite_->SetVisible(true);
+
+  ~AgentControlScrimView() override = default;
+
+  void SetActive(bool active) {
+    if (active_ == active) {
+      return;
+    }
+    active_ = active;
+    SetVisible(active_);
+    if (active_) {
+      start_ = base::TimeTicks::Now();
+      timer_.Start(FROM_HERE, base::Milliseconds(25),
+                   base::BindRepeating(&views::View::SchedulePaint,
+                                       base::Unretained(this)));
+    } else {
+      timer_.Stop();
+      nudge_until_ = base::TimeTicks();
+    }
+    SchedulePaint();
+  }
+
+  void SetCursorPosition(std::optional<gfx::PointF> pos) { cursor_pos_ = pos; }
+
+  bool OnMousePressed(const ui::MouseEvent& event) override {
+    if (!active_) {
+      return false;
+    }
+    TriggerLockNudge();
+    return true;
+  }
+
+  bool OnMouseDragged(const ui::MouseEvent& event) override { return active_; }
+
+  void OnMouseReleased(const ui::MouseEvent& event) override {}
+
+  bool OnMouseWheel(const ui::MouseWheelEvent& event) override {
+    if (!active_) {
+      return false;
+    }
+    TriggerLockNudge();
+    return true;
+  }
+
+  void OnGestureEvent(ui::GestureEvent* event) override {
+    if (!active_) {
+      return;
+    }
+    TriggerLockNudge();
+    event->SetHandled();
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    if (!active_ || width() <= 0 || height() <= 0) {
+      return;
+    }
+    const float w = static_cast<float>(width());
+    const float h = static_cast<float>(height());
+    const double t = (base::TimeTicks::Now() - start_).InSecondsF();
+    const float breathe =
+        0.88f + 0.12f * static_cast<float>(0.5 + 0.5 * std::sin(t * 2.0));
+    const SkRect full = SkRect::MakeWH(w, h);
+    cc::PaintCanvas* sk = canvas->sk_canvas();
+
+    // --- Layer 1: Continuous full-window shimmering dot matrix --------------
+    {
+      cc::PaintFlags layer_flags;
+      sk->saveLayer(full, layer_flags);
+
+      cc::PaintFlags dots;
+      dots.setAntiAlias(true);
+      dots.setStyle(cc::PaintFlags::kFill_Style);
+      dots.setShader(dot_shader_);
+      sk->drawRect(full, dots);
+
+      cc::PaintFlags base_mod;
+      base_mod.setBlendMode(SkBlendMode::kSrcIn);
+      base_mod.setColor(SkColorSetARGB(0x4A, 0xE2, 0xEE, 0xFF));
+      sk->drawRect(full, base_mod);
+
+      // Primary diagonal flowing shimmer wave.
+      const float wave_u = static_cast<float>(std::fmod(t * 0.22, 1.0));
+      const float span = w + h;
+      const float wave_offset = (wave_u * 2.2f - 0.6f) * span;
+      const SkPoint wave_pts[2] = {
+          SkPoint::Make(wave_offset - 260.f, -80.f),
+          SkPoint::Make(wave_offset + 260.f, h + 80.f),
+      };
+      const SkColor4f wave_colors[3] = {
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+          SkColor4f::FromColor(SkColorSetARGB(0xC0, 0xF0, 0xF8, 0xFF)),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      const SkScalar wave_pos[3] = {0.f, 0.5f, 1.f};
+      cc::PaintFlags wave_mod;
+      wave_mod.setBlendMode(SkBlendMode::kSrcATop);
+      wave_mod.setShader(cc::PaintShader::MakeLinearGradient(
+          wave_pts, wave_colors, wave_pos, 3, SkTileMode::kClamp));
+      sk->drawRect(full, wave_mod);
+
+      // Secondary counter-flowing soft cyan shimmer wave.
+      const float wave2_u = static_cast<float>(std::fmod(t * 0.15 + 0.5, 1.0));
+      const float wave2_x = (1.3f - wave2_u * 1.6f) * w;
+      const SkPoint w2_pts[2] = {
+          SkPoint::Make(wave2_x - 200.f, h),
+          SkPoint::Make(wave2_x + 200.f, 0.f),
+      };
+      const SkColor4f w2_colors[3] = {
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+          SkColor4f::FromColor(SkColorSetARGB(0x90, 0x8A, 0xC6, 0xFF)),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      cc::PaintFlags wave2_mod;
+      wave2_mod.setBlendMode(SkBlendMode::kSrcATop);
+      wave2_mod.setShader(cc::PaintShader::MakeLinearGradient(
+          w2_pts, w2_colors, wave_pos, 3, SkTileMode::kClamp));
+      sk->drawRect(full, wave2_mod);
+
+      // Smooth 7-stop Gaussian radial spotlight illuminating dots around the
+      // cursor with zero visible circular edge.
+      if (cursor_pos_.has_value()) {
+        const SkPoint cp = SkPoint::Make(cursor_pos_->x(), cursor_pos_->y());
+        const SkColor4f spot_colors[7] = {
+            SkColor4f::FromColor(SkColorSetARGB(0xEC, 0xFF, 0xFF, 0xFF)),
+            SkColor4f::FromColor(SkColorSetARGB(0xB8, 0xEC, 0xF5, 0xFF)),
+            SkColor4f::FromColor(SkColorSetARGB(0x78, 0xD2, 0xE7, 0xFF)),
+            SkColor4f::FromColor(SkColorSetARGB(0x42, 0xB4, 0xD6, 0xFF)),
+            SkColor4f::FromColor(SkColorSetARGB(0x1E, 0x98, 0xC4, 0xFF)),
+            SkColor4f::FromColor(SkColorSetARGB(0x09, 0x7E, 0xB4, 0xFF)),
+            SkColor4f::FromColor(SK_ColorTRANSPARENT),
+        };
+        const SkScalar spot_pos[7] = {0.f, 0.16f, 0.34f, 0.52f,
+                                      0.70f, 0.86f, 1.f};
+        cc::PaintFlags spot;
+        spot.setBlendMode(SkBlendMode::kSrcATop);
+        spot.setShader(cc::PaintShader::MakeRadialGradient(
+            cp, 170.f, spot_colors, spot_pos, 7, SkTileMode::kClamp));
+        sk->drawRect(full, spot);
+      }
+
+      sk->restore();
+    }
+
+    // --- Layer 2: Liquid Gaussian-blurred rotating conic sweep glow ---------
+    // Uses true GPU Gaussian BlurPaintFilter over a 360-degree rotating
+    // MakeSweepGradient frame (plus a counter-rotating silk highlight pass) so
+    // the light melts seamlessly into the page with ZERO hard circles, ZERO
+    // corner seams, and ZERO Mach bands.
+    {
+      const float cx = w * 0.5f;
+      const float cy = h * 0.5f;
+
+      // Primary wide liquid plasma aura (clockwise rotation).
+      const float angle1 = static_cast<float>(std::fmod(t * 46.0, 360.0));
+      const SkMatrix rot1 = SkMatrix::RotateDeg(angle1, {cx, cy});
+      const auto c_alpha = [breathe](float a, U8CPU r, U8CPU g, U8CPU b) {
+        return SkColor4f::FromColor(SkColorSetARGB(
+            static_cast<U8CPU>(std::lround(a * breathe * 255.f)), r, g, b));
+      };
+      const SkColor4f sweep1_colors[8] = {
+          c_alpha(0.76f, 0x1D, 0x6B, 0xF0),
+          c_alpha(0.92f, 0x45, 0xA2, 0xFF),
+          c_alpha(0.96f, 0x96, 0xD4, 0xFF),
+          c_alpha(0.66f, 0x32, 0x78, 0xF4),
+          c_alpha(0.46f, 0x18, 0x52, 0xC8),
+          c_alpha(0.88f, 0x5E, 0xB4, 0xFF),
+          c_alpha(0.72f, 0x2A, 0x76, 0xF2),
+          c_alpha(0.76f, 0x1D, 0x6B, 0xF0),
+      };
+      const SkScalar sweep1_pos[8] = {0.f,   0.15f, 0.29f, 0.45f,
+                                      0.61f, 0.77f, 0.89f, 1.f};
+      cc::PaintFlags wide_glow;
+      wide_glow.setAntiAlias(true);
+      wide_glow.setStyle(cc::PaintFlags::kStroke_Style);
+      wide_glow.setStrokeWidth(58.f);
+      wide_glow.setShader(cc::PaintShader::MakeSweepGradient(
+          cx, cy, sweep1_colors, sweep1_pos, 8, SkTileMode::kClamp, 0.f, 360.f,
+          SkGradient::Interpolation(), 0, &rot1));
+      wide_glow.setImageFilter(sk_make_sp<cc::BlurPaintFilter>(
+          42.f, 42.f, SkTileMode::kClamp, nullptr));
+      canvas->DrawRoundRect(gfx::RectF(0.f, 0.f, w, h), 14.f, wide_glow);
+
+      // Soft top chrome veil so tabstrip/toolbar feel gently dipped in light
+      // without any sharp horizontal boundary (Gaussian 6-stop vertical fade).
+      const float top_h = std::min(165.f, h * 0.28f);
+      const SkPoint top_pts[2] = {SkPoint::Make(0.f, 0.f),
+                                  SkPoint::Make(0.f, top_h)};
+      const SkColor4f top_colors[6] = {
+          c_alpha(0.42f, 0x34, 0x86, 0xF6),
+          c_alpha(0.28f, 0x4E, 0x9C, 0xFA),
+          c_alpha(0.16f, 0x6B, 0xB0, 0xFC),
+          c_alpha(0.07f, 0x88, 0xC4, 0xFD),
+          c_alpha(0.02f, 0xA2, 0xD4, 0xFE),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      const SkScalar top_pos[6] = {0.f, 0.20f, 0.42f, 0.64f, 0.84f, 1.f};
+      cc::PaintFlags top_wash;
+      top_wash.setAntiAlias(true);
+      top_wash.setStyle(cc::PaintFlags::kFill_Style);
+      top_wash.setShader(cc::PaintShader::MakeLinearGradient(
+          top_pts, top_colors, top_pos, 6, SkTileMode::kClamp));
+      canvas->DrawRect(gfx::RectF(0.f, 0.f, w, top_h), top_wash);
+
+      // Secondary counter-rotating silk edge shimmer (tighter Gaussian blur).
+      const float angle2 =
+          static_cast<float>(360.0 - std::fmod(t * 30.0, 360.0));
+      const SkMatrix rot2 = SkMatrix::RotateDeg(angle2, {cx, cy});
+      const SkColor4f sweep2_colors[6] = {
+          c_alpha(0.10f, 0x2B, 0x7A, 0xF4),
+          c_alpha(0.72f, 0x84, 0xCE, 0xFF),
+          c_alpha(0.18f, 0x3D, 0x8C, 0xF8),
+          c_alpha(0.62f, 0xA8, 0xDE, 0xFF),
+          c_alpha(0.15f, 0x24, 0x6E, 0xEC),
+          c_alpha(0.10f, 0x2B, 0x7A, 0xF4),
+      };
+      const SkScalar sweep2_pos[6] = {0.f, 0.22f, 0.46f, 0.68f, 0.88f, 1.f};
+      cc::PaintFlags silk_glow;
+      silk_glow.setAntiAlias(true);
+      silk_glow.setStyle(cc::PaintFlags::kStroke_Style);
+      silk_glow.setStrokeWidth(16.f);
+      silk_glow.setShader(cc::PaintShader::MakeSweepGradient(
+          cx, cy, sweep2_colors, sweep2_pos, 6, SkTileMode::kClamp, 0.f, 360.f,
+          SkGradient::Interpolation(), 0, &rot2));
+      silk_glow.setImageFilter(sk_make_sp<cc::BlurPaintFilter>(
+          14.f, 14.f, SkTileMode::kClamp, nullptr));
+      canvas->DrawRoundRect(gfx::RectF(0.f, 0.f, w, h), 12.f, silk_glow);
+    }
+
+    // --- Layer 3: Lock nudge pill when human clicks locked window -----------
+    const base::TimeTicks now = base::TimeTicks::Now();
+    if (!nudge_until_.is_null() && now < nudge_until_) {
+      const double rem = (nudge_until_ - now).InSecondsF();
+      const float alpha = static_cast<float>(std::clamp(rem / 0.35, 0.0, 1.0));
+      const std::u16string text = u"Agent 正在控制中，点击下方「接管」可手动操作";
+      const gfx::FontList font =
+          gfx::FontList().DeriveWithSizeDelta(-1).DeriveWithWeight(
+              gfx::Font::Weight::MEDIUM);
+      const float tw = gfx::GetStringWidthF(text, font);
+      const float pw = tw + 28.f;
+      const float ph = 32.f;
+      const float px = (w - pw) * 0.5f;
+      const float py = h - kPillHeight - kPillBottomMargin - ph - 14.f;
+      const gfx::RectF pr(px, py, pw, ph);
+
+      cc::PaintFlags shadow;
+      shadow.setAntiAlias(true);
+      shadow.setStyle(cc::PaintFlags::kFill_Style);
+      shadow.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(48.f * alpha)), 0x0F, 0x17, 0x2A));
+      gfx::RectF sr = pr;
+      sr.Offset(0.f, 3.f);
+      canvas->DrawRoundRect(sr, ph * 0.5f, shadow);
+
+      cc::PaintFlags bg;
+      bg.setAntiAlias(true);
+      bg.setStyle(cc::PaintFlags::kFill_Style);
+      bg.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(246.f * alpha)), 0xFF, 0xFF, 0xFF));
+      canvas->DrawRoundRect(pr, ph * 0.5f, bg);
+
+      const gfx::Rect tr(static_cast<int>(std::lround(px + 14.f)),
+                         static_cast<int>(std::lround(py)),
+                         static_cast<int>(std::lround(pw - 28.f)),
+                         static_cast<int>(std::lround(ph)));
+      canvas->DrawStringRectWithFlags(
+          text, font,
+          SkColorSetARGB(static_cast<U8CPU>(std::lround(255.f * alpha)), 0x1F,
+                         0x23, 0x29),
+          tr,
+          gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
+    }
+  }
+
+ private:
+  void TriggerLockNudge() {
+    nudge_until_ = base::TimeTicks::Now() + base::Milliseconds(2200);
+    SchedulePaint();
+  }
+
+  sk_sp<cc::PaintShader> dot_shader_;
+  bool active_ = false;
+  std::optional<gfx::PointF> cursor_pos_;
+  base::TimeTicks start_;
+  base::TimeTicks nudge_until_;
+  base::RepeatingTimer timer_;
+};
+
+BEGIN_METADATA(SpaceOverlayView, AgentControlScrimView)
+END_METADATA
+
+// Animated Agent cursor: dark pointer arrow + pure white action bubble +
+// soft radial spotlight halo. Coordinates are in FullWindowAgentStage space.
+class SpaceOverlayView::AgentCursorView : public views::View {
+  METADATA_HEADER(AgentCursorView, views::View)
+
+ public:
+  AgentCursorView() {
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    SetCanProcessEventsWithinSubtree(false);
+    SetVisible(false);
+  }
+
+  ~AgentCursorView() override = default;
+
+  void SetPositionCallback(
+      base::RepeatingCallback<void(std::optional<gfx::PointF>)> cb) {
+    pos_callback_ = std::move(cb);
+  }
+
+  void SetDriving(bool driving, const std::string& default_label) {
+    driving_ = driving;
+    if (!driving_) {
+      HideNow();
+      return;
+    }
+    if (!has_pos_ && AgentSpriteEnabled()) {
+      const float cx = width() > 0 ? static_cast<float>(width()) * 0.44f : 420.f;
+      const float cy = height() > 0 ? static_cast<float>(height()) * 0.46f : 320.f;
+      ShowAction(cx, cy,
+                 default_label.empty() ? "正在浏览网页" : default_label,
+                 /*trigger_ripple=*/false);
+    } else if (!default_label.empty()) {
+      label_ = base::UTF8ToUTF16(default_label);
+      last_action_time_ = base::TimeTicks::Now();
+      SchedulePaint();
+    }
+  }
+
+  void ShowAction(std::optional<double> x,
+                  std::optional<double> y,
+                  const std::string& label,
+                  bool trigger_ripple) {
+    if (!AgentSpriteEnabled()) {
+      HideNow();
+      return;
+    }
     if (x.has_value() && y.has_value()) {
-      sprite_->SetBounds(static_cast<int>(*x) - 8, static_cast<int>(*y) - 24,
-                         16, 16);
+      const float nx = std::clamp(static_cast<float>(*x), 8.f,
+                                  std::max(8.f, static_cast<float>(width()) - 8.f));
+      const float ny = std::clamp(static_cast<float>(*y), 8.f,
+                                  std::max(8.f, static_cast<float>(height()) - 8.f));
+      if (!has_pos_) {
+        cur_x_ = nx;
+        cur_y_ = ny;
+      }
+      target_x_ = nx;
+      target_y_ = ny;
+      has_pos_ = true;
+    } else if (!has_pos_) {
+      cur_x_ = target_x_ =
+          width() > 0 ? static_cast<float>(width()) * 0.44f : 420.f;
+      cur_y_ = target_y_ =
+          height() > 0 ? static_cast<float>(height()) * 0.46f : 320.f;
+      has_pos_ = true;
+    }
+
+    if (!label.empty()) {
+      label_ = base::UTF8ToUTF16(label);
+    } else if (label_.empty()) {
+      label_ = u"正在浏览网页";
+    }
+    last_action_time_ = base::TimeTicks::Now();
+    if (trigger_ripple) {
+      ripple_start_ = last_action_time_;
+      ripple_x_ = target_x_;
+      ripple_y_ = target_y_;
+    }
+    if (pos_callback_) {
+      pos_callback_.Run(gfx::PointF(cur_x_, cur_y_));
+    }
+    SetVisible(true);
+    if (!timer_.IsRunning()) {
+      timer_.Start(FROM_HERE, base::Milliseconds(16), this,
+                   &AgentCursorView::OnTick);
+    }
+    SchedulePaint();
+  }
+
+  void HideNow() {
+    timer_.Stop();
+    has_pos_ = false;
+    label_.clear();
+    ripple_start_ = base::TimeTicks();
+    if (pos_callback_) {
+      pos_callback_.Run(std::nullopt);
+    }
+    SetVisible(false);
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    if (!has_pos_ || !AgentSpriteEnabled()) {
+      return;
+    }
+    const base::TimeTicks now = base::TimeTicks::Now();
+    const double idle_sec = (now - last_action_time_).InSecondsF();
+    float opacity = 1.f;
+    if (!driving_ && idle_sec > 3.2) {
+      opacity = static_cast<float>(
+          std::clamp(1.0 - (idle_sec - 3.2) / 0.5, 0.0, 1.0));
+    }
+    if (opacity <= 0.01f) {
+      return;
+    }
+
+    if (!ripple_start_.is_null()) {
+      const double rt = (now - ripple_start_).InSecondsF();
+      constexpr double kRippleDur = 0.52;
+      if (rt >= 0.0 && rt < kRippleDur) {
+        const float p = static_cast<float>(rt / kRippleDur);
+        const float ease = 1.f - (1.f - p) * (1.f - p);
+        const float radius = 6.f + ease * 22.f;
+        const U8CPU alpha =
+            static_cast<U8CPU>(std::lround((1.f - p) * 200.f * opacity));
+        cc::PaintFlags ring;
+        ring.setAntiAlias(true);
+        ring.setStyle(cc::PaintFlags::kStroke_Style);
+        ring.setStrokeWidth(2.f);
+        ring.setColor(SkColorSetARGB(alpha, 0x3B, 0x82, 0xF6));
+        canvas->DrawCircle(gfx::PointF(ripple_x_, ripple_y_), radius, ring);
+      }
+    }
+
+    float float_dy = 0.f;
+    if (AgentCursorFloatEnabled() && idle_sec > 0.25) {
+      float_dy = static_cast<float>(std::sin((idle_sec - 0.25) * 2.6) * 2.5);
+    }
+    const float px = cur_x_;
+    const float py = cur_y_ + float_dy;
+
+    // Soft 6-stop Gaussian spotlight halo directly underneath the pointer
+    // (zero visible circular cutoff).
+    {
+      const auto ha = [opacity](float a, U8CPU r, U8CPU g, U8CPU b) {
+        return SkColor4f::FromColor(SkColorSetARGB(
+            static_cast<U8CPU>(std::lround(a * opacity * 255.f)), r, g, b));
+      };
+      const SkColor4f halo_c[6] = {
+          ha(0.32f, 0xFF, 0xFF, 0xFF),
+          ha(0.20f, 0xE8, 0xF3, 0xFF),
+          ha(0.11f, 0xC6, 0xE0, 0xFF),
+          ha(0.05f, 0xA0, 0xCB, 0xFF),
+          ha(0.015f, 0x82, 0xBA, 0xFF),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      const SkScalar halo_p[6] = {0.f, 0.20f, 0.40f, 0.62f, 0.82f, 1.f};
+      cc::PaintFlags halo;
+      halo.setAntiAlias(true);
+      halo.setStyle(cc::PaintFlags::kFill_Style);
+      halo.setShader(cc::PaintShader::MakeRadialGradient(
+          SkPoint::Make(px + 6.f, py + 8.f), 145.f, halo_c, halo_p, 6,
+          SkTileMode::kClamp));
+      canvas->DrawCircle(gfx::PointF(px + 6.f, py + 8.f), 145.f, halo);
+    }
+
+    auto make_arrow = [](float ox, float oy) {
+      SkPathBuilder builder;
+      builder.moveTo(ox, oy);
+      builder.lineTo(ox + 3.2f, oy + 17.5f);
+      builder.lineTo(ox + 7.2f, oy + 12.6f);
+      builder.lineTo(ox + 14.4f, oy + 11.4f);
+      builder.close();
+      return builder.detach();
+    };
+
+    cc::PaintFlags shadow;
+    shadow.setAntiAlias(true);
+    shadow.setStyle(cc::PaintFlags::kFill_Style);
+    shadow.setColor(SkColorSetARGB(
+        static_cast<U8CPU>(std::lround(60 * opacity)), 0x0A, 0x10, 0x1E));
+    canvas->DrawPath(make_arrow(px + 1.f, py + 2.f), shadow);
+
+    const SkPath arrow = make_arrow(px, py);
+    cc::PaintFlags fill;
+    fill.setAntiAlias(true);
+    fill.setStyle(cc::PaintFlags::kFill_Style);
+    fill.setColor(SkColorSetARGB(
+        static_cast<U8CPU>(std::lround(255 * opacity)), 0x1F, 0x23, 0x29));
+    canvas->DrawPath(arrow, fill);
+
+    cc::PaintFlags stroke;
+    stroke.setAntiAlias(true);
+    stroke.setStyle(cc::PaintFlags::kStroke_Style);
+    stroke.setStrokeWidth(1.6f);
+    stroke.setStrokeJoin(cc::PaintFlags::kRound_Join);
+    stroke.setColor(SkColorSetARGB(
+        static_cast<U8CPU>(std::lround(255 * opacity)), 0xFF, 0xFF, 0xFF));
+    canvas->DrawPath(arrow, stroke);
+
+    if (!label_.empty()) {
+      const gfx::FontList font =
+          gfx::FontList().DeriveWithSizeDelta(0).DeriveWithWeight(
+              gfx::Font::Weight::MEDIUM);
+      constexpr float kMaxTextW = 240.f;
+      const std::u16string text =
+          gfx::ElideText(label_, font, kMaxTextW, gfx::ELIDE_TAIL);
+      const float text_w = std::ceil(gfx::GetStringWidthF(text, font));
+      const float pill_h = 30.f;
+      const float pill_w = std::max(60.f, text_w + 30.f);
+
+      float bx = px + 10.f;
+      float by = py + 12.f;
+      if (bx + pill_w > static_cast<float>(width()) - 12.f) {
+        bx = std::max(10.f, px - pill_w - 8.f);
+      }
+      if (by + pill_h > static_cast<float>(height()) - 12.f) {
+        by = std::max(10.f, py - pill_h - 8.f);
+      }
+      const gfx::RectF pill_rect(bx, by, pill_w, pill_h);
+
+      cc::PaintFlags pill_shadow;
+      pill_shadow.setAntiAlias(true);
+      pill_shadow.setStyle(cc::PaintFlags::kFill_Style);
+      pill_shadow.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(46 * opacity)), 0x0F, 0x17, 0x2A));
+      gfx::RectF shadow_rect = pill_rect;
+      shadow_rect.Offset(0.f, 3.f);
+      canvas->DrawRoundRect(shadow_rect, pill_h * 0.5f, pill_shadow);
+
+      cc::PaintFlags pill_bg;
+      pill_bg.setAntiAlias(true);
+      pill_bg.setStyle(cc::PaintFlags::kFill_Style);
+      pill_bg.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(250 * opacity)), 0xFF, 0xFF, 0xFF));
+      canvas->DrawRoundRect(pill_rect, pill_h * 0.5f, pill_bg);
+
+      cc::PaintFlags pill_border;
+      pill_border.setAntiAlias(true);
+      pill_border.setStyle(cc::PaintFlags::kStroke_Style);
+      pill_border.setStrokeWidth(0.9f);
+      pill_border.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(36 * opacity)), 0x0F, 0x17, 0x2A));
+      canvas->DrawRoundRect(pill_rect, pill_h * 0.5f, pill_border);
+
+      const gfx::Rect text_rect(
+          static_cast<int>(std::floor(bx)),
+          static_cast<int>(std::lround(by)),
+          static_cast<int>(std::ceil(pill_w)),
+          static_cast<int>(std::lround(pill_h)));
+      canvas->DrawStringRectWithFlags(
+          text, font,
+          SkColorSetARGB(static_cast<U8CPU>(std::lround(255 * opacity)), 0x1D,
+                         0x21, 0x29),
+          text_rect,
+          gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
     }
   }
+
+ private:
+  void OnTick() {
+    const base::TimeTicks now = base::TimeTicks::Now();
+    const double idle_sec = (now - last_action_time_).InSecondsF();
+    if (!AgentSpriteEnabled() || (!driving_ && idle_sec > 3.8)) {
+      HideNow();
+      return;
+    }
+    constexpr float kLerp = 0.26f;
+    cur_x_ += (target_x_ - cur_x_) * kLerp;
+    cur_y_ += (target_y_ - cur_y_) * kLerp;
+    if (std::abs(target_x_ - cur_x_) < 0.3f) cur_x_ = target_x_;
+    if (std::abs(target_y_ - cur_y_) < 0.3f) cur_y_ = target_y_;
+    if (pos_callback_) {
+      pos_callback_.Run(gfx::PointF(cur_x_, cur_y_));
+    }
+    SchedulePaint();
+  }
+
+  base::RepeatingCallback<void(std::optional<gfx::PointF>)> pos_callback_;
+  bool driving_ = false;
+  bool has_pos_ = false;
+  float cur_x_ = 0.f;
+  float cur_y_ = 0.f;
+  float target_x_ = 0.f;
+  float target_y_ = 0.f;
+  std::u16string label_;
+  base::TimeTicks last_action_time_;
+  base::TimeTicks ripple_start_;
+  float ripple_x_ = 0.f;
+  float ripple_y_ = 0.f;
+  base::RepeatingTimer timer_;
+};
+
+BEGIN_METADATA(SpaceOverlayView, AgentCursorView)
+END_METADATA
+
+// Single topmost full-window container hosted on BrowserView. Owns |scrim_|,
+// |cursor_|, and |pill_| so the entire window gets ONE unified overlay layer
+// with zero chrome/content seam, while passing clicks through the top-left
+// traffic lights and top-right global Spaces/Task-count button.
+class SpaceOverlayView::FullWindowAgentStage
+    : public views::View,
+      public views::ViewTargeterDelegate {
+  METADATA_HEADER(FullWindowAgentStage, views::View)
+
+ public:
+  FullWindowAgentStage(base::RepeatingClosure on_take_over,
+                       base::RepeatingClosure on_stop) {
+    SetProperty(views::kViewIgnoredByLayoutKey, true);
+    SetCanProcessEventsWithinSubtree(true);
+    SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
+
+    scrim_ = AddChildView(std::make_unique<AgentControlScrimView>());
+    scrim_->SetVisible(false);
+
+    cursor_ = AddChildView(std::make_unique<AgentCursorView>());
+    cursor_->SetPositionCallback(base::BindRepeating(
+        &AgentControlScrimView::SetCursorPosition, base::Unretained(scrim_)));
+
+    pill_ = AddChildView(std::make_unique<views::View>());
+    pill_->SetPaintToLayer();
+    pill_->layer()->SetFillsBoundsOpaquely(false);
+    pill_->SetBackground(std::make_unique<PillBackground>());
+    pill_->SetVisible(false);
+
+    auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal,
+        gfx::Insets::TLBR(8, 12, 8, 12), 8));
+    row->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+
+    pill_->AddChildView(std::make_unique<GripBarsView>());
+    spinner_ = pill_->AddChildView(std::make_unique<SpinningStarView>());
+    status_ring_ = pill_->AddChildView(std::make_unique<TaskStatusRingView>());
+    status_ring_->SetVisible(false);
+
+    auto* text = pill_->AddChildView(std::make_unique<views::View>());
+    auto* text_col = text->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+    title_label_ = MakePillLabel(text, SK_ColorWHITE, true);
+    status_label_ = MakePillLabel(text, kStatusBlue, false);
+    text_col->SetFlexForView(title_label_, 1);
+    row->SetFlexForView(text, 1);
+
+    takeover_button_ =
+        pill_->AddChildView(std::make_unique<views::LabelButton>(
+            std::move(on_take_over),
+            l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
+    StylePillButton(takeover_button_, kTakeOverFill, kTakeOverHoverFill,
+                    SK_ColorWHITE);
+
+    stop_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
+        std::move(on_stop), l10n_util::GetStringUTF16(IDS_BROWSEOKAY_STOP)));
+    StylePillButton(stop_button_, kStopFill, kStopHoverFill, kStopText);
+  }
+
+  ~FullWindowAgentStage() override = default;
+
+  void RefreshFromSpace(const Space& space) {
+    if (title_label_) {
+      const std::u16string name =
+          space.name().empty()
+              ? l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_TASK)
+              : base::UTF8ToUTF16(space.name());
+      title_label_->SetText(name);
+    }
+    if (status_label_) {
+      status_label_->SetText(StatusLineFor(space));
+      status_label_->SetEnabledColor(StatusColorFor(space));
+    }
+
+    const bool ended = space.task_status() == TaskStatus::kDone ||
+                       space.task_status() == TaskStatus::kFailed;
+    agent_driving_ = space.ownership() == "agent" && !space.user_in_control() &&
+                     space.task_status() == TaskStatus::kRunning;
+
+    if (spinner_) {
+      spinner_->SetVisible(!ended);
+      spinner_->SetSpinning(agent_driving_);
+    }
+    if (status_ring_) {
+      const TaskRingPhase phase = RingPhaseFor(space);
+      status_ring_->SetPhase(phase);
+      status_ring_->SetVisible(ended);
+    }
+    if (takeover_button_) {
+      const bool give_back = space.user_in_control();
+      takeover_button_->SetVisible(!ended && space.IsAssignedToAgent());
+      takeover_button_->SetText(l10n_util::GetStringUTF16(
+          give_back ? IDS_BROWSEOKAY_RETURN_TO_AGENT
+                    : IDS_BROWSEOKAY_TAKE_OVER));
+    }
+    if (stop_button_) {
+      stop_button_->SetVisible(!ended && space.IsAssignedToAgent());
+    }
+
+    // No separate split chrome wash: our single full-window scrim washes the
+    // entire window seamlessly from y=0 to bottom!
+    SetAgentChrome(space.browser(), false);
+
+    if (scrim_) {
+      scrim_->SetActive(GlassFrameEnabled() && agent_driving_);
+    }
+    if (cursor_) {
+      cursor_->SetDriving(agent_driving_, space.agent_task_state());
+    }
+    if (pill_) {
+      pill_->SetVisible(PillVisibleFor(space));
+    }
+    InvalidateLayout();
+  }
+
+  void ShowAction(std::optional<double> x,
+                  std::optional<double> y,
+                  const std::string& label,
+                  bool ripple) {
+    if (cursor_) {
+      cursor_->ShowAction(x, y, label, ripple);
+    }
+  }
+
+  void Layout(PassKey) override {
+    const gfx::Rect bounds = GetLocalBounds();
+    if (scrim_) {
+      scrim_->SetBoundsRect(bounds);
+    }
+    if (cursor_) {
+      cursor_->SetBoundsRect(bounds);
+    }
+    if (pill_ && pill_->GetVisible()) {
+      const int max_width = std::max(180, bounds.width() - kPillSideMargin * 2);
+      const int width = std::min(kPillWidth, max_width);
+      const int height = kPillHeight;
+      const int x = bounds.x() + (bounds.width() - width) / 2;
+      const int y = bounds.bottom() - height - kPillBottomMargin;
+      pill_->SetBackground(std::make_unique<PillBackground>());
+      if (pill_->layer()) {
+        pill_->layer()->SetRoundedCornerRadius(
+            gfx::RoundedCornersF(static_cast<float>(kPillCornerRadius)));
+      }
+      pill_->SetBounds(x, y, width, height);
+    }
+  }
+
+  bool DoesIntersectRect(const views::View* target,
+                         const gfx::Rect& rect) const override {
+    DCHECK_EQ(target, this);
+    if (!GetVisible()) {
+      return false;
+    }
+    if (agent_driving_ && scrim_ && scrim_->GetVisible()) {
+      // Pass clicks through top-left macOS traffic lights and the top-right
+      // global Spaces/Task-count circular button.
+      if (TopRightSpacesCutout(GetLocalBounds()).Intersects(rect) ||
+          TopLeftTrafficLightCutout().Intersects(rect)) {
+        return false;
+      }
+      return true;
+    }
+    if (!pill_ || !pill_->GetVisible()) {
+      return false;
+    }
+    return pill_->bounds().Intersects(rect);
+  }
+
+ private:
+  raw_ptr<AgentControlScrimView> scrim_ = nullptr;
+  raw_ptr<AgentCursorView> cursor_ = nullptr;
+  raw_ptr<views::View> pill_ = nullptr;
+  raw_ptr<SpinningStarView> spinner_ = nullptr;
+  raw_ptr<TaskStatusRingView> status_ring_ = nullptr;
+  raw_ptr<views::Label> title_label_ = nullptr;
+  raw_ptr<views::Label> status_label_ = nullptr;
+  raw_ptr<views::LabelButton> takeover_button_ = nullptr;
+  raw_ptr<views::LabelButton> stop_button_ = nullptr;
+  bool agent_driving_ = false;
+};
+
+BEGIN_METADATA(SpaceOverlayView, FullWindowAgentStage)
+END_METADATA
+
+class SpaceOverlayView::SpacesPageDelegate : public content::WebContentsDelegate {
+ public:
+  explicit SpacesPageDelegate(SpaceOverlayView* owner) : owner_(owner) {}
+
+  void DraggableRegionsChanged(
+      const std::vector<blink::mojom::DraggableRegionPtr>& regions,
+      content::WebContents*) override {
+    if (owner_) {
+      owner_->SetHeaderDragRegion(gfx::DraggableRegionsToSkRegion(regions));
+    }
+  }
+
+ private:
+  raw_ptr<SpaceOverlayView> owner_;
+};
+
+SpaceOverlayView::SpaceOverlayView(int space_id,
+                                   BrowserWindowInterface* browser)
+    : space_id_(space_id), browser_(browser) {
+  SetCanProcessEventsWithinSubtree(false);
 }
 
-void SpaceOverlayView::ShowMouseHighlight(double x, double y) {
-  if (!mouse_ring_) {
+SpaceOverlayView::~SpaceOverlayView() {
+  window_host_observation_.Reset();
+  if (global_spaces_button_) {
+    if (window_host_ && global_spaces_button_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(global_spaces_button_.ExtractAsDangling());
+    }
+  }
+  if (spaces_contents_) {
+    spaces_contents_->SetDelegate(nullptr);
+  }
+  if (spaces_view_) {
+    spaces_view_->SetWebContents(nullptr);
+    if (window_host_ && spaces_view_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(spaces_view_.ExtractAsDangling());
+    }
+  }
+  if (agent_stage_) {
+    if (window_host_ && agent_stage_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(agent_stage_.ExtractAsDangling());
+    }
+  }
+  window_host_ = nullptr;
+  spaces_contents_.reset();
+  SpaceService::GetInstance()->OnOverlayDestroyed(this);
+}
+
+BrowserWindowInterface* SpaceOverlayView::ResolveBrowser() const {
+  if (browser_) {
+    return browser_;
+  }
+  if (Space* space = SpaceService::GetInstance()->FindSpace(space_id_)) {
+    return space->browser();
+  }
+  return nullptr;
+}
+
+void SpaceOverlayView::EnsureAgentStageAttached() {
+  if (agent_stage_ && global_spaces_button_) {
     return;
   }
-  constexpr int kMouseRingSize = 28;
-  const int left = static_cast<int>(x) - kMouseRingSize / 2;
-  const int top = static_cast<int>(y) - kMouseRingSize / 2;
-  mouse_ring_->SetBounds(left, top, kMouseRingSize, kMouseRingSize);
-  mouse_ring_->SetVisible(true);
-  mouse_hide_timer_.Start(FROM_HERE, base::Milliseconds(650), this,
-                          &SpaceOverlayView::HideMouseHighlight);
+  views::View* host =
+      (GetWidget() && GetWidget()->GetContentsView())
+          ? GetWidget()->GetContentsView()
+          : nullptr;
+  if (!host) {
+    return;
+  }
+  if (window_host_ != host) {
+    window_host_observation_.Reset();
+    window_host_ = host;
+    window_host_observation_.Observe(host);
+  }
+  if (!agent_stage_) {
+    agent_stage_ = host->AddChildView(std::make_unique<FullWindowAgentStage>(
+        base::BindRepeating(&SpaceOverlayView::OnTakeOverPressed,
+                            base::Unretained(this)),
+        base::BindRepeating(&SpaceOverlayView::OnStopPressed,
+                            base::Unretained(this))));
+  }
+  if (!global_spaces_button_) {
+    if (BrowserWindowInterface* browser = ResolveBrowser()) {
+      auto btn = CreateGlobalSpacesButton(browser);
+      btn->SetProperty(views::kViewIgnoredByLayoutKey, true);
+      global_spaces_button_ = host->AddChildView(std::move(btn));
+    }
+  }
+  SyncFullWindowLayers();
 }
 
-void SpaceOverlayView::HideMouseHighlight() {
-  if (mouse_ring_) {
-    mouse_ring_->SetVisible(false);
+void SpaceOverlayView::RefreshFromSpace(const Space& space) {
+  space_id_ = space.id();
+  EnsureAgentStageAttached();
+  if (agent_stage_) {
+    agent_stage_->RefreshFromSpace(space);
+    SyncFullWindowLayers();
   }
+}
+
+void SpaceOverlayView::ShowSpacesManager() {
+  BrowserWindowInterface* browser = ResolveBrowser();
+  if (!browser) {
+    return;
+  }
+  EnsureAgentStageAttached();
+  if (!spaces_view_) {
+    Profile* profile = browser->GetProfile();
+    if (!profile) {
+      return;
+    }
+    views::View* host =
+        window_host_
+            ? window_host_.get()
+            : ((GetWidget() && GetWidget()->GetContentsView())
+                   ? GetWidget()->GetContentsView()
+                   : nullptr);
+    if (!host) {
+      return;
+    }
+    if (window_host_ != host) {
+      window_host_observation_.Reset();
+      window_host_ = host;
+      window_host_observation_.Observe(host);
+    }
+    content::WebContents::CreateParams params(profile);
+    params.initially_hidden = false;
+    spaces_page_delegate_ = std::make_unique<SpacesPageDelegate>(this);
+    spaces_contents_ = content::WebContents::Create(params);
+    spaces_contents_->SetDelegate(spaces_page_delegate_.get());
+    // 顶栏 -webkit-app-region: drag 才能变成窗口拖拽，而不是点在网页上。
+    spaces_contents_->SetSupportsDraggableRegions(true);
+    webui::SetBrowserWindowInterface(spaces_contents_.get(), browser);
+    auto web_view = std::make_unique<views::WebView>(profile);
+    web_view->SetWebContents(spaces_contents_.get());
+    web_view->SetPaintToLayer();
+    web_view->layer()->SetFillsBoundsOpaquely(false);
+    web_view->layer()->SetOpacity(0.f);
+    web_view->SetVisible(false);
+    web_view->SetProperty(views::kViewIgnoredByLayoutKey, true);
+    spaces_view_ = host->AddChildView(std::move(web_view));
+    spaces_contents_->GetController().LoadURL(
+        GURL("chrome://browseokay-spaces/"), content::Referrer(),
+        ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+  }
+  show_spaces_manager_ = true;
+  ++spaces_anim_gen_;
+  spaces_view_->SetVisible(true);
+  SyncFullWindowLayers();
+  if (spaces_view_->layer()) {
+    spaces_view_->layer()->SetOpacity(0.f);
+    ui::ScopedLayerAnimationSettings anim(
+        spaces_view_->layer()->GetAnimator());
+    anim.SetTransitionDuration(base::Milliseconds(130));
+    anim.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
+    spaces_view_->layer()->SetOpacity(1.f);
+  }
+  spaces_view_->RequestFocus();
+}
+
+void SpaceOverlayView::HideSpacesManager(bool animate) {
+  const bool was_open = show_spaces_manager_;
+  show_spaces_manager_ = false;
+  const uint64_t gen = ++spaces_anim_gen_;
+  if (spaces_view_) {
+    if (animate && was_open && spaces_view_->layer() &&
+        spaces_view_->GetVisible()) {
+      {
+        ui::ScopedLayerAnimationSettings anim(
+            spaces_view_->layer()->GetAnimator());
+        anim.SetTransitionDuration(base::Milliseconds(110));
+        anim.SetTweenType(gfx::Tween::EASE_OUT);
+        spaces_view_->layer()->SetOpacity(0.f);
+      }
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE,
+          base::BindOnce(
+              [](base::WeakPtr<SpaceOverlayView> self, uint64_t expected_gen) {
+                if (!self || self->spaces_anim_gen_ != expected_gen ||
+                    self->show_spaces_manager_) {
+                  return;
+                }
+                if (self->spaces_view_) {
+                  self->spaces_view_->SetVisible(false);
+                }
+              },
+              weak_factory_.GetWeakPtr(), gen),
+          base::Milliseconds(115));
+    } else {
+      if (spaces_view_->layer()) {
+        spaces_view_->layer()->GetAnimator()->AbortAllAnimations();
+        spaces_view_->layer()->SetOpacity(0.f);
+      }
+      spaces_view_->SetVisible(false);
+    }
+  }
+  if (!was_open) {
+    return;
+  }
+  if (animate) {
+    if (Space* space = SpaceService::GetInstance()->FindSpace(space_id_)) {
+      if (content::WebContents* contents = space->ActiveWebContents()) {
+        contents->Focus();
+      }
+    }
+  }
+}
+
+gfx::PointF SpaceOverlayView::ContentToStagePoint(double x, double y) const {
+  if (!agent_stage_) {
+    return gfx::PointF(static_cast<float>(x), static_cast<float>(y));
+  }
+  gfx::Point pt(static_cast<int>(std::lround(x)),
+                static_cast<int>(std::lround(y)));
+  views::View::ConvertPointToTarget(this, agent_stage_.get(), &pt);
+  return gfx::PointF(static_cast<float>(pt.x()), static_cast<float>(pt.y()));
+}
+
+void SpaceOverlayView::ShowMouseHighlight(double x,
+                                          double y,
+                                          const std::string& label) {
+  EnsureAgentStageAttached();
+  if (agent_stage_) {
+    const gfx::PointF p = ContentToStagePoint(x, y);
+    agent_stage_->ShowAction(p.x(), p.y(), label, /*ripple=*/true);
+  }
+}
+
+void SpaceOverlayView::ShowAgentGesture(const std::string& type,
+                                        const std::string& label,
+                                        std::optional<double> x,
+                                        std::optional<double> y) {
+  EnsureAgentStageAttached();
+  if (!agent_stage_) {
+    return;
+  }
+  std::optional<double> sx;
+  std::optional<double> sy;
+  if (x.has_value() && y.has_value()) {
+    const gfx::PointF p = ContentToStagePoint(*x, *y);
+    sx = p.x();
+    sy = p.y();
+  }
+  const bool ripple = (type == "point" || type == "press");
+  agent_stage_->ShowAction(sx, sy, DefaultLabelForGesture(type, label), ripple);
 }
 
 void SpaceOverlayView::ViewHierarchyChanged(
@@ -542,6 +1422,10 @@ void SpaceOverlayView::ViewHierarchyChanged(
   if (details.is_add && parent()) {
     parent_observation_.Observe(parent());
     SyncBoundsToParent();
+    EnsureAgentStageAttached();
+    if (Space* space = SpaceService::GetInstance()->FindSpace(space_id_)) {
+      RefreshFromSpace(*space);
+    }
   } else if (!details.is_add) {
     parent_observation_.Reset();
   }
@@ -550,12 +1434,20 @@ void SpaceOverlayView::ViewHierarchyChanged(
 void SpaceOverlayView::OnViewBoundsChanged(views::View* observed_view) {
   if (observed_view == parent()) {
     SyncBoundsToParent();
+  } else if (observed_view == window_host_) {
+    SyncFullWindowLayers();
   }
 }
 
 void SpaceOverlayView::OnViewIsDeleting(views::View* observed_view) {
   if (observed_view == parent()) {
     parent_observation_.Reset();
+  } else if (observed_view == window_host_) {
+    window_host_observation_.Reset();
+    window_host_ = nullptr;
+    agent_stage_ = nullptr;
+    spaces_view_ = nullptr;
+    global_spaces_button_ = nullptr;
   }
 }
 
@@ -564,47 +1456,80 @@ void SpaceOverlayView::SyncBoundsToParent() {
     return;
   }
   SetBoundsRect(parent()->GetLocalBounds());
-  if (Space* space = SpaceService::GetInstance()->FindSpace(space_id_)) {
-    SyncAgentChrome(space->browser());
-  }
 }
 
-void SpaceOverlayView::UpdatePillChrome() {
-  if (!pill_) {
+void SpaceOverlayView::SyncFullWindowLayers() {
+  if (!window_host_) {
     return;
   }
-  const float radius = static_cast<float>(kPillCornerRadius);
-  pill_->SetBackground(std::make_unique<PillBackground>());
-  if (pill_->layer()) {
-    pill_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(radius));
+  const gfx::Rect full = window_host_->GetLocalBounds();
+  if (agent_stage_ && agent_stage_->parent() == window_host_) {
+    window_host_->ReorderChildView(agent_stage_,
+                                   window_host_->children().size());
+    agent_stage_->SetBoundsRect(full);
+  }
+  if (spaces_view_ && spaces_view_->parent() == window_host_) {
+    window_host_->ReorderChildView(spaces_view_,
+                                   window_host_->children().size());
+    spaces_view_->SetBoundsRect(full);
+  }
+  // Single global top-right Spaces/Task-count button sits ALWAYS on top of
+  // both |agent_stage_| and |spaces_view_|, aligned with macOS traffic lights
+  // (centerY = 21px, right = 10px) — zero duplicate button, zero overlap!
+  if (global_spaces_button_ &&
+      global_spaces_button_->parent() == window_host_) {
+    window_host_->ReorderChildView(global_spaces_button_,
+                                   window_host_->children().size());
+    constexpr int kBtnSize = 32;
+    global_spaces_button_->SetBounds(std::max(0, full.right() - kBtnSize - 8),
+                                     5, kBtnSize, kBtnSize);
   }
 }
 
-void SpaceOverlayView::Layout(PassKey) {
-  const gfx::Rect bounds = GetLocalBounds();
-  if (border_) {
-    border_->SetBoundsRect(bounds);
+std::optional<bool> SpaceOverlayView::HeaderDragAtScreenPoint(
+    const gfx::Point& screen_point) const {
+  if (!show_spaces_manager_ || !header_drag_region_set_ || !spaces_view_) {
+    return std::nullopt;
   }
-  if (pill_ && pill_->GetVisible()) {
-    // ego 0.6.2.7: fixed 390x62 css, horizontally centered, 30.5 css above
-    // the page bottom. Narrow windows clamp the width but keep the height.
-    const int max_width = std::max(160, bounds.width() - kPillSideMargin * 2);
-    const int width = std::min(kPillWidth, max_width);
-    const int height = kPillHeight;
-    const int x = bounds.x() + (bounds.width() - width) / 2;
-    const int y = bounds.bottom() - height - kPillBottomMargin;
-    UpdatePillChrome();
-    pill_->SetBounds(x, y, width, height);
+  gfx::Point local = screen_point;
+  views::View::ConvertPointFromScreen(spaces_view_, &local);
+  // 只接管顶栏这一条。网格、账号菜单、底部提示保持可点。
+  constexpr int kHeaderBand = 48;
+  if (!spaces_view_->GetLocalBounds().Contains(local) || local.y() < 0 ||
+      local.y() >= kHeaderBand) {
+    return std::nullopt;
   }
+  // 左侧交通灯沿用系统命中，不改成拖拽。
+  constexpr int kTrafficLightColumn = 78;
+  if (local.x() < kTrafficLightColumn) {
+    return std::nullopt;
+  }
+  if (global_spaces_button_ && global_spaces_button_->GetVisible()) {
+    gfx::Point in_button = screen_point;
+    views::View::ConvertPointFromScreen(global_spaces_button_, &in_button);
+    if (global_spaces_button_->HitTestPoint(in_button)) {
+      return false;
+    }
+  }
+  return header_drag_region_.contains(local.x(), local.y());
 }
 
-bool SpaceOverlayView::DoesIntersectRect(const views::View* target,
-                                         const gfx::Rect& rect) const {
-  DCHECK_EQ(target, this);
-  if (!GetVisible() || !pill_ || !pill_->GetVisible()) {
-    return false;
+void SpaceOverlayView::SetHeaderDragRegion(SkRegion region) {
+  header_drag_region_ = std::move(region);
+  header_drag_region_set_ = true;
+}
+
+std::optional<bool> SpacesHeaderDragDecision(BrowserWindowInterface* browser,
+                                             const gfx::Point& screen_point) {
+  if (!browser) {
+    return std::nullopt;
   }
-  return pill_->bounds().Intersects(rect);
+  SpaceOverlayView* overlay =
+      SpaceService::GetInstance()->FindOverlayForBrowser(browser);
+  if (!overlay) {
+    return std::nullopt;
+  }
+  return overlay->HeaderDragAtScreenPoint(screen_point);
 }
 
 void SpaceOverlayView::OnTakeOverPressed() {

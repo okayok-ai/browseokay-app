@@ -523,6 +523,22 @@ EOF
     done <<EOF
 $listing
 EOF
+    # In-window Spaces Manager WebUI renders inside the startup browser window.
+    while IFS=$'\t' read -r id owner onscreen x y w h b64; do
+      [[ -n "$id" ]] || continue
+      [[ "$onscreen" == "1" ]] || continue
+      ((w >= 800 && h >= 500)) || continue
+      title="$(printf '%s' "$b64" | base64 -D 2>/dev/null || true)"
+      tlc="$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]')"
+      case "$tlc" in
+        *"new tab"* | *"新标签页"* | *"browseokay"* | *"about:blank"*)
+          printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$onscreen" "$x" "$y" "$w" "$h"
+          return 0
+          ;;
+      esac
+    done <<EOF
+$listing
+EOF
     sleep 1
   done
   return 1

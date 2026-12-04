@@ -1,0 +1,405 @@
+// Copyright 2026 Okayok AI
+
+#include "chrome/browser/browseokay/ui/spaces_ui.h"
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/callback_list.h"
+#include "base/environment.h"
+#include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
+#include "base/values.h"
+#include "chrome/browser/browseokay/space/space.h"
+#include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/webui/webui_embedding_context.h"
+#include "chrome/common/webui_url_constants.h"
+#include "chrome/grit/browseokay_spaces_resources.h"
+#include "chrome/grit/browseokay_spaces_resources_map.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_ui.h"
+#include "content/public/browser/web_ui_data_source.h"
+#include "content/public/browser/web_ui_message_handler.h"
+#include "ui/base/base_window.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
+#include "ui/webui/webui_util.h"
+#include "url/gurl.h"
+
+namespace browseokay {
+namespace {
+
+constexpr base::TimeDelta kThumbRefreshInterval = base::Seconds(3);
+
+std::string StringArg(const base::ListValue& args, size_t index) {
+  if (index < args.size() && args[index].is_string()) {
+    return args[index].GetString();
+  }
+  return {};
+}
+
+int IntArg(const base::ListValue& args, size_t index) {
+  if (index < args.size() && args[index].is_int()) {
+    return args[index].GetInt();
+  }
+  return 0;
+}
+
+bool BoolArg(const base::ListValue& args, size_t index) {
+  return index < args.size() && args[index].is_bool() && args[index].GetBool();
+}
+
+std::string CleanProfileName(const std::string& raw) {
+  if (!raw.empty() && raw != "Person 1" && raw != "Your Chrome" &&
+      raw != "Your Chromium" && raw != "您的 Chromium" &&
+      raw != "您的 Browseokay") {
+    return raw;
+  }
+  if (auto env = base::Environment::Create()) {
+    if (auto user = env->GetVar("USER"); user && !user->empty()) {
+      return *user;
+    }
+  }
+  return "Default";
+}
+
+base::ListValue BuildProfilesList() {
+  base::ListValue list;
+  if (!g_browser_process || !g_browser_process->profile_manager()) {
+    return list;
+  }
+  ProfileManager* manager = g_browser_process->profile_manager();
+  ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
+  const base::FilePath last_used = manager->GetLastUsedProfileDir();
+  int idx = 0;
+  for (ProfileAttributesEntry* entry :
+       storage.GetAllProfilesAttributesSortedByNameWithCheck()) {
+    if (!entry) {
+      continue;
+    }
+    base::DictValue item;
+    item.Set("id", entry->GetPath().BaseName().AsUTF8Unsafe());
+    item.Set("name", CleanProfileName(base::UTF16ToUTF8(entry->GetName())));
+    item.Set("isDefault", entry->GetPath() == last_used);
+    item.Set("colorIndex", idx % 6);
+    list.Append(std::move(item));
+    ++idx;
+  }
+  return list;
+}
+
+class SpacesMessageHandler : public content::WebUIMessageHandler {
+ public:
+  SpacesMessageHandler() = default;
+  ~SpacesMessageHandler() override = default;
+
+  void RegisterMessages() override {
+    web_ui()->RegisterMessageCallback(
+        "spacesReady",
+        base::BindRepeating(&SpacesMessageHandler::HandleSpacesReady,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "prepareNewSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandlePrepareNewSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "commitNewSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleCommitNewSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "createSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleCreateSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "prepareSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandlePrepareSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "openSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleOpenSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "closeSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleCloseSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "pinSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandlePinSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "duplicateSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleDuplicateSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "renameSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleRenameSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "switchSpaceProfile",
+        base::BindRepeating(&SpacesMessageHandler::HandleSwitchSpaceProfile,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "createAccount",
+        base::BindRepeating(&SpacesMessageHandler::HandleCreateAccount,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "closeSpaces",
+        base::BindRepeating(&SpacesMessageHandler::HandleCloseSpaces,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "cycleSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleCycleSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "openSettings",
+        base::BindRepeating(&SpacesMessageHandler::HandleOpenSettings,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "hideSpaces",
+        base::BindRepeating(&SpacesMessageHandler::HandleHideSpaces,
+                            base::Unretained(this)));
+  }
+
+  void OnJavascriptDisallowed() override {
+    spaces_subscription_ = {};
+    thumb_timer_.Stop();
+    weak_factory_.InvalidateWeakPtrs();
+  }
+
+ private:
+  BrowserWindowInterface* GetBrowser() {
+    return webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  }
+
+  void SendState() {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    SpaceService* service = SpaceService::GetInstance();
+    BrowserWindowInterface* browser = GetBrowser();
+    Space* current = browser ? service->EnsureBrowserIsSpace(browser) : nullptr;
+
+    base::ListValue list;
+    for (const SpaceCardSnapshot& card : service->SpaceCardSnapshots()) {
+      base::DictValue entry;
+      entry.Set("id", card.id);
+      entry.Set("name", card.name.empty() ? "Space" : card.name);
+      entry.Set("status", static_cast<int>(card.task_status));
+      entry.Set("ownership", card.ownership);
+      entry.Set("userInControl", card.user_in_control);
+      entry.Set("agentTaskState", card.agent_task_state);
+      entry.Set("pinned", card.pinned);
+      entry.Set("windowOpen", card.window_open);
+      entry.Set("profileId", card.profile_id);
+      entry.Set("profileName", CleanProfileName(card.profile_name));
+      entry.Set("tabCount", card.tab_count);
+      entry.Set("activeTitle", card.active_title);
+      entry.Set("activeUrl", card.active_url);
+      const std::string thumb = service->GetCachedThumbnail(card.id);
+      if (!thumb.empty()) {
+        entry.Set("thumbnail", thumb);
+      }
+      list.Append(std::move(entry));
+    }
+
+    base::DictValue state;
+    state.Set("spaces", std::move(list));
+    state.Set("profiles", BuildProfilesList());
+    state.Set("currentSpaceId", current ? current->id() : 0);
+    CallJavascriptFunction("setSpacesState", state);
+  }
+
+  void RequestThumbnails() {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    SpaceService* service = SpaceService::GetInstance();
+    size_t captured = 0;
+    for (const SpaceCardSnapshot& card : service->SpaceCardSnapshots()) {
+      if (!card.window_open || captured >= 16) {
+        continue;
+      }
+      ++captured;
+      service->CaptureWindowThumbnail(
+          card.id, nullptr,
+          base::BindOnce(&SpacesMessageHandler::OnThumbnailCaptured,
+                         weak_factory_.GetWeakPtr(), card.id));
+    }
+  }
+
+  void OnThumbnailCaptured(int space_id, const std::string& data_url) {
+    if (!IsJavascriptAllowed() || data_url.empty()) {
+      return;
+    }
+    CallJavascriptFunction("setSpaceThumbnail", base::Value(space_id),
+                           base::Value(data_url));
+  }
+
+  void HandleSpacesReady(const base::ListValue&) {
+    AllowJavascript();
+    spaces_subscription_ =
+        SpaceService::GetInstance()->RegisterSpacesChangedCallback(
+            base::BindRepeating(&SpacesMessageHandler::SendState,
+                                weak_factory_.GetWeakPtr()));
+    SendState();
+    RequestThumbnails();
+    thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
+                       &SpacesMessageHandler::RequestThumbnails);
+  }
+
+  void HandlePrepareNewSpace(const base::ListValue& args) {
+    const std::string profile_id = StringArg(args, 0);
+    SpaceService::GetInstance()->PrepareNewUserSpace(
+        GetBrowser(), profile_id.empty()
+                          ? std::nullopt
+                          : std::optional<std::string>(profile_id));
+  }
+
+  void HandleCommitNewSpace(const base::ListValue&) {
+    SpaceService::GetInstance()->CommitNewUserSpace(GetBrowser());
+  }
+
+  void HandleCreateSpace(const base::ListValue& args) {
+    BrowserWindowInterface* browser = GetBrowser();
+    const std::string profile_id = StringArg(args, 0);
+    SpaceService::GetInstance()->CreateUserSpaceFrom(
+        browser, profile_id.empty() ? std::nullopt
+                                    : std::optional<std::string>(profile_id));
+  }
+
+  void HandlePrepareSpace(const base::ListValue& args) {
+    const int id = IntArg(args, 0);
+    if (id > 0) {
+      SpaceService::GetInstance()->PrepareSpaceSwitch(GetBrowser(), id);
+    }
+  }
+
+  void HandleOpenSpace(const base::ListValue& args) {
+    const int id = IntArg(args, 0);
+    BrowserWindowInterface* browser = GetBrowser();
+    if (id > 0) {
+      SpaceService::GetInstance()->SwitchToSpaceFrom(browser, id);
+    } else if (browser) {
+      SpaceService::GetInstance()->HideSpacesManager(browser);
+    }
+  }
+
+  void HandleCloseSpace(const base::ListValue& args) {
+    const int id = IntArg(args, 0);
+    if (id <= 0) {
+      return;
+    }
+    Space* space = SpaceService::GetInstance()->FindSpace(id);
+    if (space && space->browser() && space->browser()->GetWindow()) {
+      space->SetCloseConfirmed();
+      space->SetPendingRemoval();
+      space->browser()->GetWindow()->Close();
+    }
+  }
+
+  void HandlePinSpace(const base::ListValue& args) {
+    if (args.size() >= 2 && IntArg(args, 0) > 0) {
+      SpaceService::GetInstance()->SetPinned(IntArg(args, 0), BoolArg(args, 1));
+    }
+  }
+
+  void HandleDuplicateSpace(const base::ListValue& args) {
+    const int id = IntArg(args, 0);
+    if (id > 0) {
+      SpaceService::GetInstance()->DuplicateSpace(GetBrowser(), id);
+    }
+  }
+
+  void HandleRenameSpace(const base::ListValue& args) {
+    if (args.size() >= 2 && IntArg(args, 0) > 0) {
+      SpaceService::GetInstance()->RenameSpace(IntArg(args, 0),
+                                               StringArg(args, 1));
+    }
+  }
+
+  void HandleSwitchSpaceProfile(const base::ListValue& args) {
+    if (args.size() < 2) {
+      return;
+    }
+    const int space_id = IntArg(args, 0);
+    const std::string profile_id = StringArg(args, 1);
+    if (space_id <= 0 || profile_id.empty()) {
+      return;
+    }
+    SpaceService::GetInstance()->SwitchSpaceProfile(
+        GetBrowser(), space_id, profile_id, /*reopen_overview=*/true);
+  }
+
+  void HandleCreateAccount(const base::ListValue& args) {
+    const int space_id = IntArg(args, 0);
+    const std::string name = StringArg(args, 1);
+    SpaceService::GetInstance()->CreateAccountAndApply(
+        GetBrowser(),
+        space_id > 0 ? std::optional<int>(space_id) : std::nullopt, name,
+        /*reopen_overview=*/true);
+  }
+
+  void HandleCloseSpaces(const base::ListValue& args) {
+    // false：关掉普通空间，留下当前这扇。固定空间在 CloseSpaces 里排除。
+    SpaceService::GetInstance()->CloseSpaces(BoolArg(args, 0), GetBrowser());
+  }
+
+  void HandleCycleSpace(const base::ListValue&) {
+    SpaceService::GetInstance()->CycleSpace(GetBrowser());
+  }
+
+  void HandleOpenSettings(const base::ListValue&) {
+    BrowserWindowInterface* browser = GetBrowser();
+    if (!browser) {
+      return;
+    }
+    SpaceService::GetInstance()->HideSpacesManager(browser);
+    NavigateParams params(browser, GURL("chrome://settings/system"),
+                          ui::PAGE_TRANSITION_LINK);
+    params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    Navigate(&params);
+  }
+
+  void HandleHideSpaces(const base::ListValue&) {
+    if (BrowserWindowInterface* browser = GetBrowser()) {
+      SpaceService::GetInstance()->HideSpacesManager(browser);
+    }
+  }
+
+  base::CallbackListSubscription spaces_subscription_;
+  base::RepeatingTimer thumb_timer_;
+  base::WeakPtrFactory<SpacesMessageHandler> weak_factory_{this};
+};
+
+}  // namespace
+
+BrowseokaySpacesUIConfig::BrowseokaySpacesUIConfig()
+    : DefaultWebUIConfig(content::kChromeUIScheme,
+                         chrome::kChromeUIBrowseokaySpacesHost) {}
+
+BrowseokaySpacesUI::BrowseokaySpacesUI(content::WebUI* web_ui)
+    : content::WebUIController(web_ui) {
+  Profile* profile = Profile::FromWebUI(web_ui);
+  content::WebUIDataSource* source = content::WebUIDataSource::CreateAndAdd(
+      profile, chrome::kChromeUIBrowseokaySpacesHost);
+  webui::SetupWebUIDataSource(source, kBrowseokaySpacesResources,
+                              IDR_BROWSEOKAY_SPACES_INDEX_HTML);
+  web_ui->AddMessageHandler(std::make_unique<SpacesMessageHandler>());
+}
+
+BrowseokaySpacesUI::~BrowseokaySpacesUI() = default;
+
+}  // namespace browseokay

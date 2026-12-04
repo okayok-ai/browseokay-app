@@ -207,8 +207,8 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     if (!x.has_value() || !y.has_value()) {
       return ErrorResult("Invalid argument", ego_errors::kInvalidArgument);
     }
-    return spaces->AnimationHighlightMouseToPosition(selected_space_id_, *x,
-                                                     *y);
+    return spaces->AnimationHighlightMouseToPosition(
+        selected_space_id_, *x, *y, OptionalStringParam(params, 2));
   }
   if (name == "markTaskSpaceError") {
     if (params.empty() || !params[0].is_string()) {

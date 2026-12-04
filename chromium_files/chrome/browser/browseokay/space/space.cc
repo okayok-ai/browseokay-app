@@ -126,6 +126,17 @@ std::string Space::ListedOwnership() const {
 
 void Space::SetName(std::string name) {
   name_ = std::move(name);
+  NotifyOverlay();
+}
+
+void Space::SetProfile(std::string profile_id, std::string profile_name) {
+  profile_id_ = std::move(profile_id);
+  profile_name_ = std::move(profile_name);
+  NotifyOverlay();
+}
+
+void Space::SetCachedThumbnail(std::string data_url) {
+  cached_thumbnail_ = std::move(data_url);
 }
 
 void Space::SetOwnership(std::string ownership) {

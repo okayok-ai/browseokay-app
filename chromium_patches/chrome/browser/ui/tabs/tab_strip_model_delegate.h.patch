@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_delegate.h b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+index a79a1d351138f..2a213d63532db 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model_delegate.h
++++ b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+@@ -127,6 +127,9 @@ class TabStripModelDelegate {
+   // new window.
+   virtual void MoveTabsToNewWindow(const std::vector<int>& indices) = 0;
+ 
++  // Browseokay: creates a new user Space and moves the selected tabs into it.
++  virtual void MoveTabsToNewSpace(const std::vector<int>& indices) {}
++
+   // Moves all the tabs in the specified `group` to a new window, keeping them
+   // grouped. The group in the new window will have the same appearance as
+   // `group` but a different ID, since IDs can't be shared across windows.

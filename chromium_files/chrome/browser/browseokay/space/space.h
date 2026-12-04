@@ -122,10 +122,16 @@ class Space {
   void SetOverlay(SpaceOverlayView* overlay);
 
   void SetName(std::string name);
+  void SetProfile(std::string profile_id, std::string profile_name);
   void SetOwnership(std::string ownership);
   void SetUserInControl(bool in_control, std::string reason = {});
   void SetAgentTaskState(std::string state);
   void SetTaskStatus(TaskStatus status);
+
+  // Cached full-window PNG data URL so hidden Spaces in single-window mode
+  // keep crisp previews in the Spaces grid.
+  const std::string& cached_thumbnail() const { return cached_thumbnail_; }
+  void SetCachedThumbnail(std::string data_url);
 
   // Download policy is per Space so one invocation cannot retarget another.
   void SetDownloadBehavior(SpaceDownloadBehavior behavior, std::string path);
@@ -177,6 +183,7 @@ class Space {
   bool user_in_control_ = false;
   std::string user_in_control_reason_;
   std::string agent_task_state_;
+  std::string cached_thumbnail_;
   TaskStatus task_status_ = TaskStatus::kNone;
   SpaceDownloadBehavior download_behavior_ = SpaceDownloadBehavior::kDefault;
   std::string explicit_download_path_;

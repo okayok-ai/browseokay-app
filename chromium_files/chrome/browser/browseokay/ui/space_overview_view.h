@@ -15,7 +15,13 @@ class View;
 namespace browseokay {
 
 // One card per task space. The button tooltip is ego's workspace sentence.
+// Trailing tab-strip spacer reserving room for the global top-right button.
 std::unique_ptr<views::View> CreateSpaceOverviewButton(
+    BrowserWindowInterface* browser);
+
+// Single global top-right circular Spaces / Task-count button mounted at the
+// topmost layer of BrowserView (above both Agent scrim and Spaces overview).
+std::unique_ptr<views::View> CreateGlobalSpacesButton(
     BrowserWindowInterface* browser);
 
 // Shown while at least one agent socket is open. Click drops every socket.
@@ -25,9 +31,6 @@ std::unique_ptr<views::View> CreateAgentConnectionButton();
 void ShowSpaceOverview(BrowserWindowInterface* browser);
 // "Name this Space" prompt for the active Space window.
 void ShowNameSpacePrompt(BrowserWindowInterface* browser);
-void ToggleAskSidebar(BrowserWindowInterface* browser);
-std::unique_ptr<views::View> CreateAskSidebarButton(
-    BrowserWindowInterface* browser);
 
 }  // namespace browseokay
 

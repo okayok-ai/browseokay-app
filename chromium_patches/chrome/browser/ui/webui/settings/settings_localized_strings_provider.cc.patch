@@ -1,12 +1,22 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 3bf46e7c99..f79149f290 100644
+index 3bf46e7c9929f..61a330d882975 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -4446,6 +4446,7 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
+@@ -4446,6 +4446,17 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
  #if !BUILDFLAG(IS_MAC)
        {"backgroundAppsLabel", IDS_SETTINGS_SYSTEM_BACKGROUND_APPS_LABEL},
  #endif
 +      {"allowLocalAgentLabel", IDS_BROWSEOKAY_ALLOW_LOCAL_AGENT},
++      {"animateAmbientLabel", IDS_BROWSEOKAY_ANIMATE_AMBIENT},
++      {"animateAmbientDesc", IDS_BROWSEOKAY_ANIMATE_AMBIENT_DESC},
++      {"showAgentCursorLabel", IDS_BROWSEOKAY_SHOW_AGENT_CURSOR},
++      {"showAgentCursorDesc", IDS_BROWSEOKAY_SHOW_AGENT_CURSOR_DESC},
++      {"floatAgentCursorLabel", IDS_BROWSEOKAY_FLOAT_AGENT_CURSOR},
++      {"floatAgentCursorDesc", IDS_BROWSEOKAY_FLOAT_AGENT_CURSOR_DESC},
++      {"spinTaskRingLabel", IDS_BROWSEOKAY_SPIN_TASK_RING},
++      {"spinTaskRingDesc", IDS_BROWSEOKAY_SPIN_TASK_RING_DESC},
++      {"glassFrameLabel", IDS_BROWSEOKAY_GLASS_FRAME},
++      {"glassFrameDesc", IDS_BROWSEOKAY_GLASS_FRAME_DESC},
        {"hardwareAccelerationLabel",
         IDS_SETTINGS_SYSTEM_HARDWARE_ACCELERATION_LABEL},
  #if BUILDFLAG(IS_WIN)

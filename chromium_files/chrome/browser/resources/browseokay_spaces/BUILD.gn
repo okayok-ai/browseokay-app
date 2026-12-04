@@ -1,0 +1,15 @@
+# Copyright 2026 Okayok AI
+
+import("//ui/webui/resources/tools/build_webui.gni")
+
+assert(!is_android)
+
+build_webui("build") {
+  grd_prefix = "browseokay_spaces"
+  static_files = [
+    "index.html",
+    "index.css",
+  ]
+  ts_files = [ "index.ts" ]
+  ts_definitions = [ "//tools/typescript/definitions/chrome_send.d.ts" ]
+}

@@ -184,10 +184,11 @@ std::map<BrowserWindowInterface*, std::unique_ptr<TabWatch>>& Watches() {
 }  // namespace
 
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
-  // Sprite defaults on, matching the "Turn off agent sprite" menu.
+  registry->RegisterBooleanPref(kAmbientEffectsEnabledPref, true);
   registry->RegisterBooleanPref(kAgentSpriteEnabledPref, true);
+  registry->RegisterBooleanPref(kAgentCursorFloatEnabledPref, true);
+  registry->RegisterBooleanPref(kTaskRingSpinEnabledPref, true);
   registry->RegisterBooleanPref(kActionCollectorEnabledPref, false);
-  registry->RegisterBooleanPref(kAskSidebarVisiblePref, false);
   registry->RegisterBooleanPref(kGlassFrameEnabledPref, true);
   // Off, and never starts a model download.
   registry->RegisterBooleanPref(kOnDeviceAiEnabledPref, false);
@@ -200,12 +201,36 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterListPref(kClosedSpacesPref);
 }
 
+bool AmbientEffectsEnabled() {
+  return LocalBool(kAmbientEffectsEnabledPref);
+}
+
+void SetAmbientEffectsEnabled(bool enabled) {
+  SetLocalBool(kAmbientEffectsEnabledPref, enabled);
+}
+
 bool AgentSpriteEnabled() {
   return LocalBool(kAgentSpriteEnabledPref);
 }
 
 void SetAgentSpriteEnabled(bool enabled) {
   SetLocalBool(kAgentSpriteEnabledPref, enabled);
+}
+
+bool AgentCursorFloatEnabled() {
+  return LocalBool(kAgentCursorFloatEnabledPref);
+}
+
+void SetAgentCursorFloatEnabled(bool enabled) {
+  SetLocalBool(kAgentCursorFloatEnabledPref, enabled);
+}
+
+bool TaskRingSpinEnabled() {
+  return LocalBool(kTaskRingSpinEnabledPref);
+}
+
+void SetTaskRingSpinEnabled(bool enabled) {
+  SetLocalBool(kTaskRingSpinEnabledPref, enabled);
 }
 
 bool ActionCollectorEnabled() {
@@ -222,14 +247,6 @@ bool GlassFrameEnabled() {
 
 void SetGlassFrameEnabled(bool enabled) {
   SetLocalBool(kGlassFrameEnabledPref, enabled);
-}
-
-bool AskSidebarVisible() {
-  return LocalBool(kAskSidebarVisiblePref);
-}
-
-void SetAskSidebarVisible(bool visible) {
-  SetLocalBool(kAskSidebarVisiblePref, visible);
 }
 
 bool OnDeviceAiEnabled() {
@@ -319,10 +336,6 @@ std::string RewriteBrowseokayUrl(GURL* url) {
   if (host == "spaces") {
     *url = GURL("chrome://newtab");
     return "spaces";
-  }
-  if (host == "ask") {
-    *url = GURL("chrome://newtab");
-    return "ask";
   }
   if (host == "library") {
     *url = GURL("chrome://newtab");

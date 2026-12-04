@@ -58,13 +58,50 @@ features:
       - chrome/app/generated_resources.grd
       - chrome/app/resources/generated_resources_zh-CN.xtb
 
+  spaces_webui:
+    description: >-
+      窗内 Spaces Manager WebUI（chrome://browseokay-spaces/，全窗覆盖式空间总览与切换）
+    files:
+      - chrome/browser/resources/browseokay_spaces/**
+      - chrome/browser/resources/BUILD.gn
+      - chrome/browser/ui/webui/BUILD.gn
+      - chrome/browser/ui/webui/chrome_web_ui_configs.cc
+      - chrome/chrome_paks.gni
+      - chrome/common/webui_url_constants.h
+      - tools/gritsettings/resource_ids.spec
+
+  spaces_tab_actions:
+    description: >-
+      标签页右键菜单「移至新空间 / Move to new Space」命令与 TabStripModelDelegate 接线。
+    files:
+      - components/tabs/public/tab_context_menu_command.h
+      - chrome/browser/ui/tabs/tab_menu_model.cc
+      - chrome/browser/ui/tabs/tab_strip_model_delegate.h
+      - chrome/browser/ui/tabs/tab_strip_model.cc
+      - chrome/browser/ui/browser_tab_strip_model_delegate.h
+      - chrome/browser/ui/browser_tab_strip_model_delegate.cc
+
   settings:
-    description: 设置里「允许本机 agent 连接」总开关（prefs 注册 + chrome://settings/system 行 + 文案）
+    description: >-
+      设置里「允许本机 agent 连接」与 Agent/视觉动效开关
+      （prefs 注册 + chrome://settings/system 行 + 文案）
     files:
       - chrome/browser/prefs/browser_prefs.cc
       - chrome/browser/extensions/api/settings_private/prefs_util.cc
       - chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
       - chrome/browser/resources/settings/system_page/system_page.html.ts
+
+  ego_chrome_ui:
+    description: >-
+      对齐 Ego Lite 的浏览器主窗体视觉与交互：默认关闭 AimEnabled/Glic/LensOverlay/
+      GlassFrame/OmniboxToolbelt 等 Chrome 杂项特性；极简浅灰白扁平顶栏 + 无边框地址栏 +
+      悬浮圆角胶囊标签页 + 网页视口圆角内嵌画布。
+    files:
+      - chrome/app/chrome_main_delegate.cc
+      - chrome/browser/ui/color/chrome_color_mixers.cc
+      - chrome/browser/ui/views/location_bar/location_bar_view.cc
+      - chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+      - chrome/browser/ui/views/frame/multi_contents_view.cc
 
   handoff_permissions:
     description: 权限请求 / 设备选择器 → ego 交接原因 key（相机、麦克风、定位、蓝牙、USB、串口、HID 等）

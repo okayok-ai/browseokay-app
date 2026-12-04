@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/ui/tabs/tab_menu_model.cc b/chrome/browser/ui/tabs/tab_menu_model.cc
+index eebdcb7ab32b4..b8b1012a0f974 100644
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -497,6 +497,8 @@ void TabMenuModel::Build(int index) {
+               ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
+     }
+   }
++  AddItemWithStringId(TabStripModel::CommandMoveTabsToNewSpace,
++                      IDS_BROWSEOKAY_MOVE_TO_NEW_SPACE);
+ 
+   AddSeparator(ui::NORMAL_SEPARATOR);
+   AddItemWithStringId(TabStripModel::CommandReload, IDS_TAB_CXMENU_RELOAD);

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index dc91372cb0..aa8cc49477 100644
+index dc91372cb07f1..f98b81551e0ea 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -4,6 +4,10 @@
@@ -21,7 +21,7 @@ index dc91372cb0..aa8cc49477 100644
  #include "base/functional/bind.h"
  #include "base/i18n/number_formatting.h"
  #include "base/i18n/rtl.h"
-@@ -741,6 +746,48 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -741,6 +746,45 @@ void BrowserCommandController::HandleCommandWithDisposition(
      case IDC_NEW_WINDOW:
        NewWindow(browser_);
        break;
@@ -32,12 +32,13 @@ index dc91372cb0..aa8cc49477 100644
 +      browseokay::ShowSpaceOverview(browser_);
 +      break;
 +    case IDC_BROWSEOKAY_CYCLE_SPACE:
-+      browseokay::SpaceService::GetInstance()->CycleSpace(browser_);
-+      break;
 +    case IDC_BROWSEOKAY_NEXT_SPACE:
-+      // Option+S: cycle forward through Space windows (ShowSpace activates
-+      // the next registered Space, wrapping at the end). No-op without Spaces.
-+      browseokay::SpaceService::GetInstance()->CycleSpace(browser_);
++      // ⌥⇥: next Space.
++      browseokay::SpaceService::GetInstance()->CycleSpace(browser_, true);
++      break;
++    case IDC_BROWSEOKAY_PREV_SPACE:
++      // ⌥⇧⇥: previous Space.
++      browseokay::SpaceService::GetInstance()->CycleSpace(browser_, false);
 +      break;
 +    case IDC_BROWSEOKAY_NAME_SPACE:
 +      browseokay::ShowNameSpacePrompt(browser_);
@@ -50,9 +51,6 @@ index dc91372cb0..aa8cc49477 100644
 +      break;
 +    case IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE:
 +      browseokay::SetAgentSpriteEnabled(!browseokay::AgentSpriteEnabled());
-+      break;
-+    case IDC_BROWSEOKAY_TOGGLE_ASK:
-+      browseokay::ToggleAskSidebar(browser_);
 +      break;
 +    case IDC_BROWSEOKAY_LIBRARY:
 +      if (Profile* library_profile = profile()) {
@@ -70,7 +68,7 @@ index dc91372cb0..aa8cc49477 100644
      case IDC_NEW_INCOGNITO_WINDOW:
        NewIncognitoWindow(profile());
        break;
-@@ -1755,6 +1802,19 @@ void BrowserCommandController::InitCommandState() {
+@@ -1755,6 +1799,18 @@ void BrowserCommandController::InitCommandState() {
    // Window management commands
    command_updater_->UpdateCommandEnabled(IDC_CLOSE_WINDOW, true);
    command_updater_->UpdateCommandEnabled(IDC_NEW_TAB, true);
@@ -78,13 +76,13 @@ index dc91372cb0..aa8cc49477 100644
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_SPACE_MANAGER, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_CYCLE_SPACE, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_NEXT_SPACE, true);
++  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_PREV_SPACE, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_NAME_SPACE, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_SPACES, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES,
 +                                        true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE,
 +                                        true);
-+  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_TOGGLE_ASK, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_LIBRARY, true);
 +  command_updater_->UpdateCommandEnabled(IDC_BROWSEOKAY_SIGN_OUT, true);
    command_updater_->UpdateCommandEnabled(IDC_CLOSE_TAB, true);

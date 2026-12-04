@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef95..1bdca9cbd9 100644
+index ead883ef957da..d94a3bd430a0b 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -76,6 +76,7 @@
@@ -10,24 +10,25 @@ index ead883ef95..1bdca9cbd9 100644
  #include "chrome/browser/ui/browser_live_tab_context.h"
  #include "chrome/browser/ui/browser_mac.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
-@@ -1631,6 +1632,16 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+@@ -1631,6 +1632,15 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
          // Browser-level items that open in new windows: allow the user to open
          // a new window even if there's a window-modal dialog.
          case IDC_NEW_WINDOW:
 +        case IDC_NEW_BROWSEOKAY_SPACE:
 +        case IDC_BROWSEOKAY_SPACE_MANAGER:
 +        case IDC_BROWSEOKAY_CYCLE_SPACE:
++        case IDC_BROWSEOKAY_NEXT_SPACE:
++        case IDC_BROWSEOKAY_PREV_SPACE:
 +        case IDC_BROWSEOKAY_NAME_SPACE:
 +        case IDC_BROWSEOKAY_CLOSE_ALL_SPACES:
 +        case IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES:
 +        case IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE:
-+        case IDC_BROWSEOKAY_TOGGLE_ASK:
 +        case IDC_BROWSEOKAY_LIBRARY:
 +        case IDC_BROWSEOKAY_SIGN_OUT:
            enable = canOpenNewBrowser;
            break;
          case IDC_TASK_MANAGER_MAIN_MENU:
-@@ -1754,6 +1765,23 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
+@@ -1754,6 +1764,22 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
      case IDC_NEW_WINDOW:
        CreateBrowser(profile->GetOriginalProfile());
        break;
@@ -37,11 +38,12 @@ index ead883ef95..1bdca9cbd9 100644
 +      break;
 +    case IDC_BROWSEOKAY_SPACE_MANAGER:
 +    case IDC_BROWSEOKAY_CYCLE_SPACE:
++    case IDC_BROWSEOKAY_NEXT_SPACE:
++    case IDC_BROWSEOKAY_PREV_SPACE:
 +    case IDC_BROWSEOKAY_NAME_SPACE:
 +    case IDC_BROWSEOKAY_CLOSE_ALL_SPACES:
 +    case IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES:
 +    case IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE:
-+    case IDC_BROWSEOKAY_TOGGLE_ASK:
 +    case IDC_BROWSEOKAY_LIBRARY:
 +    case IDC_BROWSEOKAY_SIGN_OUT:
 +      if (BrowserWindowInterface* browser = ActivateBrowser(profile)) {
@@ -51,18 +53,19 @@ index ead883ef95..1bdca9cbd9 100644
      case IDC_FOCUS_LOCATION:
        chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
                               IDC_FOCUS_LOCATION);
-@@ -1934,6 +1962,16 @@ - (void)initMenuState {
+@@ -1934,6 +1960,15 @@ - (void)initMenuState {
    _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
    _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
 +  _menuState->UpdateCommandEnabled(IDC_NEW_BROWSEOKAY_SPACE, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SPACE_MANAGER, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_CYCLE_SPACE, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_NEXT_SPACE, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_PREV_SPACE, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_NAME_SPACE, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_SPACES, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE, true);
-+  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_TOGGLE_ASK, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_LIBRARY, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SIGN_OUT, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);

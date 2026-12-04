@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index 6a0d7d37eb..19177fa042 100644
+index 6a0d7d37eb1f4..19177fa042859 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
 @@ -580,7 +580,18 @@
@@ -12,6 +12,7 @@ index 6a0d7d37eb..19177fa042 100644
 +  E(kActionBrowseokaySpaceManager, IDC_BROWSEOKAY_SPACE_MANAGER)    \
 +  E(kActionBrowseokayCycleSpace, IDC_BROWSEOKAY_CYCLE_SPACE)        \
 +  E(kActionBrowseokayNextSpace, IDC_BROWSEOKAY_NEXT_SPACE)          \
++  E(kActionBrowseokayPrevSpace, IDC_BROWSEOKAY_PREV_SPACE)          \
 +  E(kActionBrowseokayNameSpace, IDC_BROWSEOKAY_NAME_SPACE)          \
 +  E(kActionBrowseokayCloseAllSpaces, IDC_BROWSEOKAY_CLOSE_ALL_SPACES) \
 +  E(kActionBrowseokayCloseAllTaskSpaces, IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES) \

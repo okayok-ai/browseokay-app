@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.h b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+index 832846506c0fc..81797bc3bfbe7 100644
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.h
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+@@ -58,6 +58,7 @@ class BrowserTabStripModelDelegate : public TabStripModelDelegate {
+                             int browser_index) override;
+   bool CanMoveTabsToWindow(const std::vector<int>& indices) override;
+   void MoveTabsToNewWindow(const std::vector<int>& indices) override;
++  void MoveTabsToNewSpace(const std::vector<int>& indices) override;
+   void MoveGroupToNewWindow(const tab_groups::TabGroupId& group) override;
+   std::optional<SessionID> CreateHistoricalTab(
+       content::WebContents* contents) override;

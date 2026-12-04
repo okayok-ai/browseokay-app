@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "cc/paint/paint_flags.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/ui/ego_task_icons.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "third_party/skia/include/core/SkRect.h"
@@ -82,7 +83,7 @@ void TaskStatusRingView::SetPhase(TaskRingPhase phase) {
                       ? kMarkDip
                       : kRingDip;
   SetPreferredSize(gfx::Size(dip, dip));
-  if (phase == TaskRingPhase::kSpin) {
+  if (phase == TaskRingPhase::kSpin && TaskRingSpinEnabled()) {
     if (spin_start_.is_null()) {
       spin_start_ = base::TimeTicks::Now();
     }
@@ -123,7 +124,8 @@ void TaskStatusRingView::OnPaint(gfx::Canvas* canvas) {
                                 StrokePaint(SkColorSetA(color, 0x28)));
 
   float start_angle = 0.f;
-  if (phase_ == TaskRingPhase::kSpin && !spin_start_.is_null()) {
+  if (phase_ == TaskRingPhase::kSpin && TaskRingSpinEnabled() &&
+      !spin_start_.is_null()) {
     const double elapsed_us =
         (base::TimeTicks::Now() - spin_start_).InMicrosecondsF();
     start_angle =

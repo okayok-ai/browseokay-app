@@ -1,44 +1,75 @@
 diff --git a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
-index ba82864fa3..71f240b779 100644
+index ba82864fa392e..37006eb8943f4 100644
 --- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
-@@ -9,6 +9,7 @@
+@@ -4,11 +4,15 @@
+ 
+ #include "chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h"
+ 
++#include <optional>
++
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
  #include "base/task/single_thread_task_runner.h"
  #include "build/build_config.h"
  #include "build/buildflag.h"
++#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 +#include "chrome/browser/browseokay/ui/space_overview_view.h"
  #include "chrome/browser/glic/public/glic_enabling.h"
  #include "chrome/browser/ui/actions/chrome_action_id.h"
  #include "chrome/browser/ui/browser_actions.h"
-@@ -258,6 +259,14 @@ HorizontalTabStripRegionViewOld::HorizontalTabStripRegionViewOld(
+@@ -75,6 +79,19 @@ inline constexpr int kTabStripRegionInternalPaddingMac = 12;
+ 
+ namespace {
+ 
++// 网格盖住标签栏后，顶栏空白要能拖窗口；按钮区域返回 false，交给 WebUI。
++std::optional<bool> SpacesHeaderCaption(BrowserView* browser_view,
++                                        views::View* host,
++                                        const gfx::Point& point_in_host) {
++  if (!browser_view || !host) {
++    return std::nullopt;
++  }
++  gfx::Point screen_point = point_in_host;
++  views::View::ConvertPointToScreen(host, &screen_point);
++  return browseokay::SpacesHeaderDragDecision(browser_view->browser(),
++                                              screen_point);
++}
++
+ class FrameGrabHandle : public views::View {
+   METADATA_HEADER(FrameGrabHandle, views::View)
+ 
+@@ -258,6 +275,12 @@ HorizontalTabStripRegionViewOld::HorizontalTabStripRegionViewOld(
  #endif
    }
  
-+  // Browseokay: space overview sits on the tab strip, immediately right of +.
++  // Browseokay: Space Manager is pinned to the trailing edge.
 +  if (browser) {
 +    space_overview_button_ =
 +        AddChildView(browseokay::CreateSpaceOverviewButton(browser));
-+    ask_sidebar_button_ =
-+        AddChildView(browseokay::CreateAskSidebarButton(browser));
 +  }
 +
    reserved_grab_handle_space_ =
        AddChildView(std::make_unique<FrameGrabHandle>());
    reserved_grab_handle_space_->SetProperty(
-@@ -287,6 +296,12 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
+@@ -287,6 +310,9 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
    if (new_tab_button_) {
      RemoveChildViewT(std::exchange(new_tab_button_, nullptr));
    }
 +  if (space_overview_button_) {
 +    RemoveChildViewT(std::exchange(space_overview_button_, nullptr));
 +  }
-+  if (ask_sidebar_button_) {
-+    RemoveChildViewT(std::exchange(ask_sidebar_button_, nullptr));
-+  }
    if (unfocus_button_) {
      RemoveChildViewT(std::exchange(unfocus_button_, nullptr));
    }
-@@ -298,6 +313,14 @@ bool HorizontalTabStripRegionViewOld::IsPositionInWindowCaption(
+@@ -294,10 +320,19 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
+ 
+ bool HorizontalTabStripRegionViewOld::IsPositionInWindowCaption(
+     const gfx::Point& point) {
++  if (const std::optional<bool> drag =
++          SpacesHeaderCaption(browser_view_, this, point)) {
++    return *drag;
++  }
+   if (new_tab_button_ && IsHitInView(new_tab_button_, point)) {
      return false;
    }
  
@@ -46,14 +77,11 @@ index ba82864fa3..71f240b779 100644
 +    return false;
 +  }
 +
-+  if (ask_sidebar_button_ && IsHitInView(ask_sidebar_button_, point)) {
-+    return false;
-+  }
 +
    if (combo_button_ && IsHitInView(combo_button_, point)) {
      return false;
    }
-@@ -356,6 +379,15 @@ views::View::Views HorizontalTabStripRegionViewOld::GetChildrenInZOrder() {
+@@ -356,6 +391,11 @@ views::View::Views HorizontalTabStripRegionViewOld::GetChildrenInZOrder() {
      children.emplace_back(reserved_grab_handle_space_.get());
    }
  
@@ -62,14 +90,10 @@ index ba82864fa3..71f240b779 100644
 +    children.emplace_back(space_overview_button_.get());
 +  }
 +
-+  if (ask_sidebar_button_) {
-+    children.emplace_back(ask_sidebar_button_.get());
-+  }
-+
    return children;
  }
  
-@@ -402,6 +434,40 @@ void HorizontalTabStripRegionViewOld::Layout(PassKey) {
+@@ -402,6 +442,23 @@ void HorizontalTabStripRegionViewOld::Layout(PassKey) {
      // set the bounds.
      button_to_paint_to_layer->SetBoundsRect(button_new_bounds);
    }
@@ -77,40 +101,23 @@ index ba82864fa3..71f240b779 100644
 +  if (space_overview_button_) {
 +    const gfx::Size space_size = space_overview_button_->GetPreferredSize();
 +    const int gap = GetLayoutConstant(LayoutConstant::kTabStripPadding);
-+    int space_x = tab_strip_->bounds().right() -
-+                  TabStyle::Get()->GetBottomCornerRadius() + gap;
 +    int space_y = GetInsets().top();
 +    int space_h = space_size.height();
 +    if (button_to_paint_to_layer && button_to_paint_to_layer->GetVisible()) {
 +      const gfx::Rect anchor = button_to_paint_to_layer->bounds();
-+      space_x = anchor.right() + gap;
 +      space_y = anchor.y();
 +      space_h = anchor.height();
 +    }
++    const int space_w = std::max(space_size.width(), space_h);
++    const int space_x = std::max(0, width() - gap - space_w);
 +    space_overview_button_->SetBoundsRect(gfx::Rect(
-+        space_x, space_y, std::max(space_size.width(), space_h), space_h));
++        space_x, space_y, space_w, space_h));
 +  }
 +
-+  if (ask_sidebar_button_) {
-+    const gfx::Size ask_size = ask_sidebar_button_->GetPreferredSize();
-+    const int gap = GetLayoutConstant(LayoutConstant::kTabStripPadding);
-+    gfx::Rect anchor;
-+    if (space_overview_button_ && space_overview_button_->GetVisible()) {
-+      anchor = space_overview_button_->bounds();
-+    } else if (button_to_paint_to_layer &&
-+               button_to_paint_to_layer->GetVisible()) {
-+      anchor = button_to_paint_to_layer->bounds();
-+    }
-+    if (!anchor.IsEmpty()) {
-+      ask_sidebar_button_->SetBoundsRect(gfx::Rect(
-+          anchor.right() + gap, anchor.y(),
-+          std::max(ask_size.width(), anchor.height()), anchor.height()));
-+    }
-+  }
  }
  
  bool HorizontalTabStripRegionViewOld::CanDrop(const OSExchangeData& data) {
-@@ -665,9 +731,10 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
+@@ -665,9 +722,10 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
  #endif
  
    // The new tab button overlaps the tabstrip. Render it to a layer and adjust
@@ -122,7 +129,7 @@ index ba82864fa3..71f240b779 100644
  
    if (button_to_paint_to_layer) {
      button_to_paint_to_layer->SetPaintToLayer();
-@@ -676,9 +743,26 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
+@@ -676,9 +734,20 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
      // account for extra spacing.
      button_to_paint_to_layer->SetProperty(views::kViewIgnoredByLayoutKey, true);
  
@@ -141,85 +148,72 @@ index ba82864fa3..71f240b779 100644
 +                         GetLayoutConstant(LayoutConstant::kTabStripPadding);
 +  }
 +
-+  if (ask_sidebar_button_) {
-+    ask_sidebar_button_->SetProperty(views::kViewIgnoredByLayoutKey, true);
-+    trailing_reserved += ask_sidebar_button_->GetPreferredSize().width() +
-+                         GetLayoutConstant(LayoutConstant::kTabStripPadding);
-+  }
-+
 +  if (trailing_reserved > 0) {
 +    tab_strip_right_margin = trailing_reserved;
    }
  
    // If the tab search button is before the tab strip, it also overlaps the
-@@ -805,6 +889,18 @@ HorizontalTabStripRegionViewNew::HorizontalTabStripRegionViewNew(
+@@ -805,6 +874,19 @@ HorizontalTabStripRegionViewNew::HorizontalTabStripRegionViewNew(
                                   views::LayoutAlignment::kCenter);
    }
  
-+  // Browseokay: space overview sits on the tab strip, immediately right of +.
++  // Browseokay: Space Manager is pinned to the trailing edge.
 +  if (browser) {
 +    space_overview_button_ =
 +        AddChildView(browseokay::CreateSpaceOverviewButton(browser));
 +    space_overview_button_->SetProperty(views::kCrossAxisAlignmentKey,
 +                                        views::LayoutAlignment::kCenter);
-+    ask_sidebar_button_ =
-+        AddChildView(browseokay::CreateAskSidebarButton(browser));
-+    ask_sidebar_button_->SetProperty(views::kCrossAxisAlignmentKey,
-+                                     views::LayoutAlignment::kCenter);
++    space_overview_button_->SetProperty(
++        views::kFlexBehaviorKey,
++        views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
++                                 views::MaximumFlexSizeRule::kPreferred)
++            .WithOrder(4));
 +  }
 +
    reserved_grab_handle_space_ =
        AddChildView(std::make_unique<FrameGrabHandle>());
    reserved_grab_handle_space_->SetProperty(
-@@ -833,6 +929,12 @@ HorizontalTabStripRegionViewNew::~HorizontalTabStripRegionViewNew() {
+@@ -833,13 +915,23 @@ HorizontalTabStripRegionViewNew::~HorizontalTabStripRegionViewNew() {
    if (new_tab_button_) {
      RemoveChildViewT(std::exchange(new_tab_button_, nullptr));
    }
 +  if (space_overview_button_) {
 +    RemoveChildViewT(std::exchange(space_overview_button_, nullptr));
 +  }
-+  if (ask_sidebar_button_) {
-+    RemoveChildViewT(std::exchange(ask_sidebar_button_, nullptr));
-+  }
  }
  
  bool HorizontalTabStripRegionViewNew::IsPositionInWindowCaption(
-@@ -840,6 +942,12 @@ bool HorizontalTabStripRegionViewNew::IsPositionInWindowCaption(
+     const gfx::Point& point) {
++  if (const std::optional<bool> drag =
++          SpacesHeaderCaption(browser_view(), this, point)) {
++    return *drag;
++  }
    if (new_tab_button_ && IsHitInView(new_tab_button_, point)) {
      return false;
    }
 +  if (space_overview_button_ && IsHitInView(space_overview_button_, point)) {
 +    return false;
 +  }
-+  if (ask_sidebar_button_ && IsHitInView(ask_sidebar_button_, point)) {
-+    return false;
-+  }
    if (combo_button_ && IsHitInView(combo_button_, point)) {
      return false;
    }
-@@ -865,6 +973,12 @@ views::View::Views HorizontalTabStripRegionViewNew::GetChildrenInZOrder() {
+@@ -865,6 +957,9 @@ views::View::Views HorizontalTabStripRegionViewNew::GetChildrenInZOrder() {
    if (new_tab_button_) {
      children.emplace_back(new_tab_button_.get());
    }
 +  if (space_overview_button_) {
 +    children.emplace_back(space_overview_button_.get());
 +  }
-+  if (ask_sidebar_button_) {
-+    children.emplace_back(ask_sidebar_button_.get());
-+  }
    if (combo_button_) {
      children.emplace_back(combo_button_.get());
    }
-@@ -950,6 +1064,13 @@ gfx::Rect HorizontalTabStripRegionViewNew::GetTabStripDraggableBounds() const {
+@@ -950,6 +1045,10 @@ gfx::Rect HorizontalTabStripRegionViewNew::GetTabStripDraggableBounds() const {
    if (new_tab_button_ && new_tab_button_->GetVisible()) {
      trailing_reserved_width += new_tab_button_->GetPreferredSize().width();
    }
 +  if (space_overview_button_ && space_overview_button_->GetVisible()) {
 +    trailing_reserved_width +=
 +        space_overview_button_->GetPreferredSize().width();
-+  }
-+  if (ask_sidebar_button_ && ask_sidebar_button_->GetVisible()) {
-+    trailing_reserved_width += ask_sidebar_button_->GetPreferredSize().width();
 +  }
  
    const gfx::Rect tab_strip_bounds = tab_strip_view()->GetBoundsInScreen();

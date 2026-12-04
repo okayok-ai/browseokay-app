@@ -1,5 +1,5 @@
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index cec69090c1..d0b50e8034 100644
+index cec69090c1de7..d0b50e80347d4 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
 @@ -52,7 +52,18 @@
@@ -18,6 +18,7 @@ index cec69090c1..d0b50e8034 100644
  #define IDC_CLOSE_WINDOW                34012
 +#define IDC_BROWSEOKAY_SIGN_OUT         34013
 +#define IDC_BROWSEOKAY_NEXT_SPACE       34064
++#define IDC_BROWSEOKAY_PREV_SPACE       34065
  #define IDC_NEW_TAB                     34014
  #define IDC_CLOSE_TAB                   34015
  #define IDC_SELECT_NEXT_TAB             34016

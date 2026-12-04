@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 4c5c285eac..7a9b7e55f2 100644
+index 4c5c285eac75c..2cf1d02e57e2d 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -23,6 +23,7 @@
@@ -10,12 +10,11 @@ index 4c5c285eac..7a9b7e55f2 100644
  #include "chrome/browser/command_updater.h"
  #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble.h"
  #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble_controller.h"
-@@ -624,6 +625,10 @@ void ToolbarView::Init() {
+@@ -624,6 +625,9 @@ void ToolbarView::Init() {
      overflow_button_->SetVisible(false);
    }
  
-+  // Browseokay: agent-connection indicator. The space overview is on the tab
-+  // strip, immediately to the right of the new-tab button.
++  // Browseokay: chip shown only while at least one local agent socket is open.
 +  AddChildView(browseokay::CreateAgentConnectionButton());
 +
    // WebUI app menu button handles these internally, so no need to set these

@@ -1,8 +1,8 @@
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index 4d72289fef..26dffc98d0 100644
+index 4d72289fef527..dcf163abff0bd 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -16054,6 +16054,147 @@ Please help our engineers fix this problem. Tell us what happened right before y
+@@ -16054,6 +16054,183 @@ Please help our engineers fix this problem. Tell us what happened right before y
          <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
            New Window
          </message>
@@ -44,6 +44,42 @@ index 4d72289fef..26dffc98d0 100644
 +        </message>
 +        <message name="IDS_BROWSEOKAY_ALLOW_LOCAL_AGENT" desc="Settings master switch that lets a local agent attach to this browser. design §5.2.">
 +          Allow local agents to connect
++        </message>
++        <message name="IDS_BROWSEOKAY_ANIMATE_AMBIENT" desc="Settings toggle for animating the ambient glow and dot grid while an agent works.">
++          Animate ambient effects
++        </message>
++        <message name="IDS_BROWSEOKAY_ANIMATE_AMBIENT_DESC" desc="Sub-label for the animate ambient effects toggle.">
++          Move a glow and a dot grid over the page while an agent works on it
++        </message>
++        <message name="IDS_BROWSEOKAY_SHOW_AGENT_CURSOR" desc="Settings toggle for showing the visible agent cursor and action label.">
++          Show agent cursor
++        </message>
++        <message name="IDS_BROWSEOKAY_SHOW_AGENT_CURSOR_DESC" desc="Sub-label for the show agent cursor toggle.">
++          Show where an agent points and what it is doing
++        </message>
++        <message name="IDS_BROWSEOKAY_FLOAT_AGENT_CURSOR" desc="Settings toggle for letting the agent cursor gently float when paused.">
++          Float the agent cursor
++        </message>
++        <message name="IDS_BROWSEOKAY_FLOAT_AGENT_CURSOR_DESC" desc="Sub-label for the float agent cursor toggle.">
++          Let the cursor drift up and down while the agent pauses
++        </message>
++        <message name="IDS_BROWSEOKAY_SPIN_TASK_RING" desc="Settings toggle for spinning the running task ring on the Space button.">
++          Spin the running task ring
++        </message>
++        <message name="IDS_BROWSEOKAY_SPIN_TASK_RING_DESC" desc="Sub-label for the spin task ring toggle.">
++          Turn the ring around running tasks on the Space button
++        </message>
++        <message name="IDS_BROWSEOKAY_GLASS_FRAME" desc="Settings toggle for the glass frame and agent chrome highlight.">
++          Glass frame and agent chrome highlight
++        </message>
++        <message name="IDS_BROWSEOKAY_GLASS_FRAME_DESC" desc="Sub-label for the glass frame toggle.">
++          Highlight the browser frame and page edge while an agent is in control
++        </message>
++        <message name="IDS_BROWSEOKAY_MOVE_TO_NEW_SPACE" desc="Tab context menu item to move selected tabs into a newly created Browseokay Space.">
++          Move to new Space
++        </message>
++        <message name="IDS_BROWSEOKAY_SIDE_PANEL" desc="Toolbar button tooltip for toggling the Browseokay Agent sidebar.">
++          Toggle Agent Sidebar
 +        </message>
 +        <message name="IDS_BROWSEOKAY_CLOSE_SPACE_TITLE" desc="Title of the dialog shown before an agent task space window closes.">
 +          Close this space?
@@ -99,8 +135,11 @@ index 4d72289fef..26dffc98d0 100644
 +        <message name="IDS_BROWSEOKAY_USE_PLUS" desc="Tooltip on the plus control in the space overview.">
 +          Use + to create a new Space anytime
 +        </message>
-+        <message name="IDS_BROWSEOKAY_NEXT_SPACE" desc="Menu/command label for switching to the next Space window. Shortcut is Option+S.">
++        <message name="IDS_BROWSEOKAY_NEXT_SPACE" desc="Menu item that switches to the next Space. Shortcut is Option+Tab.">
 +          Next Space
++        </message>
++        <message name="IDS_BROWSEOKAY_PREV_SPACE" desc="Menu item that switches to the previous Space. Shortcut is Option+Shift+Tab.">
++          Previous Space
 +        </message>
 +        <message name="IDS_BROWSEOKAY_SPACE_MANAGER" desc="Menu item and command that opens the Space overview manager.">
 +          Space Manager
@@ -130,7 +169,7 @@ index 4d72289fef..26dffc98d0 100644
 +          Name this space
 +        </message>
 +        <message name="IDS_BROWSEOKAY_SWITCH_SPACES_HINT" desc="Floating hint at the bottom of the full-page Space overview.">
-+          Hold ⌥ and press S to switch Spaces quickly.
++          Press ⌥⇥ to switch to the next Space, and ⌥⇧⇥ to go back to the previous.
 +        </message>
 +        <message name="IDS_BROWSEOKAY_PIN_SPACE" desc="Space overview card menu item that pins the Space.">
 +          Pin Space
@@ -141,10 +180,10 @@ index 4d72289fef..26dffc98d0 100644
 +        <message name="IDS_BROWSEOKAY_SHOW_IN_WINDOW" desc="Space overview card menu item that brings the Space window forward.">
 +          Show in Window
 +        </message>
-+        <message name="IDS_BROWSEOKAY_ASK" desc="Toolbar button and panel title for the local Ask sidebar.">
++        <message name="IDS_BROWSEOKAY_ASK" desc="Retired Browseokay Ask sidebar identifier. No UI uses it.">
 +          Ask
 +        </message>
-+        <message name="IDS_BROWSEOKAY_ASK_SIDEBAR_BODY" desc="Placeholder body text in the local Ask sidebar.">
++        <message name="IDS_BROWSEOKAY_ASK_SIDEBAR_BODY" desc="Retired Browseokay Ask sidebar placeholder. No UI uses it.">
 +          Ask about this page.
 +        </message>
          <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">

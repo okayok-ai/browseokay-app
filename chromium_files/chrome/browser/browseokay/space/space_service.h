@@ -10,11 +10,14 @@
 #include <string>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
 #include "chrome/browser/browseokay/space/space.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
 class SkBitmap;
@@ -43,8 +46,15 @@ struct SpaceCardSnapshot {
   std::string name;
   TaskStatus task_status = TaskStatus::kNone;
   std::string ownership;
+  bool user_in_control = false;
+  std::string agent_task_state;
   bool pinned = false;
   bool window_open = false;
+  std::string profile_id;
+  std::string profile_name;
+  int tab_count = 0;
+  std::string active_title;
+  std::string active_url;
 };
 
 class SpaceService {
@@ -82,11 +92,12 @@ class SpaceService {
                     SnapshotOptions options,
                     ValueCallback callback);
 
-  // M3: mouse highlight at CSS viewport coords (chrome overlay preferred).
+  // M3: mouse highlight / animated agent cursor at CSS viewport coords.
   base::Value AnimationHighlightMouseToPosition(
       std::optional<int> selected_space_id,
       double x,
-      double y);
+      double y,
+      const std::optional<std::string>& label = std::nullopt);
 
   // ego.markTaskSpaceError(message) → "task space marked as error."
   base::Value MarkTaskSpaceError(std::optional<int> selected_space_id,
@@ -104,11 +115,13 @@ class SpaceService {
   // Overview card / context menu entry point. Persists the pin bit.
   void SetPinned(int space_id, bool pinned);
   bool RenameSpace(int id, const std::string& name);
-  // task_only false: close non-task, non-pinned windows.
+  // task_only false: close non-task, non-pinned windows. |keep_open| (the
+  // window the user clicked from) stays; other visible windows do not.
   // task_only true: stop active tasks and close task windows, skip pinned.
-  // Windows close; Spaces stay in the registry.
-  void CloseSpaces(bool task_only);
-  void CycleSpace(BrowserWindowInterface* current);
+  void CloseSpaces(bool task_only,
+                   BrowserWindowInterface* keep_open = nullptr);
+  // forward: next space (⌥⇥). false: previous space (⌥⇧⇥).
+  void CycleSpace(BrowserWindowInterface* current, bool forward = true);
   BrowserWindowInterface* EnsureSpaceWindow(Space* space, bool activate);
 
   Space* FindSpace(int id);
@@ -119,6 +132,50 @@ class SpaceService {
 
   // Show and activate the Space window for an overview card.
   void ShowSpace(int id);
+  // Pre-warms |target_id| directly behind |from_browser| at the exact same
+  // stage frame while the zoom animation plays so promotion is zero-flash.
+  void PrepareSpaceSwitch(BrowserWindowInterface* from_browser, int target_id);
+  // Single-window stage switch: atomically promotes target Space at
+  // |from_browser|'s exact window frame and parks |from_browser| resident.
+  void SwitchToSpaceFrom(BrowserWindowInterface* from_browser, int target_id);
+  // Adopt a plain startup user window into the Space registry on first
+  // Spaces UI interaction (never called during headless/agent smokes).
+  Space* EnsureBrowserIsSpace(BrowserWindowInterface* browser);
+  // Count of currently active (running / need-action) agent task spaces, shown
+  // on the top-right Spaces circular badge (1, 2, ...).
+  int ActiveAgentTaskCount() const;
+
+  void ShowSpacesManager(BrowserWindowInterface* browser);
+  void HideSpacesManager(BrowserWindowInterface* browser, bool animate = true);
+  void ToggleSpacesManager(BrowserWindowInterface* browser);
+  bool IsSpacesManagerOpen(BrowserWindowInterface* browser) const;
+  SpaceOverlayView* FindOverlayForBrowser(BrowserWindowInterface* browser) const;
+  void OnOverlayDestroyed(SpaceOverlayView* overlay);
+
+  // Full-window snapshot (tabstrip + toolbar + page) cached on the Space.
+  void CaptureWindowThumbnail(
+      int space_id,
+      BrowserWindowInterface* browser,
+      base::OnceCallback<void(const std::string&)> callback);
+  std::string GetCachedThumbnail(int space_id) const;
+
+  // Multi-account support: switch a Space to another Profile (carrying over
+  // its open tabs into that account's isolated session) or create a new
+  // Chromium Profile and assign/open a Space in it.
+  void SwitchSpaceProfile(BrowserWindowInterface* host_browser,
+                          int space_id,
+                          const std::string& target_profile_id,
+                          bool reopen_overview = true);
+  void CreateAccountAndApply(BrowserWindowInterface* host_browser,
+                             std::optional<int> target_space_id,
+                             const std::string& account_name,
+                             bool reopen_overview = true);
+
+  // Subscribe to Space lifecycle / status / pin / rename changes.
+  base::CallbackListSubscription RegisterSpacesChangedCallback(
+      base::RepeatingClosure callback);
+  void RefreshAllOverlays();
+  void NotifySpacesChanged();
 
   // Asynchronous thumbnail of the Space's active tab surface (UI thread,
   // exactly once; empty bitmap on failure/closed window). Used by the overview
@@ -127,15 +184,34 @@ class SpaceService {
                         gfx::Size size,
                         base::OnceCallback<void(const SkBitmap&)> callback);
 
-  // Ego close copy, before the Space window is allowed to close.
-  // True when this browser is not a Space, or the user accepted.
+  // Space cards close immediately; there is no second confirmation.
   bool ConfirmSpaceWindowClose(BrowserWindowInterface* browser);
 
   // Called when a BrowserWindowInterface registered to a Space is destroyed.
   void OnSpaceBrowserClosed(int id);
 
-  // File > New Space. User-owned window, shown and activated.
-  BrowserWindowInterface* CreateUserSpace(Profile* profile);
+  // File > New Space / Spaces WebUI "+". User-owned window, shown & activated.
+  BrowserWindowInterface* CreateUserSpace(
+      Profile* profile,
+      const std::optional<std::string>& profile_id = std::nullopt);
+  // Single-window stage creation: creates a new user Space inside
+  // |from_browser|'s exact frame and hides |from_browser| cleanly.
+  void CreateUserSpaceFrom(
+      BrowserWindowInterface* from_browser,
+      const std::optional<std::string>& profile_id = std::nullopt);
+  // Two-phase zero-flash user Space creation for the Spaces "+" card:
+  // PrepareNewUserSpace creates & pre-warms the new window directly behind
+  // |from_browser| at t=0 of the zoom animation; CommitNewUserSpace atomically
+  // promotes it on landing.
+  void PrepareNewUserSpace(
+      BrowserWindowInterface* from_browser,
+      const std::optional<std::string>& profile_id = std::nullopt);
+  void CommitNewUserSpace(BrowserWindowInterface* from_browser);
+  void DuplicateSpace(BrowserWindowInterface* host_browser, int space_id);
+
+  // Tab context menu: "Move to new Space".
+  void CreateUserSpaceWithTabs(BrowserWindowInterface* source_browser,
+                               const std::vector<int>& indices);
 
   // Keep window.open / new-window navigations inside the Space window.
   void ContainSpaceNavigation(NavigateParams* params);
@@ -197,10 +273,32 @@ class SpaceService {
   void RemoveClosedRecord(const Space& space);
   Profile* ProfileForSpace(const Space& space);
 
+  void LoadProfileByIdAsync(const std::string& profile_id,
+                            base::OnceCallback<void(Profile*)> callback);
+  void FinishCreateUserSpaceFrom(BrowserWindowInterface* from_browser,
+                                 gfx::Rect stage_bounds,
+                                 Profile* profile);
+  void FinishSwitchSpaceProfile(int space_id,
+                                gfx::Rect stage_bounds,
+                                bool was_visible,
+                                bool reopen_overview,
+                                Profile* target_profile);
+
+  void FinishPrepareNewUserSpace(BrowserWindowInterface* from_browser,
+                                 gfx::Rect stage_bounds,
+                                 Profile* profile);
+
   int next_id_ = 1;
   bool close_prompt_open_ = false;
   bool closed_loaded_ = false;
+  int prepared_new_space_id_ = 0;
+  bool commit_new_space_pending_ = false;
+  raw_ptr<BrowserWindowInterface> prepared_new_space_from_ = nullptr;
+  gfx::Rect active_stage_bounds_;
   std::map<int, std::unique_ptr<Space>> spaces_;
+  std::map<raw_ptr<BrowserWindowInterface>, raw_ptr<SpaceOverlayView>>
+      browser_overlays_;
+  base::RepeatingClosureList spaces_changed_callbacks_;
   base::WeakPtrFactory<SpaceService> weak_factory_{this};
 };
 

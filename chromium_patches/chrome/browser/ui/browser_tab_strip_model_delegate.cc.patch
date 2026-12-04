@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.cc b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+index c86b74f036af4..afef31d825fb5 100644
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.cc
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/glic/public/service/glic_instance_coordinator.h"
+ #include "chrome/browser/lifetime/browser_shutdown.h"
+ #include "chrome/browser/platform_util.h"
++#include "chrome/browser/browseokay/space/space_service.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/reading_list/reading_list_model_factory.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+@@ -216,6 +217,12 @@ void BrowserTabStripModelDelegate::MoveTabsToNewWindow(
+   chrome::MoveTabsToNewWindow(browser_, indices);
+ }
+ 
++void BrowserTabStripModelDelegate::MoveTabsToNewSpace(
++    const std::vector<int>& indices) {
++  browseokay::SpaceService::GetInstance()->CreateUserSpaceWithTabs(browser_,
++                                                                   indices);
++}
++
+ void BrowserTabStripModelDelegate::MoveGroupToNewWindow(
+     const tab_groups::TabGroupId& group) {
+   TabGroupModel* group_model = browser_->GetTabStripModel()->group_model();

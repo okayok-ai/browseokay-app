@@ -1,8 +1,8 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 604a0f0738..18426f6892 100644
+index 604a0f07389ea..b9bf8ed15504d 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
-@@ -10839,4 +10839,49 @@
+@@ -10839,4 +10839,61 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
  <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
@@ -19,6 +19,18 @@ index 604a0f0738..18426f6892 100644
 +<translation id="8802306069741356394">已完成</translation>
 +<translation id="3992115262992867898">已失败</translation>
 +<translation id="885356671513181721">允许本机 agent 连接</translation>
++<translation id="1121538445895534946">动态环境效果</translation>
++<translation id="1634461147013666331">Agent 操作网页时，光晕和点阵会在网页上流动。关闭后光晕保持静止</translation>
++<translation id="197732509584439523">显示 Agent 鼠标</translation>
++<translation id="5824083637211789237">显示 Agent 指向的位置和正在执行的操作</translation>
++<translation id="7393492491625007103">Agent 鼠标浮动</translation>
++<translation id="3764463437074573910">Agent 停顿时，鼠标会轻轻上下浮动</translation>
++<translation id="2811838352625236653">任务转圈动画</translation>
++<translation id="826818809707058529">Space 按钮和任务列表中，运行中任务的圆环会持续转动</translation>
++<translation id="615628399531962462">毛玻璃与 Agent 边框高亮</translation>
++<translation id="8430097043733632365">Agent 控制时高亮浏览器顶部栏与页面边缘光晕</translation>
++<translation id="1943211493291993983">移至新空间</translation>
++<translation id="667869411548211130">打开/关闭 Agent 侧边栏</translation>
 +<translation id="1944136823273675037">关闭此空间？</translation>
 +<translation id="5918817553723962292">此活跃任务将停止。</translation>
 +<translation id="5011213604861380039">该空间之前已被固定，确认关闭？</translation>
@@ -46,8 +58,9 @@ index 604a0f0738..18426f6892 100644
 +<translation id="6774210783448966288">关闭所有任务空间</translation>
 +<translation id="1433844950284449581">关闭 Agent 精灵</translation>
 +<translation id="5580000943347215299">资料库</translation>
-+<translation id="6060820981531828930">按住 ⌥ 后连按 S，可快速切换空间。</translation>
++<translation id="7660007401038482608">按 ⌥⇥ 切换到下一个空间，⌥⇧⇥ 回到上一个。</translation>
 +<translation id="2275087169209347135">下一个空间</translation>
++<translation id="3271575887397309724">上一个空间</translation>
 +<translation id="1196559294149787328">固定空间</translation>
 +<translation id="4446005691443785601">取消固定</translation>
 +<translation id="8473389728820972492">在窗口中显示</translation>

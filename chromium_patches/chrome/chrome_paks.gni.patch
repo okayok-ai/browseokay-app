@@ -1,0 +1,20 @@
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+index c5257a9854fcf..c4026adf3c3a6 100644
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -574,6 +574,7 @@ template("chrome_extra_paks") {
+       sources += [
+         "$root_gen_dir/chrome/app_home_resources.pak",
+         "$root_gen_dir/chrome/app_settings_resources.pak",
++        "$root_gen_dir/chrome/browseokay_spaces_resources.pak",
+         "$root_gen_dir/chrome/browser_switch_resources.pak",
+         "$root_gen_dir/chrome/on_device_translation_internals_resources.pak",
+         "$root_gen_dir/chrome/signin_history_sync_optin_resources.pak",
+@@ -582,6 +583,7 @@ template("chrome_extra_paks") {
+       deps += [
+         "//chrome/browser/resources/app_home:resources",
+         "//chrome/browser/resources/app_settings:resources",
++        "//chrome/browser/resources/browseokay_spaces:resources",
+         "//chrome/browser/resources/browser_switch:resources",
+         "//chrome/browser/resources/signin/history_sync_optin:resources",
+         "//chrome/browser/resources/updater:resources",
