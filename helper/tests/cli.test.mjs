@@ -325,6 +325,7 @@ test("missing SDK reports the full tried list", async () => {
       "agent-channel-client.mjs",
       "ego-bindings.mjs",
       "ego-errors.mjs",
+      "import.mjs",
       "sdk-resolver.mjs",
       "user-script.mjs",
     ]) {
@@ -354,6 +355,16 @@ test("help lists nodejs and skill and version is reported", async () => {
   const version = await runCli(["--version"]);
   assert.equal(version.status, 0);
   assert.match(version.stdout, /^browseokay-browser \d/);
+
+  const badServer = await runCli(["--ego-server-name=bad/name", "help"]);
+  assert.equal(badServer.status, 2);
+  assert.match(badServer.stderr, /Invalid server name/);
+
+  const goodServer = await runCli(["--ego-server-name=app-a_1.0", "help"]);
+  assert.equal(goodServer.status, 0);
+
+  const importList = await runCli(["import", "list"]);
+  assert.equal(importList.status, 0);
 });
 
 // Keep a pure-string assertion over the fixture stubs so a future edit cannot

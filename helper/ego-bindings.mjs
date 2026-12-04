@@ -212,11 +212,41 @@ export function installEgoBindings(client, options = {}) {
       }
     },
 
-    animationHighlightMouseToPosition(x, y) {
-      requireArity("animationHighlightMouseToPosition", arguments, 2);
+    animationHighlightMouseToPosition(x, y, label) {
+      if (arguments.length < 2 || arguments.length > 3) {
+        throw invalidArgument(
+          `animationHighlightMouseToPosition: expected 2-3 arguments, got ${arguments.length}`,
+        );
+      }
       requireNumber("animationHighlightMouseToPosition", x);
       requireNumber("animationHighlightMouseToPosition", y);
+      if (arguments.length === 3 && label !== undefined) {
+        requireString("animationHighlightMouseToPosition", label);
+        return call("animationHighlightMouseToPosition", [x, y, label]);
+      }
       return call("animationHighlightMouseToPosition", [x, y]);
+    },
+
+    markTaskSpaceError(message) {
+      requireArity("markTaskSpaceError", arguments, 1);
+      requireString("markTaskSpaceError", message);
+      return call("markTaskSpaceError", [message]);
+    },
+
+    deleteSpaces(options) {
+      requireArity("deleteSpaces", arguments, 1);
+      if (!options || typeof options !== "object" || Array.isArray(options)) {
+        throw invalidArgument("deleteSpaces: expected options object");
+      }
+      return call("deleteSpaces", [options]);
+    },
+
+    showAgentGesture(command) {
+      requireArity("showAgentGesture", arguments, 1);
+      if (!command || typeof command !== "object" || Array.isArray(command)) {
+        throw invalidArgument("showAgentGesture: expected command object");
+      }
+      return call("showAgentGesture", [command]);
     },
 
     sendCDPMessage(message) {

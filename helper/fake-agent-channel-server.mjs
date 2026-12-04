@@ -349,6 +349,8 @@ export function startFakeAgentChannelServer(options) {
       case "createTab":
       case "listTabs":
       case "animationHighlightMouseToPosition":
+      case "markTaskSpaceError":
+      case "showAgentGesture":
       case "snapshot": {
         const space = guardAgentCommand(socket, id, method, spaceId);
         if (!space) return;
@@ -381,11 +383,37 @@ export function startFakeAgentChannelServer(options) {
           space.reason = "";
           space.status = "done";
           reply(socket, id, `${spaceId} task space completed.`);
+        } else if (method === "markTaskSpaceError") {
+          space.ownership = "user";
+          space.userInControl = false;
+          space.reason = "";
+          space.status = "failed";
+          reply(socket, id, `${spaceId} task space marked failed.`);
         } else if (method === "setAgentTaskState") {
           reply(socket, id, `${spaceId} state updated.`);
         } else if (method === "animationHighlightMouseToPosition") {
           reply(socket, id, `${spaceId} mouse highlight shown.`);
+        } else if (method === "showAgentGesture") {
+          reply(socket, id, `${spaceId} agent gesture shown.`);
         }
+        break;
+      }
+      case "deleteSpaces": {
+        const opts = params[0] || {};
+        const deleted = [];
+        if (Array.isArray(opts.ids)) {
+          for (const targetId of opts.ids) {
+            if (spaces.delete(targetId)) deleted.push(targetId);
+          }
+        } else if (opts.scope === "all" || opts.scope === "task") {
+          for (const [sid, sp] of [...spaces.entries()]) {
+            if (opts.scope === "all" || sp.ownership === "agent") {
+              spaces.delete(sid);
+              deleted.push(sid);
+            }
+          }
+        }
+        reply(socket, id, { deleted });
         break;
       }
       default:

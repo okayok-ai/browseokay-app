@@ -177,3 +177,27 @@ test("duplicate task space names use the ego name-in-use message", async () => {
     assert.match(again.error, /checkout-flow/);
   });
 });
+
+test("showAgentGesture, markTaskSpaceError, deleteSpaces, and optional highlight label", async () => {
+  await withBindings(async (ego) => {
+    const space = await ego.createTaskSpace("gesture-test");
+    ego.useTaskSpace(space.id);
+
+    const hl = await ego.animationHighlightMouseToPosition(120, 240, "Click Sign in");
+    assert.equal(hl, `${space.id} mouse highlight shown.`);
+
+    const gesture = await ego.showAgentGesture({ type: "point", x: 120, y: 240 });
+    assert.equal(gesture, `${space.id} agent gesture shown.`);
+
+    assert.throws(() => ego.showAgentGesture("point"), (err) => {
+      assert.equal(err.error_code, "EGO_INVALID_ARGUMENT");
+      return true;
+    });
+
+    const errRes = await ego.markTaskSpaceError("failed step");
+    assert.equal(errRes, `${space.id} task space marked failed.`);
+
+    const delRes = await ego.deleteSpaces({ ids: [space.id] });
+    assert.deepEqual(delRes, { deleted: [space.id] });
+  });
+});
