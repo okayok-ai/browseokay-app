@@ -1,0 +1,19 @@
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+index bac174d0b227a..ad3ec85fe5035 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -250,10 +250,10 @@ LocationBarView::LocationBarView(BrowserWindowInterface* browser,
+             return false;
+           }
+ 
+-          // Show focus ring when the Omnibox is visibly focused and the popup
+-          // is closed.
+-          return v->GetOmniboxController()->edit_model()->is_caret_visible() &&
+-                 !v->GetOmniboxController()->IsPopupOpen();
++          // Browseokay: keep the omnibox borderless like ego lite (no thick
++          // Chromium blue focus ring around the location bar).
++          (void)v;
++          return false;
+         }));
+     views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
+     views::InstallPillHighlightPathGenerator(this);

@@ -1,0 +1,28 @@
+diff --git a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+index 5e8bf7705c1b2..41c440a2ca4b1 100644
+--- a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+@@ -88,13 +88,17 @@ SkPath HorizontalTabStyleViews::GetPath(TabStyle::PathType path_type,
+                                    tab_style()->GetSeparatorSize().width()) *
+                                   scale;
+ 
+-  // Selected, hover, and inactive tab fills are a detached squarcle tab.
++  // Browseokay: render all horizontal tabs (including active tabs) as detached
++  // floating rounded pills like ego lite instead of connected trapezoid tabs.
+   if (path_type == TabStyle::PathType::kHighlight ||
+-      path_type == TabStyle::PathType::kHitTest) {
+-    float top_left_corner_radius = content_corner_radius;
+-    float top_right_corner_radius = content_corner_radius;
+-    float bottom_left_corner_radius = content_corner_radius;
+-    float bottom_right_corner_radius = content_corner_radius;
++      path_type == TabStyle::PathType::kHitTest ||
++      path_type == TabStyle::PathType::kActiveTab ||
++      path_type == TabStyle::PathType::kBorder) {
++    float pill_radius = std::min(content_corner_radius, 8.f * scale);
++    float top_left_corner_radius = pill_radius;
++    float top_right_corner_radius = pill_radius;
++    float bottom_left_corner_radius = pill_radius;
++    float bottom_right_corner_radius = pill_radius;
+     float tab_height = GetLayoutConstant(LayoutConstant::kTabHeight) * scale;
+ 
+     // The hit test extends the full height to make it easier to select tabs.

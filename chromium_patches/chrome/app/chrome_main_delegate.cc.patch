@@ -1,0 +1,39 @@
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index bf530fa545fdd..42c4d36127422 100644
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -10,6 +10,7 @@
+ #include <variant>
+ 
+ #include "base/base_paths.h"
++#include "base/base_switches.h"
+ #include "base/check.h"
+ #include "base/command_line.h"
+ #include "base/compiler_specific.h"
+@@ -1181,6 +1182,26 @@ void ChromeMainDelegate::SetupTracing() {
+ }
+ 
+ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
++  // Browseokay: align Chromium feature defaults with ego lite (suppress
++  // Google/Chrome AI mode, Glic, Lens, Omnibox toolbelt, and GlassFrame).
++  {
++    auto* cmd = base::CommandLine::ForCurrentProcess();
++    auto merge_feature_list = [cmd](const char* sw,
++                                    const std::string& defaults) {
++      std::string existing = cmd->GetSwitchValueASCII(sw);
++      std::string merged =
++          existing.empty() ? defaults : (defaults + "," + existing);
++      cmd->RemoveSwitch(sw);
++      cmd->AppendSwitchASCII(sw, merged);
++    };
++    merge_feature_list(switches::kEnableFeatures, "EnableTabMuting");
++    merge_feature_list(
++        switches::kDisableFeatures,
++        "AimEnabled,GlassFrame,Glic,LensOverlay,"
++        "OmniboxContextualSearchOnFocusSuggestions,OmniboxToolbelt,"
++        "SessionRestoreInfobar,WebUIReloadButton");
++  }
++
+   crash_reporter::InitializeCrashKeys();
+ 
+ #if BUILDFLAG(IS_CHROMEOS)

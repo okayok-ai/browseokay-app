@@ -1,0 +1,42 @@
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
+index a756f076ffce5..9f14c61522e41 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
+@@ -507,8 +507,9 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+ 
+   gfx::Rect available_space = gfx::Rect(width, height);
+ 
++  const bool is_fullscreen = browser_view_->IsFullscreen();
+   const bool show_background =
+-      drop_target_view_->GetVisible() || IsInSplitView();
++      !is_fullscreen || drop_target_view_->GetVisible() || IsInSplitView();
+   layouts.child_layouts.emplace_back(background_view_.get(), show_background,
+                                      available_space);
+ 
+@@ -522,6 +523,9 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+ 
+   if (IsInSplitView()) {
+     available_space.Inset(split_view_insets_);
++  } else if (!is_fullscreen) {
++    // Browseokay: ego-lite-style Island framed viewport inset.
++    available_space.Inset(gfx::Insets::TLBR(4, 6, 6, 6));
+   }
+   ViewSizes sizes = GetViewSizes(available_space);
+ 
+@@ -559,6 +563,16 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+ }
+ 
+ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
++  // Browseokay: rounded Island viewport corners matching ego lite when not
++  // fullscreen.
++  const gfx::RoundedCornersF island_radii =
++      browser_view_->IsFullscreen() ? gfx::RoundedCornersF()
++                                    : gfx::RoundedCornersF(10.f);
++  if (!contents_container_views_.empty()) {
++    contents_container_views_[0]->contents_view()->SetBackgroundRadii(
++        island_radii);
++  }
++
+   if (!target_content_bounds_) {
+     for (auto& contents : contents_container_views_) {
+       contents->SetTargetContentBounds(std::nullopt);
