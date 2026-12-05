@@ -115,6 +115,18 @@ export function installEgoSdk(target = globalThis) {
 export async function disposeEgoSdk() {}
 `;
 
+function guideForPlatform(platform = process.platform) {
+  if (platform === "darwin") return GUIDE_MACOS;
+  if (platform === "win32") return "windows guide\n";
+  return "all-platform guide\n";
+}
+
+function guideFileForPlatform(platform = process.platform) {
+  if (platform === "darwin") return "SKILL.macos.md";
+  if (platform === "win32") return "SKILL.windows.md";
+  return "SKILL.md";
+}
+
 const GUIDE_MACOS = [
   "[ego-browser:skill] ego-browser usage guide v9.9.9 (macos)",
   "",
@@ -159,7 +171,7 @@ test("skill --sdk-path prints the documented source= line before the guide", asy
     const result = await runCli(["skill", "--sdk-path", fixture.sdkPath]);
     assert.equal(result.status, 0, result.stderr);
     const expectedSourceLine = `[ego-browser:skill] source=sdk-path dir=${path.join(fixture.sdkDir, "ego-browser")} (override, not the bundled guide)\n`;
-    assert.equal(result.stdout, expectedSourceLine + GUIDE_MACOS);
+    assert.equal(result.stdout, expectedSourceLine + guideForPlatform());
     assert.ok(!result.stdout.includes("[browseokay-browser:"));
   } finally {
     fs.rmSync(fixture.root, { recursive: true, force: true });
@@ -177,7 +189,7 @@ test("skill resolves BROWSEOKAY_SDK_PATH and marks it as debug-sdk", async () =>
       result.stdout,
       /^\[ego-browser:skill\] source=debug-sdk dir=.* \(override, not the bundled guide\)\n/,
     );
-    assert.ok(result.stdout.endsWith(GUIDE_MACOS));
+    assert.ok(result.stdout.endsWith(guideForPlatform()));
   } finally {
     fs.rmSync(fixture.root, { recursive: true, force: true });
   }
@@ -197,7 +209,9 @@ test("skill missing guide lists every checked path and exits non-zero", async ()
     assert.equal(result.status, 1);
     assert.match(result.stderr, /No usage guide found/);
     assert.ok(
-      result.stderr.includes(path.join(fixture.sdkDir, "ego-browser", "SKILL.macos.md")),
+      result.stderr.includes(
+        path.join(fixture.sdkDir, "ego-browser", guideFileForPlatform()),
+      ),
     );
     assert.ok(
       result.stderr.includes(path.join(fixture.sdkDir, "ego-browser", "SKILL.md")),
