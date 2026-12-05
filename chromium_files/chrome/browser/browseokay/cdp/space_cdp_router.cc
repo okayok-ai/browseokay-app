@@ -2,6 +2,7 @@
 
 #include "chrome/browser/browseokay/cdp/space_cdp_router.h"
 
+#include <cmath>
 #include <utility>
 
 #include "base/json/json_reader.h"
@@ -11,6 +12,7 @@
 #include "chrome/browser/browseokay/download/space_download.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 #include "chrome/browser/browseokay/space/space.h"
+#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -60,6 +62,77 @@ void PushJsonToSinks(Space& space,
                      const std::string& json) {
   // Router-generated responses belong to the connection that asked.
   space.devtools_client().PushCdpJsonToSink(requester, json);
+}
+
+std::optional<double> ReadFiniteDouble(const base::DictValue* dict,
+                                       const char* key) {
+  if (!dict) {
+    return std::nullopt;
+  }
+  std::optional<double> v;
+  if (const auto d = dict->FindDouble(key)) {
+    v = d;
+  } else if (const auto i = dict->FindInt(key)) {
+    v = static_cast<double>(*i);
+  }
+  if (v.has_value() && std::isfinite(*v)) {
+    return v;
+  }
+  return std::nullopt;
+}
+
+void MaybeNotifyOverlayForCdpInput(Space& space,
+                                   const std::string& method,
+                                   const base::DictValue& dict) {
+  if (space.ownership() != "agent" || space.user_in_control() ||
+      space.task_status() != TaskStatus::kRunning) {
+    return;
+  }
+  SpaceOverlayView* overlay = space.overlay();
+  if (!overlay) {
+    return;
+  }
+  const base::DictValue* params = dict.FindDict("params");
+  if (method == "Input.dispatchMouseEvent") {
+    const std::string* type = params ? params->FindString("type") : nullptr;
+    const std::optional<double> x = ReadFiniteDouble(params, "x");
+    const std::optional<double> y = ReadFiniteDouble(params, "y");
+    if (!type || !x.has_value() || !y.has_value()) {
+      return;
+    }
+    if (*type == "mousePressed") {
+      overlay->ShowAgentGesture("press", "正在点击", *x, *y);
+    } else if (*type == "mouseMoved") {
+      overlay->ShowAgentGesture("move", "正在浏览网页", *x, *y);
+    } else if (*type == "mouseWheel") {
+      overlay->ShowAgentGesture("scroll", "正在滚动页面", *x, *y);
+    }
+    return;
+  }
+  if (method == "Input.insertText") {
+    overlay->ShowAgentGesture("write", "正在输入内容", std::nullopt,
+                              std::nullopt);
+    return;
+  }
+  if (method == "Input.dispatchKeyEvent") {
+    const std::string* type = params ? params->FindString("type") : nullptr;
+    if (type &&
+        (*type == "keyDown" || *type == "rawKeyDown" || *type == "char")) {
+      const std::string* text = params->FindString("text");
+      if (text && !text->empty()) {
+        overlay->ShowAgentGesture("write", "正在输入内容", std::nullopt,
+                                  std::nullopt);
+      } else {
+        overlay->ShowAgentGesture("key", "正在按键", std::nullopt,
+                                  std::nullopt);
+      }
+    }
+    return;
+  }
+  if (method == "Page.navigate") {
+    overlay->ShowAgentGesture("browse", "正在打开网页", std::nullopt,
+                              std::nullopt);
+  }
 }
 
 }  // namespace
@@ -182,9 +255,15 @@ SpaceCdpResult HandleSpaceCdpMessage(
         result.error_code = ego_errors::kCdpSendFailed;
         return result;
       }
+      if (method) {
+        MaybeNotifyOverlayForCdpInput(space, *method, dict);
+      }
       space.devtools_client().DispatchToSession(*session_id, cdp_json);
       result.ok = true;
       return result;
+    }
+    if (method) {
+      MaybeNotifyOverlayForCdpInput(space, *method, dict);
     }
     if (space.devtools_client().DispatchToChildSession(*session_id, cdp_json,
                                                        requester)) {

@@ -4,6 +4,11 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include <cstdint>
+#include <map>
+#include <utility>
+
+#include "base/no_destructor.h"
 #include "ui/gfx/mac/coordinate_conversion.h"
 
 namespace browseokay {
@@ -11,6 +16,70 @@ namespace {
 
 NSWindow* ToNSWindow(gfx::NativeWindow win) {
   return win ? win.GetNativeNSWindow() : nil;
+}
+
+std::map<uintptr_t, base::RepeatingClosure>& LockedWindows() {
+  static base::NoDestructor<std::map<uintptr_t, base::RepeatingClosure>> map;
+  return *map;
+}
+
+CFTypeRef g_key_monitor_ref = nullptr;
+
+uintptr_t WindowKey(NSWindow* win) {
+  return reinterpret_cast<uintptr_t>((__bridge void*)win);
+}
+
+void EnsureKeyMonitorInstalled() {
+  if (g_key_monitor_ref != nullptr) {
+    return;
+  }
+  id monitor = [NSEvent
+      addLocalMonitorForEventsMatchingMask:(NSEventMaskKeyDown |
+                                            NSEventMaskKeyUp)
+                                   handler:^NSEvent*(NSEvent* event) {
+    NSWindow* win = [event window];
+    if (!win) {
+      return event;
+    }
+    auto& map = LockedWindows();
+    auto it = map.find(WindowKey(win));
+    if (it == map.end()) {
+      return event;
+    }
+    const NSEventModifierFlags mods =
+        [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
+    NSString* chars = [[event charactersIgnoringModifiers] lowercaseString];
+    const bool has_cmd = (mods & NSEventModifierFlagCommand) != 0;
+    const bool has_opt = (mods & NSEventModifierFlagOption) != 0;
+    const bool has_ctrl = (mods & NSEventModifierFlagControl) != 0;
+    // Allow essential macOS app/window shortcuts: Cmd+Q, Cmd+W, Cmd+H, Cmd+M.
+    if (has_cmd && !has_ctrl &&
+        ([chars isEqualToString:@"q"] || [chars isEqualToString:@"w"] ||
+         [chars isEqualToString:@"h"] || [chars isEqualToString:@"m"])) {
+      return event;
+    }
+    // Allow Option+S (Spaces manager toggle, keyCode 1 = kVK_ANSI_S).
+    if (has_opt && !has_cmd && !has_ctrl &&
+        ([event keyCode] == 1 || [chars isEqualToString:@"s"])) {
+      return event;
+    }
+    if ([event type] == NSEventTypeKeyDown && ![event isARepeat] &&
+        it->second) {
+      it->second.Run();
+    }
+    return nil;
+  }];
+  if (monitor != nil) {
+    g_key_monitor_ref = CFBridgingRetain(monitor);
+  }
+}
+
+void RemoveKeyMonitorIfIdle() {
+  if (LockedWindows().empty() && g_key_monitor_ref != nullptr) {
+    id monitor = CFBridgingRelease(g_key_monitor_ref);
+    g_key_monitor_ref = nullptr;
+    [NSEvent removeMonitor:monitor];
+  }
 }
 
 }  // namespace
@@ -90,6 +159,23 @@ bool IsSpaceWindowActiveOnStage(gfx::NativeWindow window) {
     return false;
   }
   return [ns isVisible] && [ns alphaValue] > 0.05;
+}
+
+void SetAgentKeyboardLockForWindow(gfx::NativeWindow window,
+                                   bool locked,
+                                   base::RepeatingClosure on_blocked_key) {
+  NSWindow* ns = ToNSWindow(window);
+  if (!ns) {
+    return;
+  }
+  const uintptr_t key = WindowKey(ns);
+  if (locked) {
+    LockedWindows()[key] = std::move(on_blocked_key);
+    EnsureKeyMonitorInstalled();
+  } else {
+    LockedWindows().erase(key);
+    RemoveKeyMonitorIfIdle();
+  }
 }
 
 }  // namespace browseokay

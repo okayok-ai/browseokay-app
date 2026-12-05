@@ -22,6 +22,7 @@
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
 #include "chrome/browser/browseokay/ui/space_overview_view.h"
+#include "chrome/browser/browseokay/ui/space_window_mac.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -268,9 +269,11 @@ TaskRingPhase RingPhaseFor(const Space& space) {
 }
 
 bool PillVisibleFor(const Space& space) {
+  if (space.task_status() == TaskStatus::kDone ||
+      space.task_status() == TaskStatus::kFailed) {
+    return false;
+  }
   return space.ownership() == "agent" || space.user_in_control() ||
-         space.task_status() == TaskStatus::kDone ||
-         space.task_status() == TaskStatus::kFailed ||
          !space.agent_task_state().empty();
 }
 
@@ -280,6 +283,8 @@ std::string DefaultLabelForGesture(const std::string& type,
     return raw_label;
   }
   if (type == "point") return "正在定位元素";
+  if (type == "move") return "正在浏览网页";
+  if (type == "browse") return "正在打开网页";
   if (type == "press") return "正在点击";
   if (type == "scroll") return "正在滚动页面";
   if (type == "write") return "正在输入内容";
@@ -322,19 +327,22 @@ class SpaceOverlayView::SpinningStarView : public views::View {
   void OnPaint(gfx::Canvas* canvas) override {
     const float cx = static_cast<float>(width()) * 0.5f;
     const float cy = static_cast<float>(height()) * 0.5f;
+    // Optical center shifted slightly up-left to balance the pointer wedge.
+    const float bx = cx - 1.5f;
+    const float by = cy - 1.5f;
     const double t =
         spinning_ ? (base::TimeTicks::Now() - start_).InSecondsF() : 0.0;
-    // Ego Lite Image 3 icon: 7 animated rays radiating around a crisp white
-    // mini pointer arrow tucked at the bottom-right quadrant.
+    // Ego Lite pill badge: 7 compact bright rays radiating around a clean
+    // symmetric 45-degree white cursor pointer tucked at bottom-right.
     constexpr int kRays = 8;
-    constexpr float kInner = 5.0f;
-    constexpr float kOuter = 9.2f;
+    constexpr float kInner = 4.6f;
+    constexpr float kOuter = 7.4f;
     const double phase = std::fmod(t * 1.4, 1.0) * kRays;
 
     cc::PaintFlags ray;
     ray.setAntiAlias(true);
     ray.setStyle(cc::PaintFlags::kStroke_Style);
-    ray.setStrokeWidth(2.2f);
+    ray.setStrokeWidth(1.85f);
     ray.setStrokeCap(cc::PaintFlags::kRound_Cap);
 
     for (int i = 0; i < kRays; ++i) {
@@ -344,25 +352,27 @@ class SpaceOverlayView::SpinningStarView : public views::View {
       }
       const double angle =
           (static_cast<double>(i) / kRays) * 2.0 * std::numbers::pi;
-      double dist = std::fmod(static_cast<double>(i) - phase + kRays, kRays);
+      const double dist = std::fmod(static_cast<double>(i) - phase + kRays, kRays);
       const float alpha_norm =
-          spinning_ ? static_cast<float>(0.32 + 0.68 * (1.0 - dist / kRays))
-                    : 0.90f;
+          spinning_ ? static_cast<float>(0.50 + 0.50 * (1.0 - dist / kRays))
+                    : 0.94f;
       ray.setColor(SkColorSetARGB(
           static_cast<U8CPU>(std::lround(alpha_norm * 255.f)), 0xFF, 0xFF,
           0xFF));
       const float dx = static_cast<float>(std::cos(angle));
       const float dy = static_cast<float>(std::sin(angle));
-      canvas->DrawLine(gfx::PointF(cx + dx * kInner, cy + dy * kInner),
-                       gfx::PointF(cx + dx * kOuter, cy + dy * kOuter), ray);
+      canvas->DrawLine(gfx::PointF(bx + dx * kInner, by + dy * kInner),
+                       gfx::PointF(bx + dx * kOuter, by + dy * kOuter), ray);
     }
 
-    // Crisp white pointer arrow in the bottom-right quadrant (matching Ego).
+    // Crisp symmetric white pointer arrow tucked inside the bottom-right wedge.
+    const float tx = bx + 1.2f;
+    const float ty = by + 1.2f;
     SkPathBuilder ptr;
-    ptr.moveTo(cx + 0.8f, cy + 0.8f);
-    ptr.lineTo(cx + 2.4f, cy + 9.4f);
-    ptr.lineTo(cx + 4.9f, cy + 6.5f);
-    ptr.lineTo(cx + 9.2f, cy + 5.6f);
+    ptr.moveTo(tx, ty);
+    ptr.lineTo(tx + 2.2f, ty + 8.6f);
+    ptr.lineTo(tx + 4.3f, ty + 4.3f);
+    ptr.lineTo(tx + 8.6f, ty + 2.2f);
     ptr.close();
     cc::PaintFlags arrow;
     arrow.setAntiAlias(true);
@@ -670,12 +680,12 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
     }
   }
 
- private:
   void TriggerLockNudge() {
     nudge_until_ = base::TimeTicks::Now() + base::Milliseconds(2200);
     SchedulePaint();
   }
 
+ private:
   sk_sp<cc::PaintShader> dot_shader_;
   bool active_ = false;
   std::optional<gfx::PointF> cursor_pos_;
@@ -855,9 +865,9 @@ class SpaceOverlayView::AgentCursorView : public views::View {
     auto make_arrow = [](float ox, float oy) {
       SkPathBuilder builder;
       builder.moveTo(ox, oy);
-      builder.lineTo(ox + 3.2f, oy + 17.5f);
-      builder.lineTo(ox + 7.2f, oy + 12.6f);
-      builder.lineTo(ox + 14.4f, oy + 11.4f);
+      builder.lineTo(ox + 0.8f, oy + 16.5f);
+      builder.lineTo(ox + 5.0f, oy + 12.6f);
+      builder.lineTo(ox + 11.8f, oy + 12.2f);
       builder.close();
       return builder.detach();
     };
@@ -874,13 +884,13 @@ class SpaceOverlayView::AgentCursorView : public views::View {
     fill.setAntiAlias(true);
     fill.setStyle(cc::PaintFlags::kFill_Style);
     fill.setColor(SkColorSetARGB(
-        static_cast<U8CPU>(std::lround(255 * opacity)), 0x1F, 0x23, 0x29));
+        static_cast<U8CPU>(std::lround(255 * opacity)), 0x18, 0x1B, 0x20));
     canvas->DrawPath(arrow, fill);
 
     cc::PaintFlags stroke;
     stroke.setAntiAlias(true);
     stroke.setStyle(cc::PaintFlags::kStroke_Style);
-    stroke.setStrokeWidth(1.6f);
+    stroke.setStrokeWidth(1.5f);
     stroke.setStrokeJoin(cc::PaintFlags::kRound_Join);
     stroke.setColor(SkColorSetARGB(
         static_cast<U8CPU>(std::lround(255 * opacity)), 0xFF, 0xFF, 0xFF));
@@ -897,8 +907,8 @@ class SpaceOverlayView::AgentCursorView : public views::View {
       const float pill_h = 30.f;
       const float pill_w = std::max(60.f, text_w + 30.f);
 
-      float bx = px + 10.f;
-      float by = py + 12.f;
+      float bx = px + 14.f;
+      float by = py + 16.f;
       if (bx + pill_w > static_cast<float>(width()) - 12.f) {
         bx = std::max(10.f, px - pill_w - 8.f);
       }
@@ -953,7 +963,7 @@ class SpaceOverlayView::AgentCursorView : public views::View {
       HideNow();
       return;
     }
-    constexpr float kLerp = 0.26f;
+    constexpr float kLerp = 0.20f;
     cur_x_ += (target_x_ - cur_x_) * kLerp;
     cur_y_ += (target_y_ - cur_y_) * kLerp;
     if (std::abs(target_x_ - cur_x_) < 0.3f) cur_x_ = target_x_;
@@ -1107,6 +1117,14 @@ class SpaceOverlayView::FullWindowAgentStage
     }
   }
 
+  bool IsAgentDriving() const { return agent_driving_; }
+
+  void TriggerLockNudge() {
+    if (scrim_ && scrim_->GetVisible()) {
+      scrim_->TriggerLockNudge();
+    }
+  }
+
   void Layout(PassKey) override {
     const gfx::Rect bounds = GetLocalBounds();
     if (scrim_) {
@@ -1190,6 +1208,10 @@ SpaceOverlayView::SpaceOverlayView(int space_id,
 }
 
 SpaceOverlayView::~SpaceOverlayView() {
+  if (locked_window_) {
+    SetAgentKeyboardLockForWindow(locked_window_, false, {});
+    locked_window_ = gfx::NativeWindow();
+  }
   window_host_observation_.Reset();
   if (global_spaces_button_) {
     if (window_host_ && global_spaces_button_->parent() == window_host_) {
@@ -1265,6 +1287,7 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
     agent_stage_->RefreshFromSpace(space);
     SyncFullWindowLayers();
   }
+  SyncKeyboardLock();
 }
 
 void SpaceOverlayView::ShowSpacesManager() {
@@ -1325,6 +1348,7 @@ void SpaceOverlayView::ShowSpacesManager() {
     spaces_view_->layer()->SetOpacity(1.f);
   }
   spaces_view_->RequestFocus();
+  SyncKeyboardLock();
 }
 
 void SpaceOverlayView::HideSpacesManager(bool animate) {
@@ -1373,6 +1397,7 @@ void SpaceOverlayView::HideSpacesManager(bool animate) {
       }
     }
   }
+  SyncKeyboardLock();
 }
 
 gfx::PointF SpaceOverlayView::ContentToStagePoint(double x, double y) const {
@@ -1410,7 +1435,7 @@ void SpaceOverlayView::ShowAgentGesture(const std::string& type,
     sx = p.x();
     sy = p.y();
   }
-  const bool ripple = (type == "point" || type == "press");
+  const bool ripple = (type == "press");
   agent_stage_->ShowAction(sx, sy, DefaultLabelForGesture(type, label), ripple);
 }
 
@@ -1443,6 +1468,10 @@ void SpaceOverlayView::OnViewIsDeleting(views::View* observed_view) {
   if (observed_view == parent()) {
     parent_observation_.Reset();
   } else if (observed_view == window_host_) {
+    if (locked_window_) {
+      SetAgentKeyboardLockForWindow(locked_window_, false, {});
+      locked_window_ = gfx::NativeWindow();
+    }
     window_host_observation_.Reset();
     window_host_ = nullptr;
     agent_stage_ = nullptr;
@@ -1530,6 +1559,30 @@ std::optional<bool> SpacesHeaderDragDecision(BrowserWindowInterface* browser,
     return std::nullopt;
   }
   return overlay->HeaderDragAtScreenPoint(screen_point);
+}
+
+void SpaceOverlayView::TriggerLockNudge() {
+  if (agent_stage_) {
+    agent_stage_->TriggerLockNudge();
+  }
+}
+
+void SpaceOverlayView::SyncKeyboardLock() {
+  const bool should_lock =
+      agent_stage_ && agent_stage_->IsAgentDriving() && !show_spaces_manager_;
+  gfx::NativeWindow win =
+      GetWidget() ? GetWidget()->GetNativeWindow() : gfx::NativeWindow();
+  if (locked_window_ && (!should_lock || locked_window_ != win)) {
+    SetAgentKeyboardLockForWindow(locked_window_, false, {});
+    locked_window_ = gfx::NativeWindow();
+  }
+  if (should_lock && win) {
+    locked_window_ = win;
+    SetAgentKeyboardLockForWindow(
+        win, true,
+        base::BindRepeating(&SpaceOverlayView::TriggerLockNudge,
+                            weak_factory_.GetWeakPtr()));
+  }
 }
 
 void SpaceOverlayView::OnTakeOverPressed() {

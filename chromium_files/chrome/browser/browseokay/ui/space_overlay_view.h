@@ -16,6 +16,7 @@
 #include "base/scoped_observation.h"
 #include "third_party/skia/include/core/SkRegion.h"
 #include "ui/gfx/geometry/point.h"
+#include "ui/gfx/native_ui_types.h"
 #include "ui/views/view.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/view_targeter_delegate.h"
@@ -95,6 +96,8 @@ class SpaceOverlayView : public views::View,
   void EnsureAgentStageAttached();
   void OnTakeOverPressed();
   void OnStopPressed();
+  void TriggerLockNudge();
+  void SyncKeyboardLock();
   void SyncBoundsToParent();
   void SyncFullWindowLayers();
   gfx::PointF ContentToStagePoint(double x, double y) const;
@@ -119,6 +122,7 @@ class SpaceOverlayView : public views::View,
   raw_ptr<views::View> global_spaces_button_ = nullptr;
   bool show_spaces_manager_ = false;
   uint64_t spaces_anim_gen_ = 0;
+  gfx::NativeWindow locked_window_{};
   base::WeakPtrFactory<SpaceOverlayView> weak_factory_{this};
 };
 

@@ -7,6 +7,7 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_UI_SPACE_WINDOW_MAC_H_
 #define CHROME_BROWSER_BROWSEOKAY_UI_SPACE_WINDOW_MAC_H_
 
+#include "base/functional/callback.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/native_ui_types.h"
 
@@ -33,6 +34,13 @@ void ParkSpaceWindow(gfx::NativeWindow window);
 
 // True if the window is currently both visible and non-parked (alpha > 0.05).
 bool IsSpaceWindowActiveOnStage(gfx::NativeWindow window);
+
+// Blocks human keyboard & IME input on |window| while an Agent is driving,
+// allowing only essential macOS app/window shortcuts (Cmd+Q/W/H/M, Option+S).
+// Invokes |on_blocked_key| on keyDown so the overlay can show the takeover hint.
+void SetAgentKeyboardLockForWindow(gfx::NativeWindow window,
+                                   bool locked,
+                                   base::RepeatingClosure on_blocked_key);
 
 }  // namespace browseokay
 
