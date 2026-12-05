@@ -1,0 +1,21 @@
+diff --git a/components/version_info/version_info_with_user_agent.cc b/components/version_info/version_info_with_user_agent.cc
+index 49bdf4acbdee4..a822d50425b1d 100644
+--- a/components/version_info/version_info_with_user_agent.cc
++++ b/components/version_info/version_info_with_user_agent.cc
+@@ -10,11 +10,14 @@
+ namespace version_info {
+ 
+ std::string GetProductNameAndVersionForReducedUserAgent() {
+-  return base::StrCat({"Chrome/", GetMajorVersionNumber(), ".0.0.0"});
++  // Product token follows BRANDING (Browseokay). AppleWebKit and Safari
++  // stay in the UA builder for site compatibility.
++  return base::StrCat(
++      {GetProductName(), "/", GetMajorVersionNumber(), ".0.0.0"});
+ }
+ 
+ std::string GetProductNameAndVersionForUserAgent() {
+-  return base::StrCat({"Chrome/", GetVersionNumber()});
++  return base::StrCat({GetProductName(), "/", GetVersionNumber()});
+ }
+ 
+ }  // namespace version_info

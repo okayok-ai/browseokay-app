@@ -7,7 +7,13 @@
 # only a development fallback.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  TARGET="$(readlink "$SOURCE")"
+  [[ "$TARGET" != /* ]] && SOURCE="$DIR/$TARGET" || SOURCE="$TARGET"
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 
 resolve_node() {
   # Explicit developer/test override wins (used by helper tests and packaging).

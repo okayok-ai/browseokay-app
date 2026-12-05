@@ -1,8 +1,8 @@
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index cec69090c1de7..d0b50e80347d4 100644
+index cec69090c1de7..ee10b04fe6483 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -52,7 +52,18 @@
+@@ -52,7 +52,19 @@
  #define IDC_NEW_WINDOW                  34000
  #define IDC_NEW_INCOGNITO_WINDOW        34001
  #define IDC_NEW_ISOLATED_WINDOW         34002

@@ -8,25 +8,32 @@ features:
       - chrome/app/theme/chromium/mac/app.icns
       - chrome/app/theme/chromium/product_logo_*.png
       - chrome/app/theme/default_100_percent/chromium/product_logo_*.png
+      - chrome/app/chromium_strings.grd
+      - chrome/app/settings_chromium_strings.grdp
+      - components/components_chromium_strings.grd
+      - components/version_info/version_info_with_user_agent.cc
 
   packaging:
     description: >-
-      产品版本号 browseokay_product_version（0.1.0.1）同时写入
+      产品版本号 browseokay_product_version（0.1.0.2）同时写入
       CFBundleShortVersionString 和 CFBundleVersion，以及内置 agent 运行时
       （Contents/Helpers/browseokay-agent/node + Contents/Resources/browseokay-agent）
-      的 bundle_data 声明；staging 目录用 gn arg browseokay_agent_stage_dir 指向。
+      和 Sparkle.framework（Contents/Frameworks/Sparkle.framework）
+      的 bundle_data 声明；staging 目录用 gn arg browseokay_agent_stage_dir
+      与 browseokay_sparkle_stage_dir 指向。
     files:
       - chrome/BUILD.gn
 
   updates:
     description: >-
-      启动时检查更新。CFBundleVersion 必须是完整的 browseokay_product_version
+      macOS 自动更新与 CLI 注册。CFBundleVersion 必须是完整的 browseokay_product_version
       （Mac 默认只写 BUILD.PATCH，Sparkle 的 sparkle:version 对不上）。
-      检查代码在 chromium_files 的 chrome/browser/browseokay/update/，
-      读 GitHub Releases 上的 appcast，没有则读 releases/latest。
-      不链接 Sparkle.framework，不启用 enable_updater。
+      Info.plist 配置 SUFeedURL / SUPublicEDKey / SUAutomaticallyUpdate，
+      chrome/browser/browseokay/update/ 运行时动态加载内置 Sparkle.framework
+      实现后台验签下载与退出自动升级，同时挂入菜单栏「检查更新…」并注册 ~/.local/bin/browseokay。
     files:
       - build/apple/tweak_info_plist.py
+      - chrome/app/app-Info.plist
 
   agent_channel:
     description: >-

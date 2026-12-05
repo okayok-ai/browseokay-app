@@ -168,11 +168,26 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${BROWSEOKAY_PRODUCT_VERSION}"
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          cat > "$notes_file" <<EOF
+          ## Browseokay ${BROWSEOKAY_PRODUCT_VERSION}
+
+          - Native Sparkle 2 automatic updates (background download, Ed25519 signature verification, install on quit, plus **Check for Updates…** in the app menu).
+          - Updated bundled Ego Lite agent SDK (pre-configured permissions, every tab is a Page).
+          - Automatic CLI registration to \`~/.local/bin/browseokay\` and \`~/.local/bin/browseokay-browser\`.
+          - Zero-flash macOS Spaces switching & creation, full-width responsive Spaces grid, and Agent control overlay polish.
+
+          ### 中文更新说明
+          - 集成 Sparkle 2 原生自动更新（后台校验签名下载、退出自动替换升级，菜单栏新增「检查更新…」）。
+          - 同步最新 Ego Lite Agent 运行时（支持预设权限与「每个标签都是 Page」）。
+          - 启动自动注册短命令 \`~/.local/bin/browseokay\`（兼容 \`browseokay-browser\`）。
+          - macOS 空间切换与新建零闪烁、响应式大网格及 Agent 控制层细节优化。
+          EOF
           gh release create "$tag" \
             --repo okayok-ai/browseokay-app \
             --target "$GITHUB_SHA" \
             --title "Browseokay ${BROWSEOKAY_PRODUCT_VERSION}" \
-            --notes "Browseokay ${BROWSEOKAY_PRODUCT_VERSION}" \
+            --notes-file "$notes_file" \
             "$BROWSEOKAY_DMG" \
             "$BROWSEOKAY_ZIP" \
             "$BROWSEOKAY_APPCAST"

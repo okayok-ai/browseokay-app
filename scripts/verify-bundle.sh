@@ -192,6 +192,25 @@ else
   fail "CFBundleVersion is missing"
 fi
 
+SU_FEED_URL="$(plist_get SUFeedURL)"
+SU_PUBLIC_ED_KEY="$(plist_get SUPublicEDKey)"
+if [[ "$SU_FEED_URL" == "https://github.com/okayok-ai/browseokay-app/releases/latest/download/appcast.xml" ]]; then
+  ok "SUFeedURL = $SU_FEED_URL"
+else
+  fail "unexpected SUFeedURL: '$SU_FEED_URL'"
+fi
+if [[ "$SU_PUBLIC_ED_KEY" == "uaOK2wO95KYlXTiE+3ZD/tlViMnPGdm3OnDCpB0nvQc=" ]]; then
+  ok "SUPublicEDKey matches sign-appcast.sh"
+else
+  fail "unexpected SUPublicEDKey: '$SU_PUBLIC_ED_KEY'"
+fi
+if [[ -f "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle" &&
+      -x "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate" ]]; then
+  ok "Sparkle.framework + Autoupdate bundled"
+else
+  fail "Sparkle.framework or Autoupdate missing in Contents/Frameworks"
+fi
+
 # ---------------------------------------------------------------------------
 section "self-containment (otool dependencies + LC_RPATH)"
 SCAN_REPORT="$(mktemp "${TMPDIR:-/tmp}/browseokay-verify-otool.XXXXXX")"

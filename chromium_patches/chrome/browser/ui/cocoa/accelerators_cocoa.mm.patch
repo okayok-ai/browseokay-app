@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
-index 12d6be60e250e..ade60ecc33d38 100644
+index 12d6be60e250e..95224e46b6042 100644
 --- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
 +++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
 @@ -31,6 +31,10 @@
@@ -9,8 +9,7 @@ index 12d6be60e250e..ade60ecc33d38 100644
 +    {IDC_BROWSEOKAY_SPACE_MANAGER, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
 +     ui::VKEY_S},
 +    {IDC_BROWSEOKAY_NEXT_SPACE, ui::EF_ALT_DOWN, ui::VKEY_TAB},
-+    {IDC_BROWSEOKAY_PREV_SPACE, ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN,
-+     ui::VKEY_TAB},
++    {IDC_BROWSEOKAY_PREV_SPACE, ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_TAB},
      {IDC_CLEAR_BROWSING_DATA, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
       ui::VKEY_BACK},
      {IDC_COPY, ui::EF_COMMAND_DOWN, ui::VKEY_C},

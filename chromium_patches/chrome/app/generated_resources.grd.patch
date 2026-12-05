@@ -1,8 +1,8 @@
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index 4d72289fef527..dcf163abff0bd 100644
+index 4d72289fef527..cec8e8c8b830c 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -16054,6 +16054,183 @@ Please help our engineers fix this problem. Tell us what happened right before y
+@@ -16054,6 +16054,186 @@ Please help our engineers fix this problem. Tell us what happened right before y
          <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
            New Window
          </message>
@@ -169,7 +169,7 @@ index 4d72289fef527..dcf163abff0bd 100644
 +          Name this space
 +        </message>
 +        <message name="IDS_BROWSEOKAY_SWITCH_SPACES_HINT" desc="Floating hint at the bottom of the full-page Space overview.">
-+          Press ⌥⇥ to switch to the next Space, and ⌥⇧⇥ to go back to the previous.
++          Hold ⌥ and press S to switch Spaces quickly.
 +        </message>
 +        <message name="IDS_BROWSEOKAY_PIN_SPACE" desc="Space overview card menu item that pins the Space.">
 +          Pin Space

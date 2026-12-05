@@ -218,6 +218,25 @@ if [[ ! -f "$RUNTIME_RESOURCES/index.js" || ! -f "$RUNTIME_RESOURCES/browseokay-
   die "agent runtime incomplete after refresh: $RUNTIME_RESOURCES/{index.js,browseokay-browser} missing"
 fi
 
+# --- refresh / inject Sparkle.framework (macOS auto-update) -----------------
+SPARKLE_STAGE="${BROWSEOKAY_SPARKLE_STAGE:-$WORKSPACE/.stage/sparkle}"
+SPARKLE_DEST="$APP/Contents/Frameworks/Sparkle.framework"
+if [[ "$USE_BUILD_RUNTIME" == "1" && -f "$SPARKLE_DEST/Versions/B/Sparkle" ]]; then
+  log "Sparkle.framework: using the one bundled by the build"
+else
+  log "Sparkle.framework: staging with stage-sparkle.sh"
+  "$SCRIPT_DIR/stage-sparkle.sh" --stage "$SPARKLE_STAGE" >/dev/null ||
+    die "failed to stage Sparkle.framework"
+  [[ -f "$SPARKLE_STAGE/Sparkle.framework/Versions/B/Sparkle" ]] ||
+    die "staged Sparkle.framework is incomplete: $SPARKLE_STAGE"
+  rm -rf "$SPARKLE_DEST"
+  mkdir -p "$APP/Contents/Frameworks"
+  ditto --rsrc "$SPARKLE_STAGE/Sparkle.framework" "$SPARKLE_DEST"
+  log "Sparkle.framework: embedded into Contents/Frameworks/Sparkle.framework"
+fi
+[[ -f "$SPARKLE_DEST/Versions/B/Sparkle" && -x "$SPARKLE_DEST/Versions/B/Autoupdate" ]] ||
+  die "Sparkle.framework incomplete in app bundle: $SPARKLE_DEST"
+
 # --- signing -----------------------------------------------------------------
 find_identity() {
   if [[ "$ADHOC" == "1" ]]; then
@@ -289,8 +308,18 @@ sign_app() {
   # validated. In particular codesign validates the helper .apps when it signs
   # "Browseokay Framework" itself, so the helper bundles go first.
 
-  # 1. Nested .app bundles (renderer/GPU/alert helpers), deepest first. This
-  #    signs each helper's own executable with the matching entitlements.
+  # 0. Nested .xpc bundles (e.g. Sparkle.framework/Versions/B/XPCServices/*.xpc),
+  #    deepest first, before signing their parent frameworks or apps.
+  while IFS= read -r bundle; do
+    codesign_one "$bundle" ""
+  done < <(
+    find "$APP/Contents" -depth -name '*.xpc' -type d -print |
+      awk -F/ '{print NF"\t"$0}' | sort -rn -k1,1 | cut -f2-
+  )
+
+  # 1. Nested .app bundles (renderer/GPU/alert helpers, Sparkle Updater.app),
+  #    deepest first. This signs each helper's own executable with the matching
+  #    entitlements.
   while IFS= read -r bundle; do
     [[ "$bundle" == "$APP" ]] && continue
     bent="$(entitlements_for_bundle "$bundle")"
@@ -302,11 +331,12 @@ sign_app() {
 
   # 2. Every remaining nested Mach-O, deepest first. Nested-code locations
   #    only: Contents/{MacOS,Frameworks,Helpers,Library}. The app executable and
-  #    the helper-app executables are covered by the outer bundle signatures.
+  #    the helper-app / XPC executables are covered by their bundle signatures.
   while IFS= read -r macho; do
     [[ "$macho" == "$APP/Contents/MacOS/"* ]] && continue
     case "$macho" in
       *.app/Contents/MacOS/*) continue ;;  # signed in step 1
+      *.xpc/Contents/MacOS/*) continue ;;  # signed in step 0
     esac
     ent="$(entitlements_for_macho "$macho")"
     codesign_one "$macho" "$ent"

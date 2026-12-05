@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
-index 734c2e1265..d2c8fe96a0 100644
+index 734c2e1265a67..d2c8fe96a0b42 100644
 --- a/chrome/browser/sessions/session_restore.cc
 +++ b/chrome/browser/sessions/session_restore.cc
 @@ -40,6 +40,7 @@

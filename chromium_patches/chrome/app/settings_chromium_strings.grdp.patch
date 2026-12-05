@@ -1,0 +1,17 @@
+diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
+index 66b9cc089bf9d..d2861b7eed878 100644
+--- a/chrome/app/settings_chromium_strings.grdp
++++ b/chrome/app/settings_chromium_strings.grdp
+@@ -19,10 +19,10 @@
+     </then>
+     <else>
+       <message name="IDS_SETTINGS_ABOUT_PROGRAM" desc="Menu title for the About Chromium page.">
+-        About Chromium
++        About <ph name="PRODUCT_NAME">$1<ex>Chromium</ex></ph>
+       </message>
+       <message name="IDS_SETTINGS_GET_HELP_USING_CHROME" desc="Text of the button which takes the user to the Chrome help page.">
+-        Get help with Chromium
++        Get help with <ph name="PRODUCT_NAME">$1<ex>Chromium</ex></ph>
+       </message>
+     </else>
+   </if>

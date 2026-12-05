@@ -307,6 +307,9 @@ stage_helper() {
   for name in ${copied[@]+"${copied[@]}"}; do
     ln -sfn "../../Resources/browseokay-agent/$name" "$helpers/$name"
   done
+  # Short CLI alias `browseokay` alongside `browseokay-browser`.
+  ln -sfn "browseokay-browser" "$resources/browseokay"
+  ln -sfn "../../Resources/browseokay-agent/browseokay-browser" "$helpers/browseokay"
   # And a link back so the launcher also works when invoked from Resources.
   ln -sfn "../../Helpers/browseokay-agent/node" "$resources/node"
 }
@@ -429,6 +432,23 @@ verify_stage() {
       esac
     )
   done
+  [[ -L "$helpers/browseokay" && -L "$resources/browseokay" ]] ||
+    die "staged browseokay alias symlink missing"
+  (
+    cd "$tmp"
+    local alias_out sym_out
+    alias_out="$(env -u BROWSEOKAY_SDK_PATH -u BROWSEOKAY_NODE "$helpers/browseokay" --version)"
+    case "$alias_out" in
+      browseokay-browser\ *) ;;
+      *) die "$helpers/browseokay --version printed '$alias_out'" ;;
+    esac
+    ln -sfn "$helpers/browseokay-browser" "$tmp/browseokay"
+    sym_out="$(env -u BROWSEOKAY_SDK_PATH -u BROWSEOKAY_NODE "$tmp/browseokay" --version)"
+    case "$sym_out" in
+      browseokay-browser\ *) ;;
+      *) die "$tmp/browseokay (symlink) --version printed '$sym_out'" ;;
+    esac
+  )
   rm -rf "$tmp"
   log "staged runtime OK (node $("$helpers/node" --version), helper $("$resources/browseokay-browser" --version | cut -d' ' -f2))"
 }

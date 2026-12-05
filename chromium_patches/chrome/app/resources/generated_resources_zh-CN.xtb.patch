@@ -58,9 +58,8 @@ index 604a0f07389ea..b9bf8ed15504d 100644
 +<translation id="6774210783448966288">关闭所有任务空间</translation>
 +<translation id="1433844950284449581">关闭 Agent 精灵</translation>
 +<translation id="5580000943347215299">资料库</translation>
-+<translation id="7660007401038482608">按 ⌥⇥ 切换到下一个空间，⌥⇧⇥ 回到上一个。</translation>
++<translation id="6060820981531828930">按住 ⌥ 后连按 S，可快速切换空间。</translation>
 +<translation id="2275087169209347135">下一个空间</translation>
-+<translation id="3271575887397309724">上一个空间</translation>
 +<translation id="1196559294149787328">固定空间</translation>
 +<translation id="4446005691443785601">取消固定</translation>
 +<translation id="8473389728820972492">在窗口中显示</translation>

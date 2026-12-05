@@ -1,5 +1,5 @@
 diff --git a/build/apple/tweak_info_plist.py b/build/apple/tweak_info_plist.py
-index d91204a..55d017d 100755
+index d91204a320f42..55d017d0dfccc 100755
 --- a/build/apple/tweak_info_plist.py
 +++ b/build/apple/tweak_info_plist.py
 @@ -428,6 +428,14 @@ def Main(argv):
