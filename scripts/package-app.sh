@@ -267,14 +267,17 @@ entitlements_for_bundle() {
 # Developer ID 公证要求安全时间戳。Apple Development / ad-hoc 保持原来的
 # --timestamp=none，避免内部包的签名行为变掉。
 TS_ARGS=(--timestamp=none)
+# 登录钥匙串里有证书，但搜索列表里常堆着已经删掉的 runner 钥匙串。
+# 不指定时 codesign 会报 errSecInternalComponent。
+KC_ARGS=()
 
 codesign_one() {
   local path="$1" ent="$2"
   if [[ -n "$ent" && -f "$ent" ]]; then
-    codesign --force --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} \
+    codesign --force ${KC_ARGS[@]+"${KC_ARGS[@]}"} --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} \
       --entitlements "$ent" "$path"
   else
-    codesign --force --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} "$path"
+    codesign --force ${KC_ARGS[@]+"${KC_ARGS[@]}"} --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} "$path"
   fi
 }
 
@@ -331,7 +334,7 @@ sign_app() {
   )
 
   # 4. The outer bundle. This seals everything above.
-  codesign --force --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} \
+  codesign --force ${KC_ARGS[@]+"${KC_ARGS[@]}"} --sign "$SIGN_ID" --options runtime ${TS_ARGS[@]+"${TS_ARGS[@]}"} \
     --entitlements "$ENT_DIR/browseokay-app.plist" "$APP"
 }
 
@@ -345,6 +348,10 @@ if [[ "$DO_SIGN" == "1" ]]; then
     log "secure timestamp: on (required for notarization)"
   else
     TS_ARGS=(--timestamp=none)
+  fi
+  if [[ "$SIGN_ID" != "-" && -f "${BROWSEOKAY_SIGN_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}" ]]; then
+    KC_ARGS=(--keychain "${BROWSEOKAY_SIGN_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}")
+    log "keychain: ${KC_ARGS[1]}"
   fi
   # Best effort: the builder's files can be read-only inside the framework
   # (e.g. gpu_shader_cache.bin), so a blanket xattr -cr may fail. Quarantine
