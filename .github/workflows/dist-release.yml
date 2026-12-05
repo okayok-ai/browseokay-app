@@ -1,0 +1,182 @@
+# Dist release for the self-contained out/Dist app.
+#
+# Does not run on every push. Trigger it by hand, or by pushing a tag
+# v<browseokay_product_version> (for example v0.1.0.2).
+#
+# Runner labels match lightokay-app, cutokay-app, and designokay-app:
+# self-hosted, macOS, ARM64, desktop-release. The Chromium Dist build stays
+# on that Mac. It does not run on a GitHub-hosted ubuntu machine.
+#
+# A failed step stops the job:
+#   1. scripts/build-dist
+#   2. Developer ID sign, then DMG and the zip that contains only Browseokay.app
+#   3. notarize the DMG and the zip
+#   4. stapler staple the DMG
+#   5. sign appcast.xml with the Sparkle ed25519 private key
+#   6. gh release create on okayok-ai/browseokay-app
+#
+# The website download page reads the DMG from that Release. This workflow
+# does not deploy the website.
+#
+# Secrets (names only; set them in GitHub → Settings → Secrets):
+#   BROWSEOKAY_NOTARY_ISSUER
+#   BROWSEOKAY_NOTARY_KEY_ID
+#   BROWSEOKAY_NOTARY_KEY
+#     .p8 file contents, or a path to a .p8 that already exists on the runner
+#   BROWSEOKAY_SPARKLE_ED25519_PRIVATE_KEY
+#     contents of apps/browseokay/sparkle_ed25519_private.key
+#     from grasilife/browseokay-keys
+name: Dist Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: browseokay-dist-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: [self-hosted, macOS, ARM64, desktop-release]
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version and existing release
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/.*browseokay_product_version = "\([^"]*\)".*/\1/p' chromium_patches/chrome/BUILD.gn.patch)"
+          version="${version%%$'\n'*}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::browseokay_product_version is missing or not a four-part number"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match v${version}"
+            exit 1
+          fi
+          if gh release view "v${version}" -R okayok-ai/browseokay-app >/dev/null 2>&1; then
+            echo "::error::release v${version} already exists; refusing to overwrite it"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]] && gh api "repos/okayok-ai/browseokay-app/git/ref/tags/v${version}" >/dev/null 2>&1; then
+            echo "::error::tag v${version} already exists; this workflow will not move it"
+            exit 1
+          fi
+          echo "version ${version}"
+          echo "BROWSEOKAY_PRODUCT_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "BROWSEOKAY_RELEASE_DIR=${RUNNER_TEMP}/browseokay-release" >> "$GITHUB_ENV"
+
+      - name: Build out/Dist
+        run: bash scripts/build-dist
+
+      - name: Check built bundle version
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source scripts/env.sh
+          plist="$CHROMIUM_SRC/out/Dist/Browseokay.app/Contents/Info.plist"
+          short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+          bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+          if [[ "$short" != "$BROWSEOKAY_PRODUCT_VERSION" || "$bundle" != "$BROWSEOKAY_PRODUCT_VERSION" ]]; then
+            echo "::error::built version ${short} / ${bundle} does not match ${BROWSEOKAY_PRODUCT_VERSION}"
+            exit 1
+          fi
+
+      - name: Sign with Developer ID and package DMG and zip
+        env:
+          BROWSEOKAY_SIGN_IDENTITY: "Developer ID Application: Beijing Huyou Technology Co., Ltd (MGW4B9GQ9U)"
+        run: |
+          set -euo pipefail
+          bash scripts/package-dist.sh \
+            --out-dir "$BROWSEOKAY_RELEASE_DIR" \
+            --snapshot "${RUNNER_TEMP}/browseokay-dist-snapshot"
+          dmg="$BROWSEOKAY_RELEASE_DIR/Browseokay-${BROWSEOKAY_PRODUCT_VERSION}.dmg"
+          zip="$BROWSEOKAY_RELEASE_DIR/Browseokay-${BROWSEOKAY_PRODUCT_VERSION}-mac.zip"
+          if [[ ! -f "$dmg" || ! -f "$zip" ]]; then
+            echo "::error::DMG or zip was not produced"
+            exit 1
+          fi
+          echo "BROWSEOKAY_DMG=${dmg}" >> "$GITHUB_ENV"
+          echo "BROWSEOKAY_ZIP=${zip}" >> "$GITHUB_ENV"
+
+      - name: Notarize DMG and zip
+        env:
+          BROWSEOKAY_NOTARY_ISSUER: ${{ secrets.BROWSEOKAY_NOTARY_ISSUER }}
+          BROWSEOKAY_NOTARY_KEY_ID: ${{ secrets.BROWSEOKAY_NOTARY_KEY_ID }}
+          NOTARY_KEY_MATERIAL: ${{ secrets.BROWSEOKAY_NOTARY_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BROWSEOKAY_NOTARY_ISSUER:-}" || -z "${BROWSEOKAY_NOTARY_KEY_ID:-}" || -z "${NOTARY_KEY_MATERIAL:-}" ]]; then
+            echo "::error::missing notary secrets"
+            exit 1
+          fi
+          key_file="${RUNNER_TEMP}/notary-authkey.p8"
+          umask 077
+          if [[ "${NOTARY_KEY_MATERIAL}" != *$'\n'* && -f "${NOTARY_KEY_MATERIAL}" ]]; then
+            cp "${NOTARY_KEY_MATERIAL}" "$key_file"
+          else
+            printf '%s\n' "${NOTARY_KEY_MATERIAL}" > "$key_file"
+          fi
+          chmod 600 "$key_file"
+          export BROWSEOKAY_NOTARY_KEY="$key_file"
+          bash scripts/notarize-dist.sh --dmg "$BROWSEOKAY_DMG" --zip "$BROWSEOKAY_ZIP"
+
+      - name: Staple DMG
+        run: |
+          set -euo pipefail
+          xcrun stapler staple "$BROWSEOKAY_DMG"
+          xcrun stapler validate "$BROWSEOKAY_DMG"
+
+      - name: Sign appcast
+        env:
+          SPARKLE_KEY_MATERIAL: ${{ secrets.BROWSEOKAY_SPARKLE_ED25519_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SPARKLE_KEY_MATERIAL:-}" ]]; then
+            echo "::error::missing Sparkle private key secret"
+            exit 1
+          fi
+          key_file="${RUNNER_TEMP}/sparkle_ed25519_private.key"
+          umask 077
+          if [[ "${SPARKLE_KEY_MATERIAL}" != *$'\n'* && -f "${SPARKLE_KEY_MATERIAL}" ]]; then
+            cp "${SPARKLE_KEY_MATERIAL}" "$key_file"
+          else
+            printf '%s\n' "${SPARKLE_KEY_MATERIAL}" > "$key_file"
+          fi
+          chmod 600 "$key_file"
+          export BROWSEOKAY_SPARKLE_PRIVATE_KEY="$key_file"
+          appcast="${BROWSEOKAY_RELEASE_DIR}/appcast.xml"
+          bash scripts/sign-appcast.sh \
+            --zip "$BROWSEOKAY_ZIP" \
+            --dmg "$BROWSEOKAY_DMG" \
+            --version "$BROWSEOKAY_PRODUCT_VERSION" \
+            --out "$appcast"
+          echo "BROWSEOKAY_APPCAST=${appcast}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        run: |
+          set -euo pipefail
+          tag="v${BROWSEOKAY_PRODUCT_VERSION}"
+          gh release create "$tag" \
+            --repo okayok-ai/browseokay-app \
+            --target "$GITHUB_SHA" \
+            --title "Browseokay ${BROWSEOKAY_PRODUCT_VERSION}" \
+            --notes "Browseokay ${BROWSEOKAY_PRODUCT_VERSION}" \
+            "$BROWSEOKAY_DMG" \
+            "$BROWSEOKAY_ZIP" \
+            "$BROWSEOKAY_APPCAST"
+
+      - name: Remove credential files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/notary-authkey.p8" "$RUNNER_TEMP/sparkle_ed25519_private.key"
