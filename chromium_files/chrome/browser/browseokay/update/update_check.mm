@@ -596,6 +596,67 @@ void FallbackCheckForUpdate() {
         base::BindOnce(&OnAppcast, current));
 }
 
+void OnGithubApiStatus(std::string current,
+                       UpdateStatusCallback callback,
+                       std::optional<std::string> body) {
+  if (!body) {
+    callback.Run(UpdateCheckState::kFailed, "");
+    return;
+  }
+  std::optional<base::DictValue> json =
+      base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC);
+  if (!json) {
+    callback.Run(UpdateCheckState::kFailed, "");
+    return;
+  }
+  std::optional<std::string> remote = ReleaseVersionFromApi(*json);
+  if (!remote) {
+    callback.Run(UpdateCheckState::kFailed, "");
+    return;
+  }
+  if (IsNewerVersion(current, *remote)) {
+    MarkUpdateAvailable(*remote, /*prompted=*/false);
+    if (TryStartSparkleUpdater() && g_sparkle_controller &&
+        g_sparkle_controller.updater) {
+      [g_sparkle_controller.updater checkForUpdatesInBackground];
+    }
+    callback.Run(UpdateCheckState::kUpdateAvailable, *remote);
+    return;
+  }
+  if (PrefService* prefs =
+          g_browser_process ? g_browser_process->local_state() : nullptr) {
+    prefs->SetBoolean(kUpdateAvailablePref, false);
+  }
+  callback.Run(UpdateCheckState::kUpToDate, current);
+}
+
+void OnAppcastStatus(std::string current,
+                     UpdateStatusCallback callback,
+                     std::optional<std::string> body) {
+  if (body) {
+    if (std::optional<std::string> remote = SparkleVersion(*body)) {
+      if (IsNewerVersion(current, *remote)) {
+        MarkUpdateAvailable(*remote, /*prompted=*/false);
+        if (TryStartSparkleUpdater() && g_sparkle_controller &&
+            g_sparkle_controller.updater) {
+          [g_sparkle_controller.updater checkForUpdatesInBackground];
+        }
+        callback.Run(UpdateCheckState::kUpdateAvailable, *remote);
+        return;
+      }
+      if (PrefService* prefs =
+              g_browser_process ? g_browser_process->local_state() : nullptr) {
+        prefs->SetBoolean(kUpdateAvailablePref, false);
+      }
+      callback.Run(UpdateCheckState::kUpToDate, current);
+      return;
+    }
+  }
+  Fetch(kGithubLatestApiUrl, "application/vnd.github+json",
+        base::BindOnce(&OnGithubApiStatus, std::move(current),
+                       std::move(callback)));
+}
+
 void StartUpdaterOnUI() {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   InstallCheckForUpdatesMenuItem();
@@ -644,6 +705,37 @@ bool IsSparkleUpdaterActive() {
   return false;
 #else
   return g_sparkle_controller != nil;
+#endif
+}
+
+std::string GetProductVersionString() {
+#if !BUILDFLAG(IS_MAC)
+  return {};
+#else
+  @autoreleasepool {
+    NSString* short_ver = [base::apple::OuterBundle()
+        objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    if ([short_ver isKindOfClass:[NSString class]] && short_ver.length > 0) {
+      return TrimCopy(base::SysNSStringToUTF8(short_ver));
+    }
+    return TrimCopy(CurrentBundleVersion());
+  }
+#endif
+}
+
+void CheckForUpdateStatus(UpdateStatusCallback callback) {
+#if !BUILDFLAG(IS_MAC)
+  callback.Run(UpdateCheckState::kUpToDate, "");
+#else
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  callback.Run(UpdateCheckState::kChecking, "");
+  const std::string current = CurrentBundleVersion();
+  if (current.empty()) {
+    callback.Run(UpdateCheckState::kUpToDate, "");
+    return;
+  }
+  Fetch(kAppcastUrl, "application/xml, text/xml, */*",
+        base::BindOnce(&OnAppcastStatus, current, std::move(callback)));
 #endif
 }
 

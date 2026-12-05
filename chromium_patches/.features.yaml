@@ -18,7 +18,7 @@ features:
 
   packaging:
     description: >-
-      产品版本号 browseokay_product_version（0.1.0.3）同时写入
+      产品版本号 browseokay_product_version（0.1.0.4）同时写入
       CFBundleShortVersionString 和 CFBundleVersion，以及内置 agent 运行时
       （Contents/Helpers/browseokay-agent/node + Contents/Resources/browseokay-agent）
       和 Sparkle.framework（Contents/Frameworks/Sparkle.framework）
@@ -37,6 +37,10 @@ features:
     files:
       - build/apple/tweak_info_plist.py
       - chrome/app/app-Info.plist
+      - chrome/browser/ui/webui/help/BUILD.gn
+      - chrome/browser/ui/webui/help/version_updater_mac.mm
+      - chrome/browser/ui/webui/version/BUILD.gn
+      - chrome/browser/ui/webui/version/version_ui.cc
 
   agent_channel:
     description: >-

@@ -6,7 +6,22 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_UPDATE_UPDATE_CHECK_H_
 #define CHROME_BROWSER_BROWSEOKAY_UPDATE_UPDATE_CHECK_H_
 
+#include <string>
+
+#include "base/functional/callback.h"
+
 namespace browseokay {
+
+enum class UpdateCheckState {
+  kChecking,
+  kUpToDate,
+  kUpdateAvailable,
+  kFailed,
+};
+
+using UpdateStatusCallback =
+    base::RepeatingCallback<void(UpdateCheckState state,
+                                 const std::string& version)>;
 
 // Initializes Sparkle 2 automatic updates (background checks, Ed25519
 // verification, silent download, and install-on-quit) shortly after browser
@@ -21,6 +36,14 @@ void CheckForUpdatesNow();
 
 // Returns true once Sparkle 2's SPUStandardUpdaterController is active.
 bool IsSparkleUpdaterActive();
+
+// Returns Browseokay's macOS product version (CFBundleShortVersionString or
+// CFBundleVersion), e.g. "0.1.0.4".
+std::string GetProductVersionString();
+
+// Checks appcast.xml / GitHub Releases asynchronously and reports status to
+// |callback| for the chrome://settings/help About page.
+void CheckForUpdateStatus(UpdateStatusCallback callback);
 
 }  // namespace browseokay
 

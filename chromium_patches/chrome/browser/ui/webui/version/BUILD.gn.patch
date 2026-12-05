@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/version/BUILD.gn b/chrome/browser/ui/webui/version/BUILD.gn
+index f1524d17dbfa4..98546d786d4c1 100644
+--- a/chrome/browser/ui/webui/version/BUILD.gn
++++ b/chrome/browser/ui/webui/version/BUILD.gn
+@@ -35,6 +35,7 @@ source_set("version") {
+   ]
+ 
+   if (is_mac) {
++    deps += [ "//chrome/browser/browseokay" ]
+     if (use_lld) {
+       defines = [ "CHROMIUM_LINKER_NAME=\"lld\"" ]
+     } else if (use_mold) {

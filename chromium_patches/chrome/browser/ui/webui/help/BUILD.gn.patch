@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/help/BUILD.gn b/chrome/browser/ui/webui/help/BUILD.gn
+index 17d8d3e2832c4..b4cba60cc2b4a 100644
+--- a/chrome/browser/ui/webui/help/BUILD.gn
++++ b/chrome/browser/ui/webui/help/BUILD.gn
+@@ -41,6 +41,7 @@ source_set("help") {
+       "//base:i18n",
+       "//chrome/app:branded_strings",
+       "//chrome/app:generated_resources_grit",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/updater",
+       "//chrome/updater:browser_sources",
+       "//ui/base",
