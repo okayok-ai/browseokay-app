@@ -276,7 +276,9 @@ def macho_files(roots):
 
 def deps(path):
     out = []
-    for line in run(["otool", "-L", path]).splitlines()[1:]:
+    for line in run(["otool", "-L", path]).splitlines():
+        if not line.startswith("\t") and line.rstrip().endswith(":"):
+            continue
         line = line.strip()
         if line:
             out.append(line.split(" (")[0])
