@@ -2,20 +2,23 @@
 # 路径相对 Chromium 源码根；带 * 的条目匹配一组文件。
 features:
   branding:
-    description: 产品名 Browseokay、bundle id ai.okayok.browseokay、应用图标
+    description: 产品名 Browseokay、bundle id ai.okayok.browseokay、应用图标与全局品牌串替换
     files:
       - chrome/app/theme/chromium/BRANDING
       - chrome/app/theme/chromium/mac/app.icns
       - chrome/app/theme/chromium/product_logo_*.png
+      - chrome/app/theme/chromium/product_logo.svg
+      - chrome/app/theme/chromium/product_logo_animation.svg
       - chrome/app/theme/default_100_percent/chromium/product_logo_*.png
+      - chrome/app/theme/default_200_percent/chromium/product_logo_*.png
       - chrome/app/chromium_strings.grd
-      - chrome/app/settings_chromium_strings.grdp
-      - components/components_chromium_strings.grd
+      - chrome/browser/ui/startup/infobar_utils.cc
       - components/version_info/version_info_with_user_agent.cc
+      - tools/grit/grit/node/message.py
 
   packaging:
     description: >-
-      产品版本号 browseokay_product_version（0.1.0.2）同时写入
+      产品版本号 browseokay_product_version（0.1.0.3）同时写入
       CFBundleShortVersionString 和 CFBundleVersion，以及内置 agent 运行时
       （Contents/Helpers/browseokay-agent/node + Contents/Resources/browseokay-agent）
       和 Sparkle.framework（Contents/Frameworks/Sparkle.framework）

@@ -1,7 +1,16 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 604a0f07389ea..b9bf8ed15504d 100644
+index 604a0f07389ea..7b48cdc852a7e 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
+@@ -3808,7 +3808,7 @@
+ <translation id="3859869403161297890">在此处发送关于共享标签页分组的反馈</translation>
+ <translation id="386009056910366930">管理标签页分组“<ph name="GROUP_NAME" />”</translation>
+ <translation id="3861852898230054539">目前使用的是 Google 账号密码。您可以设置一个 <ph name="DEVICE_TYPE" /> 密码，使登录更便捷。</translation>
+-<translation id="3861977424605124250">在 Chrome 启动时显示</translation>
++<translation id="3861977424605124250">在 Browseokay 启动时显示</translation>
+ <translation id="3863215163880213672">导入并绑定到<ph name="CERT_GROUP" /></translation>
+ <translation id="3864481028928394786">您访问过这些网站，它们请求设为快捷字词。您可以选择启用它们。</translation>
+ <translation id="3865414814144988605">分辨率</translation>
 @@ -10839,4 +10839,61 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
