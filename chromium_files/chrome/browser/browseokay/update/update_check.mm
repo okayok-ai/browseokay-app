@@ -29,6 +29,8 @@
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/ui/singleton_tabs.h"
 #include "chrome/common/chrome_switches.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_thread.h"
@@ -657,6 +659,28 @@ void OnAppcastStatus(std::string current,
                        std::move(callback)));
 }
 
+void MaybeOpenOnboardingOnUI() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+          switches::kNoFirstRun)) {
+    return;
+  }
+  if (OnboardingCompleted()) {
+    return;
+  }
+  if (!g_browser_process || !g_browser_process->profile_manager()) {
+    return;
+  }
+  Profile* profile =
+      g_browser_process->profile_manager()->GetLastUsedProfileIfLoaded();
+  if (!profile) {
+    return;
+  }
+  SetOnboardingCompleted(true);
+  ShowSingletonTab(
+      profile, GURL("chrome://browseokay-spaces/migrate.html?onboarding=1"));
+}
+
 void StartUpdaterOnUI() {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   InstallCheckForUpdatesMenuItem();
@@ -682,6 +706,9 @@ void StartUpdateCheck() {
     return;
   }
   g_update_check_scheduled = true;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, base::BindOnce(&MaybeOpenOnboardingOnUI),
+      base::Milliseconds(900));
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE, base::BindOnce(&StartUpdaterOnUI), base::Seconds(5));
 #endif

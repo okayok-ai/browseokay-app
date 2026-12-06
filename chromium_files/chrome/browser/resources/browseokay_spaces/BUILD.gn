@@ -9,7 +9,12 @@ build_webui("build") {
   static_files = [
     "index.html",
     "index.css",
+    "migrate.html",
+    "migrate.css",
   ]
-  ts_files = [ "index.ts" ]
+  ts_files = [
+    "index.ts",
+    "migrate.ts",
+  ]
   ts_definitions = [ "//tools/typescript/definitions/chrome_send.d.ts" ]
 }

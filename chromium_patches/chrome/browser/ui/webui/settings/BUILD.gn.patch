@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
+index 452af06a8aaf0..aeedb092fac99 100644
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -199,6 +199,7 @@ source_set("impl") {
+     "//chrome/browser/autofill",
+     "//chrome/browser/background/glic",
+     "//chrome/browser/bluetooth",
++    "//chrome/browser/browseokay",
+     "//chrome/browser/browsing_data",
+     "//chrome/browser/browsing_data:constants",
+     "//chrome/browser/compose",

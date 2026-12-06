@@ -14,6 +14,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "third_party/skia/include/core/SkRegion.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/native_ui_types.h"
@@ -98,6 +99,7 @@ class SpaceOverlayView : public views::View,
   void OnStopPressed();
   void TriggerLockNudge();
   void SyncKeyboardLock();
+  void OnVisualPrefChanged();
   void SyncBoundsToParent();
   void SyncFullWindowLayers();
   gfx::PointF ContentToStagePoint(double x, double y) const;
@@ -123,6 +125,7 @@ class SpaceOverlayView : public views::View,
   bool show_spaces_manager_ = false;
   uint64_t spaces_anim_gen_ = 0;
   gfx::NativeWindow locked_window_{};
+  PrefChangeRegistrar pref_registrar_;
   base::WeakPtrFactory<SpaceOverlayView> weak_factory_{this};
 };
 

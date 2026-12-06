@@ -195,6 +195,7 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kAccountSignedInPref, false);
   registry->RegisterBooleanPref(kUpdateAvailablePref, false);
   registry->RegisterStringPref(kUpdatePromptedVersionPref, std::string());
+  registry->RegisterBooleanPref(kOnboardingCompletedPref, false);
 }
 
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
@@ -259,6 +260,14 @@ bool AccountSignedIn() {
 
 void SetAccountSignedIn(bool signed_in) {
   SetLocalBool(kAccountSignedInPref, signed_in);
+}
+
+bool OnboardingCompleted() {
+  return LocalBool(kOnboardingCompletedPref);
+}
+
+void SetOnboardingCompleted(bool completed) {
+  SetLocalBool(kOnboardingCompletedPref, completed);
 }
 
 bool LocalUpdateAvailable() {

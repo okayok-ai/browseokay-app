@@ -22,11 +22,14 @@
 #include "base/timer/timer.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/browseokay/browseokay_agent_service.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/space_window_mac.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "ui/base/base_window.h"
 #include "chrome/browser/ui/dialogs/browser_dialogs.h"
 #include "chrome/grit/generated_resources.h"
@@ -88,6 +91,13 @@ class GlobalSpacesButton : public views::Button {
     subscription_ = SpaceService::GetInstance()->RegisterSpacesChangedCallback(
         base::BindRepeating(&GlobalSpacesButton::SyncState,
                             base::Unretained(this)));
+    if (g_browser_process && g_browser_process->local_state()) {
+      pref_registrar_.Init(g_browser_process->local_state());
+      pref_registrar_.Add(
+          kTaskRingSpinEnabledPref,
+          base::BindRepeating(&GlobalSpacesButton::SyncState,
+                              base::Unretained(this)));
+    }
     SyncState();
   }
 
@@ -125,9 +135,13 @@ class GlobalSpacesButton : public views::Button {
       canvas->DrawCircle(center, ring_r, track);
 
       const double elapsed =
-          (base::TimeTicks::Now() - anim_start_).InSecondsF();
+          TaskRingSpinEnabled()
+              ? (base::TimeTicks::Now() - anim_start_).InSecondsF()
+              : 0.0;
       const float start_deg =
-          static_cast<float>(std::fmod(elapsed * 260.0, 360.0));
+          TaskRingSpinEnabled()
+              ? static_cast<float>(std::fmod(elapsed * 260.0, 360.0))
+              : -90.f;
       const SkRect arc_rect =
           SkRect::MakeLTRB(center.x() - ring_r, center.y() - ring_r,
                            center.x() + ring_r, center.y() + ring_r);
@@ -184,7 +198,8 @@ class GlobalSpacesButton : public views::Button {
         !browser_ || !browser_->GetWindow() ||
         IsSpaceWindowActiveOnStage(browser_->GetWindow()->GetNativeWindow());
     const bool spin =
-        on_stage && SpaceService::GetInstance()->ActiveAgentTaskCount() > 0;
+        on_stage && TaskRingSpinEnabled() &&
+        SpaceService::GetInstance()->ActiveAgentTaskCount() > 0;
     if (spin && !anim_timer_.IsRunning()) {
       anim_start_ = base::TimeTicks::Now();
       anim_timer_.Start(FROM_HERE, base::Milliseconds(25),
@@ -200,6 +215,7 @@ class GlobalSpacesButton : public views::Button {
   base::TimeTicks anim_start_;
   base::RepeatingTimer anim_timer_;
   base::CallbackListSubscription subscription_;
+  PrefChangeRegistrar pref_registrar_;
 };
 
 BEGIN_METADATA(GlobalSpacesButton)

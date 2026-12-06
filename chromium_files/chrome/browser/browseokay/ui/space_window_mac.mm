@@ -63,6 +63,10 @@ void EnsureKeyMonitorInstalled() {
         ([event keyCode] == 1 || [chars isEqualToString:@"s"])) {
       return event;
     }
+    // Allow Option+Tab / Option+Shift+Tab (switch between Spaces).
+    if (has_opt && !has_cmd && !has_ctrl && [event keyCode] == 48) {
+      return event;
+    }
     if ([event type] == NSEventTypeKeyDown && ![event isARepeat] &&
         it->second) {
       it->second.Run();

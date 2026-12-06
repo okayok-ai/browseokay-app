@@ -43,6 +43,8 @@ inline constexpr char kUpdateAvailablePref[] = "browseokay.update.available";
 // Remote CFBundleVersion already shown in the download prompt.
 inline constexpr char kUpdatePromptedVersionPref[] =
     "browseokay.update.prompted_version";
+inline constexpr char kOnboardingCompletedPref[] =
+    "browseokay.onboarding.completed";
 inline constexpr char kClosedSpacesPref[] = "browseokay.closed_spaces";
 
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry);
@@ -63,6 +65,8 @@ void SetGlassFrameEnabled(bool enabled);
 bool OnDeviceAiEnabled();
 bool AccountSignedIn();
 void SetAccountSignedIn(bool signed_in);
+bool OnboardingCompleted();
+void SetOnboardingCompleted(bool completed);
 
 // Reads browseokay.update.available. The startup check sets it after comparing
 // CFBundleVersion with the appcast or GitHub release. Does not block on network.

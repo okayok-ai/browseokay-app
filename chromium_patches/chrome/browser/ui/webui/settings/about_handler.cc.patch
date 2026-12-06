@@ -1,0 +1,58 @@
+diff --git a/chrome/browser/ui/webui/settings/about_handler.cc b/chrome/browser/ui/webui/settings/about_handler.cc
+index 2352aa8beeab4..5b861f33666ea 100644
+--- a/chrome/browser/ui/webui/settings/about_handler.cc
++++ b/chrome/browser/ui/webui/settings/about_handler.cc
+@@ -28,6 +28,9 @@
+ #include "chrome/browser/chrome_content_browser_client.h"
+ #include "chrome/browser/enterprise/browser_management/management_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/browseokay/update/update_check.h"
++#endif
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+@@ -512,19 +515,34 @@ void AboutHandler::PromoteUpdater(const base::ListValue& args) {
+ 
+ void AboutHandler::HandleOpenFeedbackDialog(const base::ListValue& args) {
+   DCHECK(args.empty());
+-  BrowserWindowInterface* browser =
+-      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+-          web_ui()->GetWebContents());
+-  chrome::OpenFeedbackDialog(browser,
+-                             feedback::kFeedbackSourceMdSettingsAboutPage);
++  std::string url = "https://browseokay.okayok.ai/settings/tickets?from=app";
++#if BUILDFLAG(IS_MAC)
++  const std::string ver = browseokay::GetProductVersionString();
++  if (!ver.empty()) {
++    url += "&v=" + ver;
++  }
++#endif
++  web_ui()->GetWebContents()->OpenURL(
++      content::OpenURLParams(GURL(url), content::Referrer(),
++                             WindowOpenDisposition::NEW_FOREGROUND_TAB,
++                             ui::PAGE_TRANSITION_LINK, false),
++      /*navigation_handle_callback=*/{});
+ }
+ 
+ void AboutHandler::HandleOpenHelpPage(const base::ListValue& args) {
+   DCHECK(args.empty());
+-  BrowserWindowInterface* browser =
+-      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+-          web_ui()->GetWebContents());
+-  chrome::ShowHelp(browser, chrome::HelpSource::kWebUI);
++  std::string url = "https://browseokay.okayok.ai/docs?from=app";
++#if BUILDFLAG(IS_MAC)
++  const std::string ver = browseokay::GetProductVersionString();
++  if (!ver.empty()) {
++    url += "&v=" + ver;
++  }
++#endif
++  web_ui()->GetWebContents()->OpenURL(
++      content::OpenURLParams(GURL(url), content::Referrer(),
++                             WindowOpenDisposition::NEW_FOREGROUND_TAB,
++                             ui::PAGE_TRANSITION_LINK, false),
++      /*navigation_handle_callback=*/{});
+ }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)

@@ -15,6 +15,8 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
+#include "chrome/browser/browseokay/migration/browser_data_migrator.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browser_process.h"
@@ -29,6 +31,7 @@
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/grit/browseokay_spaces_resources.h"
 #include "chrome/grit/browseokay_spaces_resources_map.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
@@ -384,6 +387,161 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
   base::WeakPtrFactory<SpacesMessageHandler> weak_factory_{this};
 };
 
+class MigrateMessageHandler : public content::WebUIMessageHandler {
+ public:
+  MigrateMessageHandler() = default;
+  ~MigrateMessageHandler() override = default;
+
+  void RegisterMessages() override {
+    web_ui()->RegisterMessageCallback(
+        "discoverBrowsers",
+        base::BindRepeating(&MigrateMessageHandler::HandleDiscoverBrowsers,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "importBrowserData",
+        base::BindRepeating(&MigrateMessageHandler::HandleImportBrowserData,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "exportBrowserData",
+        base::BindRepeating(&MigrateMessageHandler::HandleExportBrowserData,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "finishOnboarding",
+        base::BindRepeating(&MigrateMessageHandler::HandleFinishOnboarding,
+                            base::Unretained(this)));
+  }
+
+  void OnJavascriptDisallowed() override {
+    weak_factory_.InvalidateWeakPtrs();
+  }
+
+ private:
+  void HandleDiscoverBrowsers(const base::ListValue&) {
+    AllowJavascript();
+    DiscoverSourceBrowsersAsync(
+        base::BindOnce(&MigrateMessageHandler::OnBrowsersDiscovered,
+                       weak_factory_.GetWeakPtr()));
+  }
+
+  void OnBrowsersDiscovered(std::vector<DiscoveredBrowser> items) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    base::ListValue list;
+    for (const auto& item : items) {
+      base::DictValue d;
+      d.Set("id", item.id);
+      d.Set("browserName", item.browser_name);
+      d.Set("profileName", item.profile_name);
+      d.Set("profileDir", item.profile_dir);
+      d.Set("keychainService", item.keychain_service);
+      d.Set("keychainAccount", item.keychain_account);
+      d.Set("kind", item.kind);
+      d.Set("hasCookies", item.has_cookies);
+      d.Set("hasBookmarks", item.has_bookmarks);
+      d.Set("hasHistory", item.has_history);
+      list.Append(std::move(d));
+    }
+    CallJavascriptFunction("window.onBrowsersDiscovered", list);
+  }
+
+  void HandleImportBrowserData(const base::ListValue& args) {
+    AllowJavascript();
+    if (args.empty() || !args[0].is_dict()) {
+      return;
+    }
+    const base::DictValue& dict = args[0].GetDict();
+    ImportOptions opts;
+    if (const std::string* s = dict.FindString("browserName")) {
+      opts.browser_name = *s;
+    }
+    if (const std::string* s = dict.FindString("profileDir")) {
+      opts.profile_dir = *s;
+    }
+    if (const std::string* s = dict.FindString("kind")) {
+      opts.kind = *s;
+    }
+    if (const std::string* s = dict.FindString("keychainService")) {
+      opts.keychain_service = *s;
+    }
+    if (const std::string* s = dict.FindString("keychainAccount")) {
+      opts.keychain_account = *s;
+    }
+    opts.import_cookies = dict.FindBool("importCookies").value_or(true);
+    opts.import_bookmarks = dict.FindBool("importBookmarks").value_or(true);
+    opts.import_history = dict.FindBool("importHistory").value_or(false);
+    if (const std::string* s = dict.FindString("testPassphrase")) {
+      opts.test_passphrase = *s;
+    }
+
+    Profile* profile = Profile::FromWebUI(web_ui());
+    ImportBrowserData(
+        profile, std::move(opts),
+        base::BindOnce(&MigrateMessageHandler::OnImportFinished,
+                       weak_factory_.GetWeakPtr()));
+  }
+
+  void OnImportFinished(ImportResult result) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    base::DictValue d;
+    d.Set("ok", result.ok);
+    d.Set("keychainDenied", result.keychain_denied);
+    d.Set("cookiesImported", result.cookies_imported);
+    d.Set("cookiesFailed", result.cookies_failed);
+    d.Set("bookmarksImported", result.bookmarks_imported);
+    d.Set("historyImported", result.history_imported);
+    d.Set("error", result.error);
+    CallJavascriptFunction("window.onImportBrowserDataResult", d);
+  }
+
+  void HandleExportBrowserData(const base::ListValue& args) {
+    AllowJavascript();
+    ExportOptions opts;
+    if (!args.empty() && args[0].is_dict()) {
+      const base::DictValue& dict = args[0].GetDict();
+      opts.include_bookmarks =
+          dict.FindBool("includeBookmarks").value_or(true);
+      opts.include_settings = dict.FindBool("includeSettings").value_or(true);
+      opts.include_cookies = dict.FindBool("includeCookies").value_or(false);
+      if (const std::string* s = dict.FindString("targetDir")) {
+        opts.target_dir = *s;
+      }
+    }
+    Profile* profile = Profile::FromWebUI(web_ui());
+    ExportProfileData(
+        profile, std::move(opts),
+        base::BindOnce(&MigrateMessageHandler::OnExportFinished,
+                       weak_factory_.GetWeakPtr()));
+  }
+
+  void OnExportFinished(ExportResult result) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    base::DictValue d;
+    d.Set("ok", result.ok);
+    d.Set("cancelled", result.cancelled);
+    d.Set("bookmarksExported", result.bookmarks_exported);
+    d.Set("cookiesExported", result.cookies_exported);
+    d.Set("settingsExported", result.settings_exported);
+    d.Set("outputDir", result.output_dir);
+    d.Set("error", result.error);
+    CallJavascriptFunction("window.onExportBrowserDataResult", d);
+  }
+
+  void HandleFinishOnboarding(const base::ListValue&) {
+    SetOnboardingCompleted(true);
+    if (content::WebContents* wc = web_ui()->GetWebContents()) {
+      wc->GetController().LoadURL(GURL("chrome://newtab"), content::Referrer(),
+                                  ui::PAGE_TRANSITION_LINK, std::string());
+    }
+  }
+
+  base::WeakPtrFactory<MigrateMessageHandler> weak_factory_{this};
+};
+
 }  // namespace
 
 BrowseokaySpacesUIConfig::BrowseokaySpacesUIConfig()
@@ -398,6 +556,7 @@ BrowseokaySpacesUI::BrowseokaySpacesUI(content::WebUI* web_ui)
   webui::SetupWebUIDataSource(source, kBrowseokaySpacesResources,
                               IDR_BROWSEOKAY_SPACES_INDEX_HTML);
   web_ui->AddMessageHandler(std::make_unique<SpacesMessageHandler>());
+  web_ui->AddMessageHandler(std::make_unique<MigrateMessageHandler>());
 }
 
 BrowseokaySpacesUI::~BrowseokaySpacesUI() = default;

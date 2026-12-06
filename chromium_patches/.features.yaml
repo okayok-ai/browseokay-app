@@ -18,7 +18,7 @@ features:
 
   packaging:
     description: >-
-      产品版本号 browseokay_product_version（0.1.0.4）同时写入
+      产品版本号 browseokay_product_version（0.1.0.5）同时写入
       CFBundleShortVersionString 和 CFBundleVersion，以及内置 agent 运行时
       （Contents/Helpers/browseokay-agent/node + Contents/Resources/browseokay-agent）
       和 Sparkle.framework（Contents/Frameworks/Sparkle.framework）
@@ -62,6 +62,7 @@ features:
       - chrome/browser/app_controller_mac.mm
       - chrome/app/chrome_command_ids.h
       - chrome/browser/ui/actions/chrome_action_id.h
+      - chrome/browser/ui/accelerator_table.cc
       - chrome/browser/ui/browser_actions.cc
       - chrome/browser/ui/browser_command_controller.cc
       - chrome/browser/ui/navigator/browser_navigator.cc
@@ -97,13 +98,23 @@ features:
 
   settings:
     description: >-
-      设置里「允许本机 agent 连接」与 Agent/视觉动效开关
-      （prefs 注册 + chrome://settings/system 行 + 文案）
+      设置页精简与改造（隐藏「Chrome 中的 AI」，「您与 Google」改名「个人资料」并挂接导入/导出入口，
+      拆分「系统」与「Agent 任务」卡片，注册「允许本机 agent 连接」与 5 个视觉/动效开关，
+      「帮助与关于」反馈/文档/隐私政策指向 Browseokay 官方地址）
     files:
       - chrome/browser/prefs/browser_prefs.cc
       - chrome/browser/extensions/api/settings_private/prefs_util.cc
+      - chrome/browser/ui/webui/settings/BUILD.gn
+      - chrome/browser/ui/webui/settings/about_handler.cc
       - chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+      - chrome/browser/ui/webui/settings/settings_ui.cc
+      - chrome/browser/resources/settings/about_page/about_page.html.ts
+      - chrome/browser/resources/settings/about_page/about_page.ts
+      - chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
+      - chrome/browser/resources/settings/people_page/people_page.html.ts
+      - chrome/browser/resources/settings/people_page/people_page.ts
       - chrome/browser/resources/settings/system_page/system_page.html.ts
+      - chrome/common/url_constants.h
 
   ego_chrome_ui:
     description: >-

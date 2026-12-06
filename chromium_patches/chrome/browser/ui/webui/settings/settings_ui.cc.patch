@@ -1,0 +1,44 @@
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 56b674218c55e..1ae6195c43241 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -639,10 +639,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+ 
+   // Show the AI features section in the AI page if any of the AI features are
+   // enabled.
+-  bool show_ai_features_section = show_ai_settings_for_testing;
+   for (auto [name, visible] : optimization_guide_features) {
+     html_source->AddBoolean(name, visible || show_ai_settings_for_testing);
+-    show_ai_features_section |= visible;
+   }
+ 
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+@@ -652,17 +650,13 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   bool show_on_device_ai_settings =
+       base::FeatureList::IsEnabled(features::kShowOnDeviceAiSettings);
+   html_source->AddBoolean("showOnDeviceAiSettings", show_on_device_ai_settings);
+-  show_ai_features_section |= show_on_device_ai_settings;
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ 
+   // Within the AI subpage are separate sections for Glic, for GEIC, and for all
+   // other AI features. The visibility of these is separately controlled, but
+   // we want to show the subpage if any of them are enabled.
+-  html_source->AddBoolean("showAiPage",
+-                          show_glic_section || show_ai_features_section ||
+-                              enable_ai_mode_search || show_geic_section);
+-  html_source->AddBoolean("showAiPageAiFeatureSection",
+-                          show_ai_features_section);
++  html_source->AddBoolean("showAiPage", false);
++  html_source->AddBoolean("showAiPageAiFeatureSection", false);
+ 
+   html_source->AddBoolean("replaceSyncPromosWithSignInPromos",
+                           syncer::IsReplaceSyncPromosWithSignInPromosEnabled());
+@@ -916,7 +910,7 @@ void SettingsUI::UpdateShowGlicState() {
+   update.Set("showGlicSettings", show_glic);
+   update.Set("glicDisallowedByAdmin", enablement.DisallowedByAdmin());
+   if (show_glic) {
+-    update.Set("showAiPage", true);
++    update.Set("showAiPage", false);
+   }
+ 
+   content::WebUIDataSource::Update(

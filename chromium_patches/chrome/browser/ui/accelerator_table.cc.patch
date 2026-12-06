@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/accelerator_table.cc b/chrome/browser/ui/accelerator_table.cc
+index 308ff4886478e..bf4b2dcaff28b 100644
+--- a/chrome/browser/ui/accelerator_table.cc
++++ b/chrome/browser/ui/accelerator_table.cc
+@@ -332,6 +332,15 @@ std::vector<AcceleratorMapping> GetAcceleratorList() {
+     accelerators->emplace_back(
+         AcceleratorMapping({ui::VKEY_N, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN,
+                             IDC_NEW_SPLIT_TAB}));
++#elif BUILDFLAG(IS_MAC)
++    accelerators->emplace_back(AcceleratorMapping(
++        {ui::VKEY_S, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
++         IDC_BROWSEOKAY_SPACE_MANAGER}));
++    accelerators->emplace_back(AcceleratorMapping(
++        {ui::VKEY_TAB, ui::EF_ALT_DOWN, IDC_BROWSEOKAY_NEXT_SPACE}));
++    accelerators->emplace_back(AcceleratorMapping(
++        {ui::VKEY_TAB, ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN,
++         IDC_BROWSEOKAY_PREV_SPACE}));
+ #endif
+ 
+     // See https://devblogs.microsoft.com/oldnewthing/20040329-00/?p=40003

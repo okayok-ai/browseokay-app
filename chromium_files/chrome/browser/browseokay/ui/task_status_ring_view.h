@@ -36,6 +36,7 @@ class TaskStatusRingView : public views::View {
   // kSpin keeps repainting. kHold freezes the arc. kDone / kFailed
   // replace the arc with the extracted vector icon at 20 dip.
   void SetPhase(TaskRingPhase phase);
+  void RefreshPref();
 
  protected:
   void OnPaint(gfx::Canvas* canvas) override;

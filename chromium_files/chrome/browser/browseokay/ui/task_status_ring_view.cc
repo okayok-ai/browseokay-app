@@ -95,6 +95,21 @@ void TaskStatusRingView::SetPhase(TaskRingPhase phase) {
   SchedulePaint();
 }
 
+void TaskStatusRingView::RefreshPref() {
+  if (phase_ == TaskRingPhase::kSpin && TaskRingSpinEnabled()) {
+    if (spin_start_.is_null()) {
+      spin_start_ = base::TimeTicks::Now();
+    }
+    if (!timer_.IsRunning()) {
+      timer_.Start(FROM_HERE, base::Milliseconds(32), this,
+                   &TaskStatusRingView::OnTick);
+    }
+  } else {
+    timer_.Stop();
+  }
+  SchedulePaint();
+}
+
 void TaskStatusRingView::OnTick() {
   SchedulePaint();
 }

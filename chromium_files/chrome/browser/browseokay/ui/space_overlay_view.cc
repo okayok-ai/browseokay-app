@@ -24,6 +24,7 @@
 #include "chrome/browser/browseokay/ui/space_overview_view.h"
 #include "chrome/browser/browseokay/ui/space_window_mac.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
@@ -309,18 +310,13 @@ class SpaceOverlayView::SpinningStarView : public views::View {
   ~SpinningStarView() override = default;
 
   void SetSpinning(bool spinning) {
-    if (spinning_ == spinning) {
-      return;
-    }
     spinning_ = spinning;
-    if (spinning_) {
-      start_ = base::TimeTicks::Now();
-      timer_.Start(FROM_HERE, base::Milliseconds(33),
-                   base::BindRepeating(&views::View::SchedulePaint,
-                                       base::Unretained(this)));
-    } else {
-      timer_.Stop();
-    }
+    UpdateTimer();
+    SchedulePaint();
+  }
+
+  void RefreshPref() {
+    UpdateTimer();
     SchedulePaint();
   }
 
@@ -330,8 +326,9 @@ class SpaceOverlayView::SpinningStarView : public views::View {
     // Optical center shifted slightly up-left to balance the pointer wedge.
     const float bx = cx - 1.5f;
     const float by = cy - 1.5f;
+    const bool anim_enabled = spinning_ && TaskRingSpinEnabled();
     const double t =
-        spinning_ ? (base::TimeTicks::Now() - start_).InSecondsF() : 0.0;
+        anim_enabled ? (base::TimeTicks::Now() - start_).InSecondsF() : 0.0;
     // Ego Lite pill badge: 7 compact bright rays radiating around a clean
     // symmetric 45-degree white cursor pointer tucked at bottom-right.
     constexpr int kRays = 8;
@@ -354,8 +351,8 @@ class SpaceOverlayView::SpinningStarView : public views::View {
           (static_cast<double>(i) / kRays) * 2.0 * std::numbers::pi;
       const double dist = std::fmod(static_cast<double>(i) - phase + kRays, kRays);
       const float alpha_norm =
-          spinning_ ? static_cast<float>(0.50 + 0.50 * (1.0 - dist / kRays))
-                    : 0.94f;
+          anim_enabled ? static_cast<float>(0.50 + 0.50 * (1.0 - dist / kRays))
+                       : 0.94f;
       ray.setColor(SkColorSetARGB(
           static_cast<U8CPU>(std::lround(alpha_norm * 255.f)), 0xFF, 0xFF,
           0xFF));
@@ -382,6 +379,20 @@ class SpaceOverlayView::SpinningStarView : public views::View {
   }
 
  private:
+  void UpdateTimer() {
+    const bool should_run = spinning_ && TaskRingSpinEnabled();
+    if (should_run) {
+      if (!timer_.IsRunning()) {
+        start_ = base::TimeTicks::Now();
+        timer_.Start(FROM_HERE, base::Milliseconds(33),
+                     base::BindRepeating(&views::View::SchedulePaint,
+                                         base::Unretained(this)));
+      }
+    } else {
+      timer_.Stop();
+    }
+  }
+
   bool spinning_ = false;
   base::TimeTicks start_;
   base::RepeatingTimer timer_;
@@ -412,20 +423,20 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
   ~AgentControlScrimView() override = default;
 
   void SetActive(bool active) {
-    if (active_ == active) {
-      return;
-    }
+    const bool was_active = active_;
     active_ = active;
     SetVisible(active_);
-    if (active_) {
+    if (active_ && !was_active) {
       start_ = base::TimeTicks::Now();
-      timer_.Start(FROM_HERE, base::Milliseconds(25),
-                   base::BindRepeating(&views::View::SchedulePaint,
-                                       base::Unretained(this)));
-    } else {
-      timer_.Stop();
+    } else if (!active_) {
       nudge_until_ = base::TimeTicks();
     }
+    UpdateTimer();
+    SchedulePaint();
+  }
+
+  void RefreshPref() {
+    UpdateTimer();
     SchedulePaint();
   }
 
@@ -465,14 +476,19 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
     }
     const float w = static_cast<float>(width());
     const float h = static_cast<float>(height());
-    const double t = (base::TimeTicks::Now() - start_).InSecondsF();
+    const bool show_glass = GlassFrameEnabled();
+    const bool animate = AmbientEffectsEnabled();
+    const double t =
+        animate ? (base::TimeTicks::Now() - start_).InSecondsF() : 0.0;
     const float breathe =
-        0.88f + 0.12f * static_cast<float>(0.5 + 0.5 * std::sin(t * 2.0));
+        animate
+            ? 0.88f + 0.12f * static_cast<float>(0.5 + 0.5 * std::sin(t * 2.0))
+            : 1.0f;
     const SkRect full = SkRect::MakeWH(w, h);
     cc::PaintCanvas* sk = canvas->sk_canvas();
 
     // --- Layer 1: Continuous full-window shimmering dot matrix --------------
-    {
+    if (show_glass) {
       cc::PaintFlags layer_flags;
       sk->saveLayer(full, layer_flags);
 
@@ -555,7 +571,7 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
     // MakeSweepGradient frame (plus a counter-rotating silk highlight pass) so
     // the light melts seamlessly into the page with ZERO hard circles, ZERO
     // corner seams, and ZERO Mach bands.
-    {
+    if (show_glass) {
       const float cx = w * 0.5f;
       const float cy = h * 0.5f;
 
@@ -637,6 +653,10 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
 
     // --- Layer 3: Lock nudge pill when human clicks locked window -----------
     const base::TimeTicks now = base::TimeTicks::Now();
+    if (!nudge_until_.is_null() && now >= nudge_until_) {
+      nudge_until_ = base::TimeTicks();
+      UpdateTimer();
+    }
     if (!nudge_until_.is_null() && now < nudge_until_) {
       const double rem = (nudge_until_ - now).InSecondsF();
       const float alpha = static_cast<float>(std::clamp(rem / 0.35, 0.0, 1.0));
@@ -682,10 +702,27 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
 
   void TriggerLockNudge() {
     nudge_until_ = base::TimeTicks::Now() + base::Milliseconds(2200);
+    UpdateTimer();
     SchedulePaint();
   }
 
  private:
+  void UpdateTimer() {
+    const bool need_nudge_anim =
+        !nudge_until_.is_null() && base::TimeTicks::Now() < nudge_until_;
+    const bool need_ambient_anim =
+        active_ && GlassFrameEnabled() && AmbientEffectsEnabled();
+    if (active_ && (need_ambient_anim || need_nudge_anim)) {
+      if (!timer_.IsRunning()) {
+        timer_.Start(FROM_HERE, base::Milliseconds(25),
+                     base::BindRepeating(&views::View::SchedulePaint,
+                                         base::Unretained(this)));
+      }
+    } else {
+      timer_.Stop();
+    }
+  }
+
   sk_sp<cc::PaintShader> dot_shader_;
   bool active_ = false;
   std::optional<gfx::PointF> cursor_pos_;
@@ -734,6 +771,17 @@ class SpaceOverlayView::AgentCursorView : public views::View {
       last_action_time_ = base::TimeTicks::Now();
       SchedulePaint();
     }
+  }
+
+  void RefreshPref() {
+    if (!AgentSpriteEnabled()) {
+      HideNow();
+      return;
+    }
+    if (driving_) {
+      SetDriving(true, "");
+    }
+    SchedulePaint();
   }
 
   void ShowAction(std::optional<double> x,
@@ -1097,7 +1145,9 @@ class SpaceOverlayView::FullWindowAgentStage
     SetAgentChrome(space.browser(), false);
 
     if (scrim_) {
-      scrim_->SetActive(GlassFrameEnabled() && agent_driving_);
+      // Keep scrim active during Agent driving so human click/scroll lock stays
+      // enforced even if visual border glow/dot matrix is turned off.
+      scrim_->SetActive(agent_driving_);
     }
     if (cursor_) {
       cursor_->SetDriving(agent_driving_, space.agent_task_state());
@@ -1106,6 +1156,21 @@ class SpaceOverlayView::FullWindowAgentStage
       pill_->SetVisible(PillVisibleFor(space));
     }
     InvalidateLayout();
+  }
+
+  void RefreshPrefs() {
+    if (spinner_) {
+      spinner_->RefreshPref();
+    }
+    if (scrim_) {
+      scrim_->RefreshPref();
+    }
+    if (cursor_) {
+      cursor_->RefreshPref();
+    }
+    if (status_ring_) {
+      status_ring_->RefreshPref();
+    }
   }
 
   void ShowAction(std::optional<double> x,
@@ -1205,6 +1270,16 @@ SpaceOverlayView::SpaceOverlayView(int space_id,
                                    BrowserWindowInterface* browser)
     : space_id_(space_id), browser_(browser) {
   SetCanProcessEventsWithinSubtree(false);
+  if (g_browser_process && g_browser_process->local_state()) {
+    pref_registrar_.Init(g_browser_process->local_state());
+    auto cb = base::BindRepeating(&SpaceOverlayView::OnVisualPrefChanged,
+                                  base::Unretained(this));
+    pref_registrar_.Add(kAmbientEffectsEnabledPref, cb);
+    pref_registrar_.Add(kAgentSpriteEnabledPref, cb);
+    pref_registrar_.Add(kAgentCursorFloatEnabledPref, cb);
+    pref_registrar_.Add(kTaskRingSpinEnabledPref, cb);
+    pref_registrar_.Add(kGlassFrameEnabledPref, cb);
+  }
 }
 
 SpaceOverlayView::~SpaceOverlayView() {
@@ -1559,6 +1634,12 @@ std::optional<bool> SpacesHeaderDragDecision(BrowserWindowInterface* browser,
     return std::nullopt;
   }
   return overlay->HeaderDragAtScreenPoint(screen_point);
+}
+
+void SpaceOverlayView::OnVisualPrefChanged() {
+  if (agent_stage_) {
+    agent_stage_->RefreshPrefs();
+  }
 }
 
 void SpaceOverlayView::TriggerLockNudge() {
