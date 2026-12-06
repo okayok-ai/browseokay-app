@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef957da..b56bf188dadba 100644
+index ead883ef957da..3d213c8634893 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -76,6 +76,7 @@
@@ -28,7 +28,7 @@ index ead883ef957da..b56bf188dadba 100644
            enable = canOpenNewBrowser;
            break;
          case IDC_TASK_MANAGER_MAIN_MENU:
-@@ -1754,6 +1766,22 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
+@@ -1754,6 +1766,24 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
      case IDC_NEW_WINDOW:
        CreateBrowser(profile->GetOriginalProfile());
        break;
@@ -38,6 +38,8 @@ index ead883ef957da..b56bf188dadba 100644
 +      break;
 +    case IDC_BROWSEOKAY_SPACE_MANAGER:
 +    case IDC_BROWSEOKAY_CYCLE_SPACE:
++    case IDC_BROWSEOKAY_NEXT_SPACE:
++    case IDC_BROWSEOKAY_PREV_SPACE:
 +    case IDC_BROWSEOKAY_NAME_SPACE:
 +    case IDC_BROWSEOKAY_CLOSE_ALL_SPACES:
 +    case IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES:
@@ -51,7 +53,7 @@ index ead883ef957da..b56bf188dadba 100644
      case IDC_FOCUS_LOCATION:
        chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
                               IDC_FOCUS_LOCATION);
-@@ -1934,6 +1962,17 @@ - (void)initMenuState {
+@@ -1934,6 +1964,17 @@ - (void)initMenuState {
    _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
    _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
