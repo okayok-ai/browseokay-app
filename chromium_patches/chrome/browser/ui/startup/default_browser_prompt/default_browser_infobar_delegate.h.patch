@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.h b/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.h
+index 2f2eece414c41..26ce3a5a2a372 100644
+--- a/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.h
++++ b/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.h
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/shell_integration.h"
+ #include "components/infobars/content/content_infobar_manager.h"
+ #include "components/infobars/core/confirm_infobar_delegate.h"
++#include "ui/base/models/image_model.h"
+ 
+ class Profile;
+ 
+@@ -41,6 +42,7 @@ class DefaultBrowserInfoBarDelegate : public ConfirmInfoBarDelegate {
+   // ConfirmInfoBarDelegate:
+   infobars::InfoBarDelegate::InfoBarIdentifier GetIdentifier() const override;
+   const gfx::VectorIcon& GetVectorIcon() const override;
++  ui::ImageModel GetIcon() const override;
+   bool ShouldExpire(const NavigationDetails& details) const override;
+   void InfoBarDismissed() override;
+   std::u16string GetMessageText() const override;

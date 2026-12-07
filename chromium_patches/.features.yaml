@@ -12,6 +12,8 @@ features:
       - chrome/app/theme/default_100_percent/chromium/product_logo_*.png
       - chrome/app/theme/default_200_percent/chromium/product_logo_*.png
       - chrome/app/chromium_strings.grd
+      - chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.h
+      - chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc
       - chrome/browser/ui/startup/infobar_utils.cc
       - components/version_info/version_info_with_user_agent.cc
       - tools/grit/grit/node/message.py
