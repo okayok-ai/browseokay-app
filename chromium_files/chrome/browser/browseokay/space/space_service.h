@@ -344,6 +344,9 @@ class SpaceService {
   std::vector<int> OrderedVisibleSpaceIds() const;
   std::vector<int> OrderedVisibleSpaceIdsForProfile(
       const std::string& profile_id) const;
+  bool HasVisibleStageSpaceForProfile(
+      const std::string& profile_id,
+      BrowserWindowInterface* exclude_browser = nullptr) const;
   void AdoptOpenBrowsersForProfile(const std::string& profile_id);
   gfx::Rect StageBoundsForProfile(const std::string& profile_id) const;
   void SetStageBoundsForProfile(const std::string& profile_id,

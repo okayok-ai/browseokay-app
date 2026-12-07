@@ -317,21 +317,28 @@ void SpaceService::SetStageBoundsForProfile(const std::string& profile_id,
   }
 }
 
+bool SpaceService::HasVisibleStageSpaceForProfile(
+    const std::string& profile_id,
+    BrowserWindowInterface* exclude_browser) const {
+  if (profile_id.empty()) {
+    return false;
+  }
+  for (const auto& [id, space] : spaces_) {
+    if (space && space->profile_id() == profile_id && !space->is_detached() &&
+        space->browser() && space->browser() != exclude_browser &&
+        space->browser()->GetWindow() &&
+        IsSpaceWindowActiveOnStage(
+            space->browser()->GetWindow()->GetNativeWindow())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void SpaceService::AdoptOpenBrowsersForProfile(const std::string& profile_id) {
   if (profile_id.empty() || !GlobalBrowserCollection::GetInstance()) {
     return;
   }
-  bool has_visible_stage = false;
-  for (const auto& [id, space] : spaces_) {
-    if (space && space->profile_id() == profile_id && !space->is_detached() &&
-        space->browser() && space->browser()->GetWindow() &&
-        IsSpaceWindowActiveOnStage(
-            space->browser()->GetWindow()->GetNativeWindow())) {
-      has_visible_stage = true;
-      break;
-    }
-  }
-
   std::vector<BrowserWindowInterface*> candidates;
   GlobalBrowserCollection::GetInstance()->ForEach(
       [&](BrowserWindowInterface* browser) {
@@ -352,17 +359,7 @@ void SpaceService::AdoptOpenBrowsersForProfile(const std::string& profile_id) {
       BrowserCollection::Order::kCreation);
 
   for (BrowserWindowInterface* browser : candidates) {
-    const bool is_visible =
-        browser->GetWindow() &&
-        IsSpaceWindowActiveOnStage(browser->GetWindow()->GetNativeWindow());
-    Space* adopted = EnsureBrowserIsSpace(browser);
-    if (adopted && is_visible) {
-      if (has_visible_stage) {
-        adopted->SetDetached(true);
-      } else {
-        has_visible_stage = true;
-      }
-    }
+    EnsureBrowserIsSpace(browser);
   }
 }
 
@@ -485,6 +482,11 @@ Space* SpaceService::EnsureBrowserIsSpace(BrowserWindowInterface* browser) {
   const std::string profile_basename =
       profile ? profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe()
               : std::string("Default");
+  const bool should_detach =
+      browser->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
+      (!profile || !profile->IsOffTheRecord()) && browser->GetWindow() &&
+      IsSpaceWindowActiveOnStage(browser->GetWindow()->GetNativeWindow()) &&
+      HasVisibleStageSpaceForProfile(profile_basename, browser);
   std::string name = "Space";
   if (IsNameInUse(name, std::nullopt)) {
     for (int n = 2; n < 10000; ++n) {
@@ -501,6 +503,10 @@ Space* SpaceService::EnsureBrowserIsSpace(BrowserWindowInterface* browser) {
   if (SpaceOverlayView* overlay = FindOverlayForBrowser(browser)) {
     overlay->SetSpaceId(raw->id());
     raw->SetOverlay(overlay);
+  }
+  if (raw && should_detach) {
+    raw->SetDetached(true);
+    NotifySpacesChanged();
   }
   return raw;
 }
