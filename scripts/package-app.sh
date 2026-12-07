@@ -237,6 +237,9 @@ fi
 [[ -f "$SPARKLE_DEST/Versions/B/Sparkle" && -x "$SPARKLE_DEST/Versions/B/Autoupdate" ]] ||
   die "Sparkle.framework incomplete in app bundle: $SPARKLE_DEST"
 
+# Bump bundle mtime so macOS LaunchServices / Dock invalidate cached icons on upgrade.
+touch "$APP" "$APP/Contents/Info.plist"
+
 # --- signing -----------------------------------------------------------------
 find_identity() {
   if [[ "$ADHOC" == "1" ]]; then

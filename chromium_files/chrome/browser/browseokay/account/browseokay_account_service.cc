@@ -46,9 +46,9 @@ namespace browseokay {
 namespace {
 
 constexpr char kSignInUrlEn[] =
-    "https://browseokay.okayok.ai/sign-in?redirect=browseokay%3A%2F%2Fauth%2Fcallback";
+    "https://browseokay.okayok.ai/auth-callback?redirect=browseokay%3A%2F%2Fauth%2Fcallback";
 constexpr char kSignInUrlZh[] =
-    "https://browseokay.okayok.ai/zh/sign-in?redirect=browseokay%3A%2F%2Fauth%2Fcallback";
+    "https://browseokay.okayok.ai/zh/auth-callback?redirect=browseokay%3A%2F%2Fauth%2Fcallback";
 constexpr char kAccountPageUrlEn[] =
     "https://browseokay.okayok.ai/settings/profile?from=app";
 constexpr char kAccountPageUrlZh[] =
