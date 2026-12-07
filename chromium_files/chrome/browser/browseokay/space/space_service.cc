@@ -2246,13 +2246,14 @@ base::Value SpaceService::CreateTaskSpace(
     return ErrorResult("No active browser", ego_errors::kBrowserUnavailable);
   }
   if (ui::BaseWindow* window = browser->GetWindow()) {
-    ParkSpaceWindow(window->GetNativeWindow());
-    window->ShowInactive();
-    if (HasVisibleStageSpaceForProfile(profile->GetPath().BaseName().AsUTF8Unsafe(),
-                                       browser)) {
+    const std::string pid =
+        profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
+    if (HasVisibleStageSpaceForProfile(pid, browser)) {
+      ParkSpaceWindow(window->GetNativeWindow());
+      window->ShowInactive();
       ParkSpaceWindow(window->GetNativeWindow());
     } else {
-      RestoreParkedSpaceWindow(window->GetNativeWindow(), gfx::Rect());
+      window->ShowInactive();
     }
   }
   // Faithful: ego task spaces start with one blank tab.
