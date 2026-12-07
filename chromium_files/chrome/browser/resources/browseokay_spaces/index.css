@@ -191,31 +191,44 @@ body {
   padding: 20px 36px 104px;
 }
 
-/* Full-width responsive grid matching Ego Lite:
- * 4 large columns edge-to-edge on wide screens, 3 on medium, 2 on compact. */
+/* Responsive auto-fill grid: balanced card sizes with edge-to-edge breathing
+ * room across wide, medium, narrow, and short windows. */
 .grid {
   display: grid;
   gap: 28px 24px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(256px, 1fr));
+  margin: 0 auto;
+  max-width: 1680px;
   position: relative;
   width: 100%;
 }
 
-@media (max-width: 1180px) {
-  .grid {
-    gap: 24px 20px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 820px) {
   .canvas {
-    padding: 16px 24px 104px;
+    padding: 16px 24px 96px;
   }
 
   .grid {
     gap: 20px 18px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  }
+}
+
+@media (max-height: 540px) {
+  .canvas {
+    padding: 12px 28px 72px;
+  }
+
+  .grid {
+    gap: 18px;
+  }
+
+  .bottom-hint {
+    bottom: 12px;
+  }
+
+  .hint-pill {
+    padding: 8px 14px;
   }
 }
 
@@ -258,6 +271,7 @@ body {
   box-shadow: 0 2px 10px rgba(0, 0, 0, .07), 0 0 0 1px rgba(0, 0, 0, .05);
   cursor: pointer;
   display: block;
+  min-height: 118px;
   overflow: hidden;
   padding: 0;
   position: relative;
@@ -568,6 +582,7 @@ body {
   cursor: pointer;
   display: flex;
   justify-content: center;
+  min-height: 118px;
   position: relative;
   transition: background 140ms ease, color 140ms ease, transform 140ms ease;
   width: 100%;

@@ -185,15 +185,16 @@ function openAccountPopover(
 function syncWindowAspect(): void {
   const vw = Math.max(320, window.innerWidth);
   const vh = Math.max(240, window.innerHeight);
-  document.documentElement.style.setProperty('--win-aspect', `${vw} / ${vh}`);
+  const clamped = Math.min(1.85, Math.max(1.3, vw / vh));
+  document.documentElement.style.setProperty(
+      '--win-aspect', clamped.toFixed(4));
 }
 
 syncWindowAspect();
 window.addEventListener('resize', syncWindowAspect);
 
-// Uniform iOS-style app-open zoom directly from a Space card's rect (whose
-// aspect ratio matches the real window 1:1) to full screen — zero stretching,
-// zero double-chrome, zero flash.
+// Uniform iOS-style app-open zoom directly from a Space card's rect to full
+// screen — zero flash and smooth scaling even on short/wide windows.
 function zoomCardAndRun(
     cardThumb: HTMLElement, onDone: () => void, delayMs = 190): void {
   if (zooming) {
@@ -204,15 +205,17 @@ function zoomCardAndRun(
 
   const rect = cardThumb.getBoundingClientRect();
   const vw = Math.max(1, window.innerWidth);
-  const s = rect.width / vw;
+  const vh = Math.max(1, window.innerHeight);
+  const sx = rect.width / vw;
+  const sy = rect.height / vh;
   const img = cardThumb.querySelector<HTMLImageElement>('.thumb-img');
 
   const clone = document.createElement('div');
   clone.className = 'zoom-clone';
   clone.style.transition = 'none';
   clone.style.transform =
-      `translate3d(${rect.left}px, ${rect.top}px, 0) scale(${s})`;
-  clone.style.borderRadius = `${Math.round(11 / Math.max(s, 0.1))}px`;
+      `translate3d(${rect.left}px, ${rect.top}px, 0) scale(${sx}, ${sy})`;
+  clone.style.borderRadius = `${Math.round(11 / Math.max(sx, sy, 0.1))}px`;
 
   if (img && img.src) {
     const cloneImg = document.createElement('img');
