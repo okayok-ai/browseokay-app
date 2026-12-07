@@ -367,7 +367,7 @@ body {
 .canvas {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 36px 120px;
+  padding: 16px 36px 104px;
 }
 
 /* Responsive auto-fill grid: balanced card sizes with edge-to-edge breathing
@@ -855,21 +855,40 @@ body {
   white-space: nowrap;
 }
 
+.thumb-shell {
+  position: relative;
+  width: 100%;
+}
+
 .tab-count-badge {
+  -webkit-app-region: no-drag;
   backdrop-filter: blur(8px);
   background: rgba(15, 23, 42, .68);
-  border: 1px solid rgba(255, 255, 255, .14);
+  border: 1px solid rgba(255, 255, 255, .18);
   border-radius: 999px;
   bottom: 8px;
   color: #fff;
+  cursor: pointer;
+  font: inherit;
   font-size: 11px;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 20px;
   padding: 0 8px;
-  pointer-events: none;
+  pointer-events: auto;
   position: absolute;
   right: 8px;
-  z-index: 4;
+  transition: background-color 180ms cubic-bezier(.22, 1, .36, 1),
+      transform 160ms cubic-bezier(.22, 1, .36, 1);
+  z-index: 6;
+}
+
+.tab-count-badge:hover {
+  background: rgba(15, 23, 42, .88);
+  transform: scale(1.04);
+}
+
+.tab-count-badge:active {
+  transform: scale(.96);
 }
 
 .tab-count-badge[hidden] {
@@ -1197,7 +1216,9 @@ body.dragging-space * {
 }
 
 .card.drag-placeholder .thumb > *,
+.card.drag-placeholder .tab-count-badge,
 .card.drag-placeholder .card-meta,
+.card.drag-placeholder .card-subtitle,
 .card.drag-placeholder .card-pin-wrap,
 .card.drag-placeholder .card-right-actions {
   opacity: 0 !important;
@@ -1222,7 +1243,8 @@ body.dragging-space * {
 
 .drag-ghost .card-pin-wrap,
 .drag-ghost .card-right-actions,
-.drag-ghost .clean-overlay {
+.drag-ghost .clean-overlay,
+.drag-ghost .tab-count-badge {
   display: none !important;
 }
 
@@ -1386,108 +1408,156 @@ body.dragging-space * {
   width: 11px;
 }
 
-/* Cross-space draggable tab tray */
-.tabs-tray {
+/* Card N-tab badge popover (click to inspect / move tabs) */
+.tabs-popover {
   -webkit-app-region: no-drag;
-  backdrop-filter: blur(14px);
-  background: rgba(255, 255, 255, .86);
-  border: 1px solid rgba(0, 0, 0, .07);
-  border-radius: 14px;
-  bottom: 78px;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, .09);
-  left: 50%;
-  max-width: min(920px, calc(100vw - 48px));
-  padding: 8px 12px;
-  position: fixed;
-  transform: translateX(-50%);
-  width: max-content;
-  z-index: 35;
-}
-
-.tabs-tray[hidden] {
+  backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, .97);
+  border: 1px solid rgba(0, 0, 0, .09);
+  border-radius: 13px;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, .18),
+      0 2px 8px rgba(0, 0, 0, .06);
   display: none;
+  max-width: 340px;
+  min-width: 268px;
+  padding: 8px;
+  position: fixed;
+  z-index: 165;
 }
 
-.tabs-tray-header {
+.tabs-popover.open {
+  display: block;
+}
+
+.tabs-popover-header {
   align-items: center;
   display: flex;
-  gap: 12px;
+  gap: 8px;
   justify-content: space-between;
+  padding: 3px 6px 6px;
 }
 
-.tabs-tray-title {
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 500;
+.tabs-popover-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tabs-tray-toggle {
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  color: var(--blue);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  padding: 2px 6px;
+.tabs-popover-hint {
+  color: #9ba0aa;
+  flex-shrink: 0;
+  font-size: 11px;
 }
 
-.tabs-tray-toggle:hover {
-  background: rgba(47, 125, 240, .1);
-}
-
-.tabs-tray-list {
+.tabs-popover-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 7px;
-  max-height: 76px;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 260px;
   overflow-y: auto;
 }
 
-.tabs-tray.collapsed .tabs-tray-list {
-  display: none;
-}
-
-.tab-chip {
-  align-items: center;
-  background: rgba(242, 244, 247, .95);
-  border: 1px solid rgba(0, 0, 0, .07);
+.tabs-popover-row {
   border-radius: 8px;
-  color: var(--text);
-  cursor: grab;
-  display: inline-flex;
-  font: inherit;
-  font-size: 12px;
-  gap: 6px;
-  max-width: 210px;
-  padding: 4px 10px;
+  padding: 5px 6px;
   touch-action: none;
-  transition: background-color 160ms ease, border-color 160ms ease,
-      box-shadow 160ms ease, opacity 160ms ease;
+  transition: background-color 140ms ease;
 }
 
-.tab-chip:hover {
-  background: #fff;
-  border-color: rgba(47, 125, 240, .35);
-  box-shadow: 0 3px 10px rgba(15, 23, 42, .08);
+.tabs-popover-row:hover {
+  background: rgba(0, 0, 0, .04);
 }
 
-.tab-chip.active {
-  border-color: rgba(47, 125, 240, .45);
+.tabs-popover-row.dragging {
+  opacity: .35;
+}
+
+.tabs-popover-main {
+  align-items: center;
+  cursor: grab;
+  display: flex;
+  gap: 7px;
+}
+
+.tabs-popover-grip {
+  color: #b4b9c2;
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.tabs-popover-item-title {
+  color: var(--text);
+  flex: 1;
+  font-size: 12.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabs-popover-item-title.active {
   color: #1659c7;
   font-weight: 500;
 }
 
-.tab-chip.dragging {
-  opacity: .35;
+.tabs-popover-move-btn {
+  background: rgba(47, 125, 240, .1);
+  border: 0;
+  border-radius: 6px;
+  color: #1659c7;
+  cursor: pointer;
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  max-width: 118px;
+  overflow: hidden;
+  padding: 3px 8px;
+  text-overflow: ellipsis;
+  transition: background-color 140ms ease;
+  white-space: nowrap;
 }
 
-.tab-chip-title {
+.tabs-popover-move-btn:hover {
+  background: rgba(47, 125, 240, .18);
+}
+
+.tabs-popover-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 2px 2px 18px;
+}
+
+.tabs-popover-targets[hidden] {
+  display: none;
+}
+
+.tabs-target-pill {
+  background: #f2f4f7;
+  border: 1px solid rgba(0, 0, 0, .07);
+  border-radius: 999px;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  max-width: 140px;
   overflow: hidden;
+  padding: 3px 9px;
   text-overflow: ellipsis;
+  transition: background-color 140ms ease, border-color 140ms ease,
+      color 140ms ease;
   white-space: nowrap;
+}
+
+.tabs-target-pill:hover {
+  background: rgba(47, 125, 240, .12);
+  border-color: rgba(47, 125, 240, .35);
+  color: #1659c7;
 }
 
 .tab-drag-ghost {

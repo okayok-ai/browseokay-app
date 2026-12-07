@@ -61,9 +61,22 @@ struct UndoCloseInfo {
   std::string label;
 };
 
+struct SpaceTabSnapshot {
+  int index = 0;
+  std::string title;
+  std::string url;
+  bool active = false;
+};
+
 // One row in the Space overview. Copied so the card list does not hold
 // Space pointers across a dialog or a window close.
 struct SpaceCardSnapshot {
+  SpaceCardSnapshot();
+  ~SpaceCardSnapshot();
+  SpaceCardSnapshot(const SpaceCardSnapshot&);
+  SpaceCardSnapshot(SpaceCardSnapshot&&);
+  SpaceCardSnapshot& operator=(SpaceCardSnapshot&&);
+
   int id = 0;
   std::string name;
   TaskStatus task_status = TaskStatus::kNone;
@@ -77,6 +90,7 @@ struct SpaceCardSnapshot {
   int tab_count = 0;
   std::string active_title;
   std::string active_url;
+  std::vector<SpaceTabSnapshot> tabs;
 };
 
 class SpaceService {

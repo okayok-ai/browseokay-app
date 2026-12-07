@@ -207,6 +207,12 @@ ClosedSpaceSnapshot::ClosedSpaceSnapshot(ClosedSpaceSnapshot&&) = default;
 ClosedSpaceSnapshot& ClosedSpaceSnapshot::operator=(ClosedSpaceSnapshot&&) =
     default;
 
+SpaceCardSnapshot::SpaceCardSnapshot() = default;
+SpaceCardSnapshot::~SpaceCardSnapshot() = default;
+SpaceCardSnapshot::SpaceCardSnapshot(const SpaceCardSnapshot&) = default;
+SpaceCardSnapshot::SpaceCardSnapshot(SpaceCardSnapshot&&) = default;
+SpaceCardSnapshot& SpaceCardSnapshot::operator=(SpaceCardSnapshot&&) = default;
+
 // static
 SpaceService* SpaceService::GetInstance() {
   static base::NoDestructor<SpaceService> instance;
@@ -309,6 +315,18 @@ std::vector<SpaceCardSnapshot> SpaceService::SpaceCardSnapshots() const {
     if (space->browser() && space->browser()->GetTabStripModel()) {
       TabStripModel* model = space->browser()->GetTabStripModel();
       card.tab_count = model->count();
+      const int active_idx = model->active_index();
+      for (int i = 0; i < model->count(); ++i) {
+        if (content::WebContents* wc = model->GetWebContentsAt(i)) {
+          SpaceTabSnapshot tab;
+          tab.index = i;
+          tab.url = wc->GetVisibleURL().spec();
+          const std::string title = base::UTF16ToUTF8(wc->GetTitle());
+          tab.title = title.empty() ? tab.url : title;
+          tab.active = (i == active_idx);
+          card.tabs.push_back(std::move(tab));
+        }
+      }
       if (content::WebContents* active = model->GetActiveWebContents()) {
         card.active_title = base::UTF16ToUTF8(active->GetTitle());
         card.active_url = active->GetVisibleURL().spec();

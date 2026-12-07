@@ -233,6 +233,16 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
       entry.Set("tabCount", card.tab_count);
       entry.Set("activeTitle", card.active_title);
       entry.Set("activeUrl", card.active_url);
+      base::ListValue space_tabs;
+      for (const SpaceTabSnapshot& tab : card.tabs) {
+        base::DictValue td;
+        td.Set("index", tab.index);
+        td.Set("title", tab.title);
+        td.Set("url", tab.url);
+        td.Set("active", tab.active);
+        space_tabs.Append(std::move(td));
+      }
+      entry.Set("tabs", std::move(space_tabs));
       const std::string thumb = service->GetCachedThumbnail(card.id);
       if (!thumb.empty()) {
         entry.Set("thumbnail", thumb);

@@ -101,14 +101,6 @@
       </div>
     </main>
 
-    <section class="tabs-tray" id="tabsTray" hidden aria-label="跨空间移动标签页">
-      <div class="tabs-tray-header">
-        <span class="tabs-tray-title" id="tabsTrayTitle">当前空间标签页 · 拖拽到目标空间卡片以移动</span>
-        <button class="tabs-tray-toggle" id="tabsTrayToggle" type="button">收起</button>
-      </div>
-      <div class="tabs-tray-list" id="tabsTrayList"></div>
-    </section>
-
     <footer class="bottom-hint">
       <button class="hint-pill" id="cycleSpaceBtn" type="button" title="快速切换空间">
         <svg class="icon kb-icon" aria-hidden="true"><use href="#i-keyboard"></use></svg>
@@ -137,6 +129,8 @@
   </div>
 
   <div class="context-menu" id="cardContextMenu" role="menu" aria-hidden="true"></div>
+
+  <div class="tabs-popover" id="tabsPopover" role="dialog" aria-hidden="true"></div>
 
   <div class="undo-toast" id="undoToast" role="status" aria-live="polite" aria-hidden="true">
     <span class="undo-toast-text" id="undoToastText">已关闭空间</span>

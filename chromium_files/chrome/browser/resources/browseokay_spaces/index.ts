@@ -15,6 +15,7 @@ interface SpaceEntry {
   activeTitle?: string;
   activeUrl: string;
   thumbnail?: string;
+  tabs?: CurrentTabEntry[];
 }
 
 interface ProfileEntry {
@@ -92,12 +93,10 @@ const emptyFilterStateEl =
     document.getElementById('emptyFilterState') as HTMLElement;
 const emptyResetBtn =
     document.getElementById('emptyResetBtn') as HTMLButtonElement;
-const tabsTrayEl = document.getElementById('tabsTray') as HTMLElement;
-const tabsTrayListEl = document.getElementById('tabsTrayList') as HTMLElement;
-const tabsTrayToggleBtn =
-    document.getElementById('tabsTrayToggle') as HTMLButtonElement;
 const cardContextMenu =
     document.getElementById('cardContextMenu') as HTMLElement;
+const tabsPopover =
+    document.getElementById('tabsPopover') as HTMLElement;
 const undoToastEl = document.getElementById('undoToast') as HTMLElement;
 const undoToastText = document.getElementById('undoToastText') as HTMLElement;
 const undoToastBtn =
@@ -123,11 +122,10 @@ let leaveStarted = 0;
 let leaveFlip: Map<string, DOMRect> | null = null;
 let popoverTargetSpaceId = 0;
 let popoverCurrentProfileId = '';
+let tabsPopoverSpaceId = 0;
 let searchQuery = '';
 let activeFilter = 'all';
 let filterChipsSignature = '';
-let lastTabsSignature = '';
-let tabsTrayCollapsed = false;
 let lastSeenUndoToken = -1;
 let undoToastTimer = 0;
 
@@ -467,6 +465,13 @@ function hideContextMenu(): void {
   cardContextMenu.textContent = '';
 }
 
+function closeTabsPopover(): void {
+  tabsPopover.classList.remove('open');
+  tabsPopover.setAttribute('aria-hidden', 'true');
+  tabsPopover.textContent = '';
+  tabsPopoverSpaceId = 0;
+}
+
 function hideUndoToast(): void {
   if (undoToastTimer) {
     window.clearTimeout(undoToastTimer);
@@ -517,6 +522,7 @@ function moveSpaceToFront(spaceId: number): void {
 function openCardContextMenu(
     card: HTMLElement, space: SpaceEntry, x: number, y: number): void {
   closeAccountPopover();
+  closeTabsPopover();
   hideContextMenu();
 
   const items: Array<{
@@ -688,37 +694,127 @@ function syncFilterBar(spaces: SpaceEntry[], profiles: ProfileEntry[]): void {
   }
 }
 
-function syncTabsTray(state: SpacesState): void {
-  const tabs = state.currentTabs || [];
-  const spaces = state.spaces || [];
-  const shouldShow = tabs.length > 0 && spaces.length > 1;
-  tabsTrayEl.hidden = !shouldShow;
-  if (!shouldShow) {
-    lastTabsSignature = '';
+function openTabsPopover(anchor: HTMLElement, space: SpaceEntry): void {
+  if (tabsPopover.classList.contains('open') &&
+      tabsPopoverSpaceId === space.id) {
+    closeTabsPopover();
     return;
   }
-  const sig = `${state.currentSpaceId}|${
-      tabs.map((t) => `${t.index}:${t.active ? 1 : 0}:${t.title}:${t.url}`)
-          .join('|')}`;
-  if (sig === lastTabsSignature) {
-    return;
-  }
-  lastTabsSignature = sig;
-  tabsTrayListEl.textContent = '';
+  closeAccountPopover();
+  hideContextMenu();
+  closeTabsPopover();
 
+  const tabs = space.tabs || [];
+  if (tabs.length === 0) {
+    return;
+  }
+  tabsPopoverSpaceId = space.id;
+  const otherSpaces = (latestState.spaces || []).filter((s) => s.id !== space.id);
+
+  const header = document.createElement('div');
+  header.className = 'tabs-popover-header';
+  const titleEl = document.createElement('span');
+  titleEl.className = 'tabs-popover-title';
+  titleEl.textContent = `${space.name || 'Space'} · ${tabs.length} 个标签页`;
+  header.appendChild(titleEl);
+  if (otherSpaces.length > 0) {
+    const hintEl = document.createElement('span');
+    hintEl.className = 'tabs-popover-hint';
+    hintEl.textContent = '拖拽到卡片或点击移至';
+    header.appendChild(hintEl);
+  }
+  tabsPopover.appendChild(header);
+
+  const list = document.createElement('div');
+  list.className = 'tabs-popover-list';
   for (const tab of tabs) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = tab.active ? 'tab-chip active' : 'tab-chip';
-    chip.dataset['tabIndex'] = String(tab.index);
-    chip.title = `${tab.title || tab.url} — 拖拽到目标空间卡片以移动`;
+    const row = document.createElement('div');
+    row.className = 'tabs-popover-row';
+    row.dataset['sourceSpaceId'] = String(space.id);
+    row.dataset['tabIndex'] = String(tab.index);
 
-    const title = document.createElement('span');
-    title.className = 'tab-chip-title';
-    title.textContent = tab.title || tab.url || `Tab ${tab.index + 1}`;
-    chip.appendChild(title);
-    tabsTrayListEl.appendChild(chip);
+    const mainRow = document.createElement('div');
+    mainRow.className = 'tabs-popover-main';
+
+    const grip = document.createElement('span');
+    grip.className = 'tabs-popover-grip';
+    grip.textContent = '⋮⋮';
+    grip.setAttribute('aria-hidden', 'true');
+    mainRow.appendChild(grip);
+
+    const itemTitle = document.createElement('span');
+    itemTitle.className = tab.active ? 'tabs-popover-item-title active'
+                                     : 'tabs-popover-item-title';
+    itemTitle.textContent = tab.title || tab.url || `Tab ${tab.index + 1}`;
+    itemTitle.title = tab.url || itemTitle.textContent;
+    mainRow.appendChild(itemTitle);
+
+    let targetsWrap: HTMLElement | null = null;
+    if (otherSpaces.length === 1) {
+      const target = otherSpaces[0]!;
+      const moveBtn = document.createElement('button');
+      moveBtn.type = 'button';
+      moveBtn.className = 'tabs-popover-move-btn';
+      moveBtn.textContent = `移至 ${target.name || 'Space'}`;
+      moveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeTabsPopover();
+        send('moveTabToSpace', [space.id, tab.index, target.id]);
+      });
+      mainRow.appendChild(moveBtn);
+    } else if (otherSpaces.length > 1) {
+      targetsWrap = document.createElement('div');
+      targetsWrap.className = 'tabs-popover-targets';
+      targetsWrap.hidden = true;
+      for (const target of otherSpaces) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'tabs-target-pill';
+        pill.textContent = target.name || `Space ${target.id}`;
+        pill.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeTabsPopover();
+          send('moveTabToSpace', [space.id, tab.index, target.id]);
+        });
+        targetsWrap.appendChild(pill);
+      }
+
+      const moveBtn = document.createElement('button');
+      moveBtn.type = 'button';
+      moveBtn.className = 'tabs-popover-move-btn';
+      moveBtn.textContent = '移至';
+      moveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (targetsWrap) {
+          targetsWrap.hidden = !targetsWrap.hidden;
+        }
+      });
+      mainRow.appendChild(moveBtn);
+    }
+
+    row.appendChild(mainRow);
+    if (targetsWrap) {
+      row.appendChild(targetsWrap);
+    }
+    list.appendChild(row);
   }
+  tabsPopover.appendChild(list);
+
+  tabsPopover.classList.add('open');
+  tabsPopover.setAttribute('aria-hidden', 'false');
+
+  const anchorRect = anchor.getBoundingClientRect();
+  const popRect = tabsPopover.getBoundingClientRect();
+  const left = Math.max(
+      8,
+      Math.min(anchorRect.right - popRect.width,
+               window.innerWidth - popRect.width - 8));
+  let top = anchorRect.bottom + 8;
+  if (top + popRect.height > window.innerHeight - 12) {
+    top = Math.max(8, anchorRect.top - popRect.height - 8);
+  }
+  tabsPopover.style.left = `${Math.round(left)}px`;
+  tabsPopover.style.top = `${Math.round(top)}px`;
 }
 
 function spaceStatusTagInfo(space: SpaceEntry):
@@ -895,9 +991,19 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   cleanOverlay.appendChild(closeBtn);
   thumb.appendChild(cleanOverlay);
 
-  const tabBadge = document.createElement('span');
+  const thumbShell = document.createElement('div');
+  thumbShell.className = 'thumb-shell';
+  thumbShell.appendChild(thumb);
+
+  const tabBadge = document.createElement('button');
+  tabBadge.type = 'button';
   tabBadge.className = 'tab-count-badge';
-  thumb.appendChild(tabBadge);
+  tabBadge.title = '查看或移动此空间的标签页';
+  tabBadge.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openTabsPopover(tabBadge, currentSpace());
+  });
+  thumbShell.appendChild(tabBadge);
 
   // Hover floating action buttons matching Ego Lite:
   // Top-left: Pin; Top-right: Duplicate + Close.
@@ -948,7 +1054,7 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   rightActions.appendChild(closeSingleBtn);
   card.appendChild(rightActions);
 
-  card.appendChild(thumb);
+  card.appendChild(thumbShell);
 
   const meta = document.createElement('div');
   meta.className = 'card-meta';
@@ -1384,6 +1490,7 @@ function installDragToReorder(): void {
       s.active = true;
       isDragging = true;
       closeAccountPopover();
+      closeTabsPopover();
       const startRect = s.card.getBoundingClientRect();
       s.grabOffsetX = s.startX - startRect.left;
       s.grabOffsetY = s.startY - startRect.top;
@@ -1459,7 +1566,7 @@ function installDragToReorder(): void {
       return;
     }
     if (target.closest(
-            '.card-circle-btn, .clean-close-btn, .card-profile-btn, .card-name, [contenteditable="true"]')) {
+            '.card-circle-btn, .clean-close-btn, .tab-count-badge, .card-profile-btn, .card-name, [contenteditable="true"]')) {
       return;
     }
 
@@ -1527,10 +1634,11 @@ function installDragToReorder(): void {
 
 installDragToReorder();
 
-function installTabChipDrag(): void {
+function installPopoverTabDrag(): void {
   interface TabDragSession {
     pointerId: number;
-    chip: HTMLElement;
+    row: HTMLElement;
+    sourceSpaceId: number;
     tabIndex: number;
     label: string;
     startX: number;
@@ -1549,7 +1657,8 @@ function installTabChipDrag(): void {
     }
   };
 
-  const findTargetCard = (x: number, y: number): HTMLElement | null => {
+  const findTargetCard = (x: number, y: number, sourceId: number):
+      HTMLElement | null => {
     for (const el of document.elementsFromPoint(x, y)) {
       if (!(el instanceof HTMLElement)) {
         continue;
@@ -1557,7 +1666,7 @@ function installTabChipDrag(): void {
       const card = el.closest<HTMLElement>('.card');
       if (card) {
         const sid = Number(card.dataset['id'] || 0);
-        if (sid > 0 && sid !== latestState.currentSpaceId) {
+        if (sid > 0 && sid !== sourceId) {
           return card;
         }
       }
@@ -1577,17 +1686,18 @@ function installTabChipDrag(): void {
       return;
     }
     cleanup();
-    const targetCard = commit && s.active ? findTargetCard(clientX, clientY) : null;
+    const targetCard = commit && s.active ?
+        findTargetCard(clientX, clientY, s.sourceSpaceId) :
+        null;
     clearHover(s);
     s.ghost?.remove();
-    s.chip.classList.remove('dragging');
+    s.row.classList.remove('dragging');
     isDraggingTab = false;
     session = null;
     if (targetCard) {
       const targetId = Number(targetCard.dataset['id'] || 0);
-      if (targetId > 0 && latestState.currentSpaceId > 0) {
-        send('moveTabToSpace',
-             [latestState.currentSpaceId, s.tabIndex, targetId]);
+      if (targetId > 0 && s.sourceSpaceId > 0) {
+        send('moveTabToSpace', [s.sourceSpaceId, s.tabIndex, targetId]);
       }
     } else if (pendingDragState) {
       const next = pendingDragState;
@@ -1608,7 +1718,7 @@ function installTabChipDrag(): void {
       }
       s.active = true;
       isDraggingTab = true;
-      s.chip.classList.add('dragging');
+      closeTabsPopover();
       const ghost = document.createElement('div');
       ghost.className = 'tab-drag-ghost';
       ghost.textContent = s.label;
@@ -1620,7 +1730,7 @@ function installTabChipDrag(): void {
       s.ghost.style.transform =
           `translate3d(${Math.round(e.clientX + 10)}px, ${Math.round(e.clientY + 10)}px, 0)`;
     }
-    const nextHover = findTargetCard(e.clientX, e.clientY);
+    const nextHover = findTargetCard(e.clientX, e.clientY, s.sourceSpaceId);
     if (nextHover !== s.hoverCard) {
       clearHover(s);
       if (nextHover) {
@@ -1644,24 +1754,30 @@ function installTabChipDrag(): void {
     finish(false, e.clientX, e.clientY);
   };
 
-  tabsTrayListEl.addEventListener('pointerdown', (e: PointerEvent) => {
+  tabsPopover.addEventListener('pointerdown', (e: PointerEvent) => {
     if (e.button !== 0 || isDragging || isDraggingTab || session) {
       return;
     }
     const target = e.target as HTMLElement | null;
-    const chip = target?.closest<HTMLElement>('.tab-chip');
-    if (!chip) {
+    if (target?.closest('.tabs-popover-move-btn, .tabs-target-pill')) {
       return;
     }
-    const tabIndex = Number(chip.dataset['tabIndex'] ?? -1);
-    if (tabIndex < 0) {
+    const row = target?.closest<HTMLElement>('.tabs-popover-row');
+    if (!row) {
       return;
     }
+    const sourceSpaceId = Number(row.dataset['sourceSpaceId'] ?? 0);
+    const tabIndex = Number(row.dataset['tabIndex'] ?? -1);
+    if (sourceSpaceId <= 0 || tabIndex < 0) {
+      return;
+    }
+    const titleEl = row.querySelector<HTMLElement>('.tabs-popover-item-title');
     session = {
       pointerId: e.pointerId,
-      chip,
+      row,
+      sourceSpaceId,
       tabIndex,
-      label: chip.textContent || '标签页',
+      label: titleEl?.textContent || '标签页',
       startX: e.clientX,
       startY: e.clientY,
       active: false,
@@ -1674,7 +1790,7 @@ function installTabChipDrag(): void {
   });
 }
 
-installTabChipDrag();
+installPopoverTabDrag();
 
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
@@ -1701,7 +1817,6 @@ function paintSpaces(
   }
   syncCleanButton(cleanableCount);
   updateBackdrop(state);
-  syncTabsTray(state);
 
   const tok = state.undoToken || 0;
   const undoCnt = state.undoCount || 0;
@@ -1919,6 +2034,10 @@ document.addEventListener('click', (e) => {
   if (!target?.closest('#cardContextMenu')) {
     hideContextMenu();
   }
+  if (!target?.closest('#tabsPopover') &&
+      !target?.closest('.tab-count-badge')) {
+    closeTabsPopover();
+  }
 });
 
 spaceSearchInput.addEventListener('input', () => {
@@ -1962,12 +2081,6 @@ emptyResetBtn.addEventListener('click', () => {
   activeFilter = 'all';
   filterChipsSignature = '';
   paintSpaces(latestState, null);
-});
-
-tabsTrayToggleBtn.addEventListener('click', () => {
-  tabsTrayCollapsed = !tabsTrayCollapsed;
-  tabsTrayEl.classList.toggle('collapsed', tabsTrayCollapsed);
-  tabsTrayToggleBtn.textContent = tabsTrayCollapsed ? '展开' : '收起';
 });
 
 undoToastBtn.addEventListener('click', () => {
@@ -2080,6 +2193,10 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Escape') {
+    if (tabsPopover.classList.contains('open')) {
+      closeTabsPopover();
+      return;
+    }
     if (cardContextMenu.classList.contains('open')) {
       hideContextMenu();
       return;
