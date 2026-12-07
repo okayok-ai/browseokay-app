@@ -4,11 +4,13 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback.h"
 #include "base/location.h"
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
@@ -19,10 +21,13 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/common/referrer.h"
+#include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
+#include "third_party/skia/include/core/SkRegion.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/compositor/layer.h"
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
+#include "ui/gfx/draggable_region.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/views/controls/webview/webview.h"
@@ -51,13 +56,28 @@ GURL UrlForMode(const std::string& mode) {
 
 class MigrateDialogContentsDelegate : public content::WebContentsDelegate {
  public:
-  MigrateDialogContentsDelegate() = default;
+  explicit MigrateDialogContentsDelegate(
+      base::RepeatingCallback<void(SkRegion)> on_draggable_regions_changed)
+      : on_draggable_regions_changed_(
+            std::move(on_draggable_regions_changed)) {}
   ~MigrateDialogContentsDelegate() override = default;
 
   bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
                          const content::ContextMenuParams& params) override {
     return true;
   }
+
+  void DraggableRegionsChanged(
+      const std::vector<blink::mojom::DraggableRegionPtr>& regions,
+      content::WebContents* contents) override {
+    if (on_draggable_regions_changed_) {
+      on_draggable_regions_changed_.Run(
+          gfx::DraggableRegionsToSkRegion(regions));
+    }
+  }
+
+ private:
+  base::RepeatingCallback<void(SkRegion)> on_draggable_regions_changed_;
 };
 
 class MigrateDialogController : public views::WidgetObserver {
@@ -98,7 +118,9 @@ class MigrateDialogController : public views::WidgetObserver {
 
     content::WebContents::CreateParams wc_params(profile);
     wc_params.initially_hidden = false;
-    web_contents_delegate_ = std::make_unique<MigrateDialogContentsDelegate>();
+    web_contents_delegate_ = std::make_unique<MigrateDialogContentsDelegate>(
+        base::BindRepeating(&MigrateDialogController::SetDraggableRegion,
+                            base::Unretained(this)));
     web_contents_ = content::WebContents::Create(wc_params);
     web_contents_->SetDelegate(web_contents_delegate_.get());
     web_contents_->SetSupportsDraggableRegions(true);
@@ -140,7 +162,54 @@ class MigrateDialogController : public views::WidgetObserver {
         [ns_win setBackgroundColor:[NSColor clearColor]];
         [ns_win setOpaque:NO];
         [ns_win setHasShadow:YES];
+        [ns_win setMovable:YES];
         [ns_win setMovableByWindowBackground:YES];
+        RemoveDragMonitor();
+        NSWindow* __weak weak_win = ns_win;
+        mouse_down_monitor_ = [NSEvent
+            addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+                                         handler:^NSEvent*(NSEvent* event) {
+                                           NSWindow* target_win = weak_win;
+                                           if (!target_win ||
+                                               [event window] != target_win) {
+                                             return event;
+                                           }
+                                           NSView* content_view =
+                                               [target_win contentView];
+                                           NSPoint loc =
+                                               content_view
+                                                   ? [content_view
+                                                         convertPoint:
+                                                             [event
+                                                                 locationInWindow]
+                                                             fromView:nil]
+                                                   : [event locationInWindow];
+                                           CGFloat view_height =
+                                               content_view
+                                                   ? NSHeight(
+                                                         [content_view bounds])
+                                                   : NSHeight(
+                                                         [target_win frame]);
+                                           CGFloat raw_y =
+                                               (content_view &&
+                                                [content_view isFlipped])
+                                                   ? loc.y
+                                                   : (view_height - loc.y);
+                                           const int x = static_cast<int>(
+                                               std::lround(loc.x));
+                                           const int y = static_cast<int>(
+                                               std::lround(raw_y));
+                                           if (MigrateDialogController::
+                                                   GetInstance()
+                                                       ->IsPointDraggable(x,
+                                                                          y)) {
+                                             [target_win
+                                                 performWindowDragWithEvent:
+                                                     event];
+                                             return nil;
+                                           }
+                                           return event;
+                                         }];
       }
     }
 
@@ -166,6 +235,9 @@ class MigrateDialogController : public views::WidgetObserver {
     if (widget != widget_.get()) {
       return;
     }
+    RemoveDragMonitor();
+    draggable_region_.setEmpty();
+    has_draggable_region_ = false;
     if (web_view_) {
       web_view_->SetWebContents(nullptr);
       web_view_ = nullptr;
@@ -212,7 +284,26 @@ class MigrateDialogController : public views::WidgetObserver {
   MigrateDialogController() = default;
   ~MigrateDialogController() override = default;
 
+  void SetDraggableRegion(SkRegion region) {
+    draggable_region_ = std::move(region);
+    has_draggable_region_ = true;
+  }
+
+  bool IsPointDraggable(int x, int y) const {
+    return has_draggable_region_ && draggable_region_.contains(x, y);
+  }
+
+  void RemoveDragMonitor() {
+    if (mouse_down_monitor_) {
+      [NSEvent removeMonitor:mouse_down_monitor_];
+      mouse_down_monitor_ = nil;
+    }
+  }
+
   void Reset() {
+    RemoveDragMonitor();
+    draggable_region_.setEmpty();
+    has_draggable_region_ = false;
     widget_observation_.Reset();
     if (web_view_) {
       web_view_->SetWebContents(nullptr);
@@ -236,6 +327,9 @@ class MigrateDialogController : public views::WidgetObserver {
   std::unique_ptr<content::WebContents> web_contents_;
   raw_ptr<views::WebView> web_view_ = nullptr;
   std::string current_mode_;
+  SkRegion draggable_region_;
+  bool has_draggable_region_ = false;
+  id mouse_down_monitor_ = nil;
 };
 
 }  // namespace

@@ -165,25 +165,7 @@ function showStatus(kind: 'ok' | 'warn' | 'err', text: string) {
 }
 
 function updatePrimaryState() {
-  window.onMigrateAccountState = (state: AccountState) => {
-  accountBtn.classList.remove('hidden');
-  if (state.signedIn) {
-    const label = state.name || state.email || '已登录';
-    accountBtn.textContent = `${label} · 已登录`;
-    accountBtn.disabled = true;
-  } else {
-    accountBtn.textContent = state.busy ? '正在登录…' : '登录 Browseokay 账号';
-    accountBtn.disabled = state.busy;
-  }
-};
-
-accountBtn.addEventListener('click', () => {
-  sendMessage('startAccountSignIn', []);
-});
-
-sendMessage('getAccountState', []);
-
-if (isExportMode) {
+  if (isExportMode) {
     primaryBtn.disabled = !(expBookmarks || expSettings || expCookies);
     return;
   }
@@ -447,25 +429,7 @@ bindExportRow(rowExpCookies, () => expCookies, (v) => {
 });
 
 primaryBtn.addEventListener('click', () => {
-  window.onMigrateAccountState = (state: AccountState) => {
-  accountBtn.classList.remove('hidden');
-  if (state.signedIn) {
-    const label = state.name || state.email || '已登录';
-    accountBtn.textContent = `${label} · 已登录`;
-    accountBtn.disabled = true;
-  } else {
-    accountBtn.textContent = state.busy ? '正在登录…' : '登录 Browseokay 账号';
-    accountBtn.disabled = state.busy;
-  }
-};
-
-accountBtn.addEventListener('click', () => {
-  sendMessage('startAccountSignIn', []);
-});
-
-sendMessage('getAccountState', []);
-
-if (isExportMode) {
+  if (isExportMode) {
     primaryBtn.disabled = true;
     primaryBtnTextEl.textContent = '正在导出…';
     primaryBtnArrowEl.classList.add('hidden');
