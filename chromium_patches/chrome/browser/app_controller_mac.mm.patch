@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef957da..fffea09fc5df0 100644
+index ead883ef957da..e667630bb93da 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -76,6 +76,8 @@
@@ -84,7 +84,7 @@ index ead883ef957da..fffea09fc5df0 100644
 +              browseokay::BrowseokayAccountService::GetInstance()
 +                  ->HandleAuthCallbackUrl(profile, gurl);
 +            }),
-+            app_controller_mac::kIgnoreProfilePicker);
++            app_controller_mac::kIgnoreOnFailure);
 +        startupTabs.emplace_back(GURL("chrome://settings/people"),
 +                                 /*is_untrusted_launch=*/false);
 +        continue;
