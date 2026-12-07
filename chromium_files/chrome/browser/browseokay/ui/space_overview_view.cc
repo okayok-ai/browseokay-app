@@ -5,6 +5,7 @@
 
 #include "chrome/browser/browseokay/ui/space_overview_view.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -62,6 +63,20 @@ namespace {
 constexpr int kSpaceButtonDip = 32;
 constexpr SkColor kActiveBlue = SkColorSetRGB(0x2E, 0x77, 0xE8);
 
+SkColor LerpSkColor(SkColor a, SkColor b, double t) {
+  const double clamped = std::clamp(t, 0.0, 1.0);
+  auto lerp = [clamped](U8CPU c1, U8CPU c2) -> U8CPU {
+    return static_cast<U8CPU>(
+        std::lround(static_cast<double>(c1) +
+                    (static_cast<double>(c2) - static_cast<double>(c1)) *
+                        clamped));
+  };
+  return SkColorSetARGB(lerp(SkColorGetA(a), SkColorGetA(b)),
+                          lerp(SkColorGetR(a), SkColorGetR(b)),
+                          lerp(SkColorGetG(a), SkColorGetG(b)),
+                          lerp(SkColorGetB(a), SkColorGetB(b)));
+}
+
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kSpaceNameFieldId);
 
 bool g_overview_switch_fired = false;
@@ -83,6 +98,8 @@ class GlobalSpacesButton : public views::Button {
     SetPreferredSize(gfx::Size(kSpaceButtonDip, kSpaceButtonDip));
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
+    SetAnimateOnStateChange(true);
+    SetAnimationDuration(base::Milliseconds(190));
     const std::u16string tip =
         l10n_util::GetStringUTF16(IDS_BROWSEOKAY_EXPLORE_SPACES);
     SetTooltipText(tip);
@@ -109,17 +126,36 @@ class GlobalSpacesButton : public views::Button {
     constexpr float kRadius = 14.f;
     const bool open =
         SpaceService::GetInstance()->IsSpacesManagerOpen(browser_);
-    const bool hovered =
-        GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    const bool pressed = GetState() == STATE_PRESSED;
+    double hover_t = 0.0;
+    if (pressed) {
+      hover_t = 1.0;
+    } else if (hover_animation().is_animating()) {
+      hover_t = hover_animation().GetCurrentValue();
+    } else if (GetState() == STATE_HOVERED) {
+      hover_t = 1.0;
+    }
     const int active_tasks =
         SpaceService::GetInstance()->ActiveAgentTaskCount();
 
-    // One flat disc. Do not draw a second circle offset from the center.
+    // One flat disc with smooth animated hover/press fill & subtle rim.
+    const SkColor disc_color =
+        pressed ? SkColorSetRGB(0xE6, 0xEC, 0xF5)
+                : LerpSkColor(SK_ColorWHITE, SkColorSetRGB(0xEE, 0xF2, 0xF8),
+                              hover_t);
     cc::PaintFlags plate;
     plate.setAntiAlias(true);
     plate.setStyle(cc::PaintFlags::kFill_Style);
-    plate.setColor(hovered ? SkColorSetRGB(0xF5, 0xF6, 0xF8) : SK_ColorWHITE);
+    plate.setColor(disc_color);
     canvas->DrawCircle(center, kRadius, plate);
+
+    cc::PaintFlags rim;
+    rim.setAntiAlias(true);
+    rim.setStyle(cc::PaintFlags::kStroke_Style);
+    rim.setStrokeWidth(1.1f);
+    rim.setColor(LerpSkColor(SkColorSetARGB(0x14, 0x0F, 0x17, 0x2A),
+                             SkColorSetARGB(0x52, 0x2E, 0x77, 0xE8), hover_t));
+    canvas->DrawCircle(center, kRadius - 0.55f, rim);
 
     if (active_tasks > 0) {
       // Ego Lite: subtle gray circular track + rotating loading arc around the
@@ -168,8 +204,11 @@ class GlobalSpacesButton : public views::Button {
     }
 
     // Crisp 2x2 rounded-square grid icon.
-    const SkColor icon_color =
+    const SkColor rest_icon =
         open ? kActiveBlue : SkColorSetRGB(0x78, 0x7D, 0x87);
+    const SkColor hover_icon =
+        open ? SkColorSetRGB(0x1D, 0x64, 0xD8) : SkColorSetRGB(0x3B, 0x42, 0x50);
+    const SkColor icon_color = LerpSkColor(rest_icon, hover_icon, hover_t);
     cc::PaintFlags tile;
     tile.setAntiAlias(true);
     tile.setStyle(cc::PaintFlags::kFill_Style);

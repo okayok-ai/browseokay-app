@@ -105,6 +105,20 @@ constexpr SkColor kStopText = SkColorSetRGB(0xFB, 0x74, 0x6A);
 
 constexpr int kTitleSizeDelta = 1;
 
+SkColor LerpSkColor(SkColor a, SkColor b, double t) {
+  const double clamped = std::clamp(t, 0.0, 1.0);
+  auto lerp = [clamped](U8CPU c1, U8CPU c2) -> U8CPU {
+    return static_cast<U8CPU>(
+        std::lround(static_cast<double>(c1) +
+                    (static_cast<double>(c2) - static_cast<double>(c1)) *
+                        clamped));
+  };
+  return SkColorSetARGB(lerp(SkColorGetA(a), SkColorGetA(b)),
+                          lerp(SkColorGetR(a), SkColorGetR(b)),
+                          lerp(SkColorGetG(a), SkColorGetG(b)),
+                          lerp(SkColorGetB(a), SkColorGetB(b)));
+}
+
 // Top-right cutout for the global 28x28 circular Spaces/Task-count button
 // (centered at right=24, y=21 inside the 42px tabstrip) so it remains crystal
 // clear and clickable above the full-window scrim.
@@ -168,29 +182,62 @@ class PillBackground : public views::Background {
   }
 };
 
+class PillActionButton : public views::LabelButton {
+  METADATA_HEADER(PillActionButton, views::LabelButton)
+
+ public:
+  PillActionButton(PressedCallback callback, const std::u16string& text)
+      : views::LabelButton(std::move(callback), text) {
+    SetAnimateOnStateChange(true);
+    SetAnimationDuration(base::Milliseconds(190));
+  }
+  ~PillActionButton() override = default;
+
+  double HoverProgress() const {
+    if (GetState() == STATE_PRESSED) {
+      return 1.0;
+    }
+    if (hover_animation().is_animating()) {
+      return hover_animation().GetCurrentValue();
+    }
+    return (GetState() == STATE_HOVERED || IsMouseHovered()) ? 1.0 : 0.0;
+  }
+};
+
+BEGIN_METADATA(PillActionButton)
+END_METADATA
+
 class PillActionBackground : public views::Background {
  public:
   PillActionBackground(SkColor normal,
                        SkColor hover,
                        SkColor pressed,
                        SkColor border)
-      : normal_(normal), hover_(hover), pressed_(pressed), border_(border) {}
+      : normal_(normal),
+        hover_(hover),
+        pressed_(pressed),
+        border_(border),
+        hover_border_(SkColorSetARGB(
+            static_cast<U8CPU>(
+                std::min<int>(255, static_cast<int>(SkColorGetA(border)) + 0x2C)),
+            SkColorGetR(border),
+            SkColorGetG(border),
+            SkColorGetB(border))) {}
 
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
     if (view->width() <= 0 || view->height() <= 0) {
       return;
     }
-    SkColor color = normal_;
-    if (const auto* btn = views::Button::AsButton(view)) {
-      if (btn->GetState() == views::Button::STATE_PRESSED) {
-        color = pressed_;
-      } else if (btn->GetState() == views::Button::STATE_HOVERED ||
-                 view->IsMouseHovered()) {
-        color = hover_;
-      }
-    } else if (view->IsMouseHovered()) {
-      color = hover_;
-    }
+    const auto* button =
+        static_cast<const PillActionButton*>(views::Button::AsButton(view));
+    const bool pressed =
+        button && button->GetState() == views::Button::STATE_PRESSED;
+    const double hover_t = button ? button->HoverProgress() : 0.0;
+
+    const SkColor color =
+        pressed ? pressed_ : LerpSkColor(normal_, hover_, hover_t);
+    const SkColor rim_color =
+        LerpSkColor(border_, hover_border_, pressed ? 0.5 : hover_t);
 
     const gfx::RectF rect(0.f, 0.f, static_cast<float>(view->width()),
                           static_cast<float>(view->height()));
@@ -200,13 +247,30 @@ class PillActionBackground : public views::Background {
     flags.setColor(color);
     canvas->DrawRoundRect(rect, static_cast<float>(kButtonCornerRadius), flags);
 
+    if (hover_t > 0.01 && !pressed) {
+      const SkPoint points[2] = {SkPoint::Make(0.f, 0.f),
+                                 SkPoint::Make(0.f, rect.height())};
+      const U8CPU sheen_a = static_cast<U8CPU>(std::lround(hover_t * 32.0));
+      const SkColor4f sheen_colors[2] = {
+          SkColor4f::FromColor(SkColorSetARGB(sheen_a, 0xFF, 0xFF, 0xFF)),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      cc::PaintFlags sheen;
+      sheen.setAntiAlias(true);
+      sheen.setStyle(cc::PaintFlags::kFill_Style);
+      sheen.setShader(cc::PaintShader::MakeLinearGradient(
+          points, sheen_colors, /*pos=*/nullptr, 2, SkTileMode::kClamp));
+      canvas->DrawRoundRect(rect, static_cast<float>(kButtonCornerRadius),
+                            sheen);
+    }
+
     gfx::RectF stroke_rect = rect;
     stroke_rect.Inset(0.5f);
     cc::PaintFlags rim;
     rim.setAntiAlias(true);
     rim.setStyle(cc::PaintFlags::kStroke_Style);
     rim.setStrokeWidth(1.f);
-    rim.setColor(border_);
+    rim.setColor(rim_color);
     canvas->DrawRoundRect(stroke_rect,
                           static_cast<float>(kButtonCornerRadius) - 0.5f, rim);
   }
@@ -216,6 +280,7 @@ class PillActionBackground : public views::Background {
   SkColor hover_;
   SkColor pressed_;
   SkColor border_;
+  SkColor hover_border_;
 };
 
 views::Label* MakePillLabel(views::View* parent, SkColor color, bool bold) {
@@ -1324,17 +1389,19 @@ class SpaceOverlayView::FullWindowAgentStage
     text_col->SetFlexForView(title_label_, 1);
     row->SetFlexForView(text, 1);
 
-    takeover_button_ =
-        pill_->AddChildView(std::make_unique<views::LabelButton>(
+    auto* takeover_btn =
+        pill_->AddChildView(std::make_unique<PillActionButton>(
             std::move(on_take_over),
             l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
-    StylePillButton(takeover_button_, kTakeOverFill, kTakeOverHoverFill,
+    StylePillButton(takeover_btn, kTakeOverFill, kTakeOverHoverFill,
                     kTakeOverPressFill, kTakeOverBorder, kPillTitle);
+    takeover_button_ = takeover_btn;
 
-    stop_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
+    auto* stop_btn = pill_->AddChildView(std::make_unique<PillActionButton>(
         std::move(on_stop), l10n_util::GetStringUTF16(IDS_BROWSEOKAY_STOP)));
-    StylePillButton(stop_button_, kStopFill, kStopHoverFill, kStopPressFill,
+    StylePillButton(stop_btn, kStopFill, kStopHoverFill, kStopPressFill,
                     kStopBorder, kStopText);
+    stop_button_ = stop_btn;
   }
 
   ~FullWindowAgentStage() override = default;

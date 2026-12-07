@@ -74,6 +74,7 @@ const accountNameInput =
 const zoomLayer = document.getElementById('zoomLayer') as HTMLElement;
 
 const thumbnails = new Map<number, string>();
+const liveSpaceById = new Map<number, SpaceEntry>();
 const LEAVE_MS = 260;
 const DRAG_THRESHOLD_PX = 7;
 const activeFlipAnims = new WeakMap<HTMLElement, Animation>();
@@ -249,25 +250,63 @@ function zoomCardAndRun(
 }
 
 function applyThumbnailToCard(card: HTMLElement, dataUrl: string): void {
-  const thumb = card.querySelector('.thumb');
+  const thumb = card.querySelector<HTMLElement>('.thumb');
   if (!thumb) {
     return;
   }
-  const existing = thumb.querySelector<HTMLImageElement>('.thumb-img');
-  if (existing) {
-    existing.src = dataUrl;
+  if (thumb.dataset['thumbSrc'] === dataUrl) {
     return;
   }
-  const placeholder = thumb.querySelector('.thumb-placeholder');
-  if (placeholder) {
-    placeholder.remove();
+  thumb.dataset['thumbSrc'] = dataUrl;
+
+  const existingImgs = Array.from(
+      thumb.querySelectorAll<HTMLImageElement>('.thumb-img'));
+  if (existingImgs.length === 0) {
+    const placeholder = thumb.querySelector('.thumb-placeholder');
+    if (placeholder) {
+      placeholder.remove();
+    }
+    const img = document.createElement('img');
+    img.className = 'thumb-img';
+    img.alt = '';
+    img.draggable = false;
+    img.src = dataUrl;
+    thumb.prepend(img);
+    return;
   }
-  const img = document.createElement('img');
-  img.className = 'thumb-img';
-  img.alt = '';
-  img.draggable = false;
-  img.src = dataUrl;
-  thumb.prepend(img);
+
+  const nextImg = document.createElement('img');
+  nextImg.className = 'thumb-img thumb-incoming';
+  nextImg.alt = '';
+  nextImg.draggable = false;
+  nextImg.src = dataUrl;
+
+  void nextImg.decode().catch(() => {}).then(() => {
+    if (thumb.dataset['thumbSrc'] !== dataUrl || !thumb.isConnected) {
+      return;
+    }
+    const lastExisting =
+        thumb.querySelectorAll<HTMLImageElement>('.thumb-img:not(.thumb-incoming)');
+    const anchor = lastExisting.length > 0 ?
+        lastExisting[lastExisting.length - 1]! :
+        null;
+    if (anchor) {
+      anchor.after(nextImg);
+    } else {
+      thumb.prepend(nextImg);
+    }
+    requestAnimationFrame(() => {
+      nextImg.classList.add('visible');
+    });
+    window.setTimeout(() => {
+      for (const oldImg of thumb.querySelectorAll<HTMLImageElement>('.thumb-img')) {
+        if (oldImg !== nextImg) {
+          oldImg.remove();
+        }
+      }
+      nextImg.classList.remove('thumb-incoming', 'visible');
+    }, 390);
+  });
 }
 
 function updateBackdrop(state: SpacesState): void {
@@ -326,34 +365,110 @@ function startInlineRename(nameEl: HTMLElement, space: SpaceEntry): void {
   });
 }
 
-function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
+function spaceStatusTagInfo(space: SpaceEntry):
+    {cls: string, label: string} | null {
+  if (isAgentRunning(space)) {
+    return {cls: 'status-tag status-running', label: '运行中'};
+  }
+  if (space.status === 2 ||
+      (space.ownership === 'agent' && space.userInControl)) {
+    return {cls: 'status-tag status-need-action', label: '待处理'};
+  }
+  if (space.status === 3) {
+    return {cls: 'status-tag status-done', label: '已完成'};
+  }
+  if (space.status === 4) {
+    return {cls: 'status-tag status-failed', label: '已终止'};
+  }
+  return null;
+}
+
+function syncSpaceCard(
+    card: HTMLElement, space: SpaceEntry, state: SpacesState): void {
   const isCurrent = space.id === state.currentSpaceId;
   const task = isTaskSpace(space);
   const agentActive = isAgentRunning(space);
-  // Eligible for "清理" (batch close): normal open spaces that are neither
-  // current, pinned, nor agent task spaces.
   const cleanable = !isCurrent && !space.pinned && !task && space.windowOpen;
   const canCloseSingle =
       !space.pinned && space.windowOpen && state.spaces.length > 1;
 
+  card.classList.toggle('reorderable', (state.spaces || []).length > 1);
+  card.classList.toggle('current', isCurrent);
+  card.classList.toggle('pinned', space.pinned);
+  card.classList.toggle('agent-running', agentActive);
+  card.classList.toggle('cleanable', cleanable);
+
+  const cachedThumb = space.thumbnail || thumbnails.get(space.id);
+  if (cachedThumb) {
+    thumbnails.set(space.id, cachedThumb);
+    applyThumbnailToCard(card, cachedThumb);
+  }
+
+  const pinBtn = card.querySelector<HTMLButtonElement>('.card-pin-wrap .card-circle-btn');
+  if (pinBtn) {
+    pinBtn.classList.toggle('pinned', space.pinned);
+    pinBtn.setAttribute('aria-label', space.pinned ? '取消固定' : '固定空间');
+    const pinUse = pinBtn.querySelector('use');
+    const nextHref = space.pinned ? '#i-pin-filled' : '#i-pin';
+    if (pinUse && pinUse.getAttribute('href') !== nextHref) {
+      pinUse.setAttribute('href', nextHref);
+    }
+  }
+  const pinTip = card.querySelector<HTMLElement>('.pin-tooltip');
+  if (pinTip) {
+    pinTip.textContent =
+        space.pinned ? '取消固定后可随清理关闭' : '固定后，退出或清理时会保留此空间';
+  }
+
+  const closeSingleBtn =
+      card.querySelector<HTMLButtonElement>('.card-right-actions .close-btn');
+  if (closeSingleBtn) {
+    closeSingleBtn.hidden = !canCloseSingle;
+  }
+
+  const titleGroup = card.querySelector<HTMLElement>('.card-title-group');
+  const nameEl = card.querySelector<HTMLElement>('.card-name');
+  if (titleGroup && nameEl) {
+    const tagInfo = spaceStatusTagInfo(space);
+    let tagEl = titleGroup.querySelector<HTMLElement>('.status-tag');
+    if (tagInfo) {
+      if (!tagEl) {
+        tagEl = document.createElement('span');
+        titleGroup.prepend(tagEl);
+      }
+      if (tagEl.className !== tagInfo.cls) {
+        tagEl.className = tagInfo.cls;
+      }
+      if (tagEl.textContent !== tagInfo.label) {
+        tagEl.textContent = tagInfo.label;
+      }
+    } else if (tagEl) {
+      tagEl.remove();
+    }
+
+    const nextTitle = space.name || 'Space';
+    if (!nameEl.isContentEditable && nameEl.textContent !== nextTitle) {
+      nameEl.textContent = nextTitle;
+    }
+  }
+
+  const profileName = card.querySelector<HTMLElement>('.card-profile-name');
+  if (profileName) {
+    const nextProfile = space.profileName || 'Default';
+    if (profileName.textContent !== nextProfile) {
+      profileName.textContent = nextProfile;
+    }
+  }
+}
+
+function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
+  const spaceId = space.id;
+  const currentSpace = () => liveSpaceById.get(spaceId) || space;
+  const isCurrent = spaceId === state.currentSpaceId;
+
   const card = document.createElement('div');
   card.className = 'card';
-  card.dataset['id'] = String(space.id);
-  if ((state.spaces || []).length > 1) {
-    card.classList.add('reorderable');
-  }
-  if (isCurrent) {
-    card.classList.add('current');
-  }
-  if (space.pinned) {
-    card.classList.add('pinned');
-  }
-  if (agentActive) {
-    card.classList.add('agent-running');
-  }
-  if (cleanable) {
-    card.classList.add('cleanable');
-  }
+  card.dataset['id'] = String(spaceId);
 
   const thumb = document.createElement('button');
   thumb.type = 'button';
@@ -362,23 +477,26 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
     if (isDragging || Date.now() < suppressClickUntil) {
       return;
     }
+    const cur = currentSpace();
+    const curIsCurrent = cur.id === latestState.currentSpaceId;
     // Pre-warm the target Space window directly behind the current window at
     // t = 0 so it finishes Retina compositing during the 190ms zoom animation!
-    if (!isCurrent) {
-      send('prepareSpace', [space.id]);
+    if (!curIsCurrent) {
+      send('prepareSpace', [cur.id]);
     }
     zoomCardAndRun(thumb, () => {
-      if (isCurrent) {
+      if (curIsCurrent) {
         send('hideSpaces');
       } else {
-        send('openSpace', [space.id]);
+        send('openSpace', [cur.id]);
       }
     });
   });
 
-  const cachedThumb = space.thumbnail || thumbnails.get(space.id);
+  const cachedThumb = space.thumbnail || thumbnails.get(spaceId);
   if (cachedThumb) {
-    thumbnails.set(space.id, cachedThumb);
+    thumbnails.set(spaceId, cachedThumb);
+    thumb.dataset['thumbSrc'] = cachedThumb;
     const img = document.createElement('img');
     img.className = 'thumb-img';
     img.alt = '';
@@ -392,21 +510,21 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
     thumb.appendChild(ph);
   }
 
-  if (cleanable) {
-    const cleanOverlay = document.createElement('div');
-    cleanOverlay.className = 'clean-overlay';
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'clean-close-btn';
-    closeBtn.title = '关闭此空间';
-    closeBtn.appendChild(createIcon('i-x'));
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      requestCloseSpace(card, space.id);
-    });
-    cleanOverlay.appendChild(closeBtn);
-    thumb.appendChild(cleanOverlay);
-  }
+  // Always mount clean-overlay so CSS toggles visibility with opacity fade
+  // whenever `.card.cleanable` and `.stage.clean-preview` are active.
+  const cleanOverlay = document.createElement('div');
+  cleanOverlay.className = 'clean-overlay';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'clean-close-btn';
+  closeBtn.title = '关闭此空间';
+  closeBtn.appendChild(createIcon('i-x'));
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    requestCloseSpace(card, currentSpace().id);
+  });
+  cleanOverlay.appendChild(closeBtn);
+  thumb.appendChild(cleanOverlay);
 
   // Hover floating action buttons matching Ego Lite:
   // Top-left: Pin; Top-right: Duplicate + Close.
@@ -420,7 +538,8 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   pinBtn.appendChild(createIcon(space.pinned ? 'i-pin-filled' : 'i-pin'));
   pinBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    send('pinSpace', [space.id, !space.pinned]);
+    const cur = currentSpace();
+    send('pinSpace', [cur.id, !cur.pinned]);
   });
   const pinTip = document.createElement('div');
   pinTip.className = 'pin-tooltip';
@@ -440,22 +559,20 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   dupBtn.appendChild(createIcon('i-duplicate'));
   dupBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    send('duplicateSpace', [space.id]);
+    send('duplicateSpace', [currentSpace().id]);
   });
   rightActions.appendChild(dupBtn);
 
-  if (canCloseSingle) {
-    const closeSingleBtn = document.createElement('button');
-    closeSingleBtn.type = 'button';
-    closeSingleBtn.className = 'card-circle-btn close-btn';
-    closeSingleBtn.title = '关闭空间';
-    closeSingleBtn.appendChild(createIcon('i-x'));
-    closeSingleBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      requestCloseSpace(card, space.id);
-    });
-    rightActions.appendChild(closeSingleBtn);
-  }
+  const closeSingleBtn = document.createElement('button');
+  closeSingleBtn.type = 'button';
+  closeSingleBtn.className = 'card-circle-btn close-btn';
+  closeSingleBtn.title = '关闭空间';
+  closeSingleBtn.appendChild(createIcon('i-x'));
+  closeSingleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    requestCloseSpace(card, currentSpace().id);
+  });
+  rightActions.appendChild(closeSingleBtn);
   card.appendChild(rightActions);
 
   card.appendChild(thumb);
@@ -466,37 +583,13 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   const titleGroup = document.createElement('div');
   titleGroup.className = 'card-title-group';
 
-  if (agentActive) {
-    const tag = document.createElement('span');
-    tag.className = 'status-tag status-running';
-    tag.textContent = '运行中';
-    titleGroup.appendChild(tag);
-  } else if (
-      space.status === 2 ||
-      (space.ownership === 'agent' && space.userInControl)) {
-    const tag = document.createElement('span');
-    tag.className = 'status-tag status-need-action';
-    tag.textContent = '待处理';
-    titleGroup.appendChild(tag);
-  } else if (space.status === 3) {
-    const tag = document.createElement('span');
-    tag.className = 'status-tag status-done';
-    tag.textContent = '已完成';
-    titleGroup.appendChild(tag);
-  } else if (space.status === 4) {
-    const tag = document.createElement('span');
-    tag.className = 'status-tag status-failed';
-    tag.textContent = '已终止';
-    titleGroup.appendChild(tag);
-  }
-
   const nameEl = document.createElement('span');
   nameEl.className = 'card-name';
   nameEl.textContent = space.name || 'Space';
   nameEl.title = '点击修改空间名称';
   nameEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    startInlineRename(nameEl, space);
+    startInlineRename(nameEl, currentSpace());
   });
   titleGroup.appendChild(nameEl);
 
@@ -510,12 +603,18 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   profileBtn.appendChild(profileName);
   profileBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    openAccountPopover(profileBtn, space.id, space.profileId);
+    const cur = currentSpace();
+    openAccountPopover(profileBtn, cur.id, cur.profileId);
   });
 
   meta.appendChild(titleGroup);
   meta.appendChild(profileBtn);
   card.appendChild(meta);
+
+  if (isCurrent) {
+    card.classList.add('current');
+  }
+  syncSpaceCard(card, space, state);
   return card;
 }
 
@@ -1053,6 +1152,10 @@ installDragToReorder();
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
   const spaces = state.spaces || [];
+  liveSpaceById.clear();
+  for (const s of spaces) {
+    liveSpaceById.set(s.id, s);
+  }
   countEl.textContent =
       `${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`;
 
@@ -1069,11 +1172,49 @@ function paintSpaces(
   syncCleanButton(cleanableCount);
   updateBackdrop(state);
 
-  gridEl.textContent = '';
-  for (const space of spaces) {
-    gridEl.appendChild(buildSpaceCard(space, state));
+  const existingCards = new Map<string, HTMLElement>();
+  for (const card of gridEl.querySelectorAll<HTMLElement>('.card')) {
+    const id = card.dataset['id'];
+    if (id) {
+      existingCards.set(id, card);
+    }
   }
-  gridEl.appendChild(buildNewSpaceCard());
+  let newCard = gridEl.querySelector<HTMLElement>('.new-space-card');
+  if (!newCard) {
+    newCard = buildNewSpaceCard();
+  }
+
+  const desiredNodes: HTMLElement[] = [];
+  const keepIds = new Set<string>();
+  for (const space of spaces) {
+    const idKey = String(space.id);
+    keepIds.add(idKey);
+    let card = existingCards.get(idKey);
+    if (card) {
+      card.classList.remove('leaving');
+      syncSpaceCard(card, space, state);
+    } else {
+      card = buildSpaceCard(space, state);
+    }
+    desiredNodes.push(card);
+  }
+  desiredNodes.push(newCard);
+
+  for (const [idKey, card] of existingCards) {
+    if (!keepIds.has(idKey)) {
+      card.remove();
+    }
+  }
+
+  // Reconcile DOM order without detaching already-in-place nodes so CSS
+  // animations (agent-running aurora, crossfade) never reset or flicker.
+  for (let i = 0; i < desiredNodes.length; i += 1) {
+    const desired = desiredNodes[i]!;
+    const currentAtIndex = gridEl.children[i] as HTMLElement | undefined;
+    if (currentAtIndex !== desired) {
+      gridEl.insertBefore(desired, currentAtIndex || null);
+    }
+  }
   if (flipFrom && flipFrom.size > 0) {
     playFlip(flipFrom);
   }

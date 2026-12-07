@@ -139,7 +139,13 @@ body {
   font-weight: 500;
   height: 26px;
   padding: 0 6px;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1),
+      color 200ms cubic-bezier(.22, 1, .36, 1),
+      transform 180ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.clean-btn:active:not(:disabled) {
+  transform: scale(.96);
 }
 
 .clean-btn .icon {
@@ -237,7 +243,7 @@ body {
   display: flex;
   flex-direction: column;
   position: relative;
-  transition: transform 150ms cubic-bezier(.22, 1, .36, 1);
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .card:hover {
@@ -275,7 +281,8 @@ body {
   overflow: hidden;
   padding: 0;
   position: relative;
-  transition: box-shadow 150ms ease;
+  transition: box-shadow 240ms cubic-bezier(.22, 1, .36, 1),
+      transform 220ms cubic-bezier(.22, 1, .36, 1);
   width: 100%;
 }
 
@@ -284,34 +291,94 @@ body {
       0 6px 20px rgba(0, 0, 0, .08);
 }
 
+/* Continuous 60fps liquid-aurora highlight for running Agent Spaces (no timer
+ * reset or 3s flicker when thumbnails refresh). */
 .card.agent-running .thumb {
-  box-shadow: inset 0 0 28px rgba(47, 125, 240, .55),
-      0 0 0 2px rgba(47, 125, 240, .55),
-      0 8px 22px rgba(47, 125, 240, .18);
+  animation: agentCardGlow 3.2s ease-in-out infinite;
+  box-shadow: 0 0 0 2px rgba(47, 125, 240, .55),
+      0 8px 22px rgba(47, 125, 240, .2);
 }
 
-.card.agent-running .thumb::after {
-  border-radius: 11px;
-  box-shadow: inset 0 0 24px 6px rgba(59, 130, 246, .58);
+.card.agent-running .thumb::before {
+  animation: agentCardOrbit 6s linear infinite;
+  background: conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(59, 130, 246, .22),
+      rgba(56, 189, 248, .28),
+      rgba(99, 102, 241, .20),
+      rgba(59, 130, 246, .22));
   content: '';
-  inset: 0;
+  filter: blur(18px);
+  inset: -35%;
   pointer-events: none;
   position: absolute;
   z-index: 2;
 }
 
+.card.agent-running .thumb::after {
+  animation: agentCardRim 3.2s ease-in-out infinite;
+  border-radius: 11px;
+  box-shadow: inset 0 0 18px 3px rgba(59, 130, 246, .48);
+  content: '';
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 3;
+}
+
+@keyframes agentCardOrbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes agentCardGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(47, 125, 240, .48),
+        0 8px 20px rgba(47, 125, 240, .18);
+  }
+  50% {
+    box-shadow: 0 0 0 2.5px rgba(56, 189, 248, .72),
+        0 10px 28px rgba(47, 125, 240, .32);
+  }
+}
+
+@keyframes agentCardRim {
+  0%,
+  100% {
+    opacity: .68;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 .card:not(.current):hover .thumb {
-  box-shadow: 0 8px 22px rgba(0, 0, 0, .11), 0 0 0 1px rgba(0, 0, 0, .09);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .12), 0 0 0 1px rgba(0, 0, 0, .1);
 }
 
 .thumb-img {
   -webkit-user-drag: none;
   display: block;
   height: 100%;
+  inset: 0;
   object-fit: cover;
   object-position: top center;
   pointer-events: none;
+  position: absolute;
+  transition: opacity 360ms cubic-bezier(.22, 1, .36, 1),
+      filter 240ms cubic-bezier(.22, 1, .36, 1);
   width: 100%;
+}
+
+.thumb-img.thumb-incoming {
+  opacity: 0;
+  z-index: 1;
+}
+
+.thumb-img.thumb-incoming.visible {
+  opacity: 1;
 }
 
 .thumb-placeholder {
@@ -330,10 +397,13 @@ body {
 .clean-overlay {
   align-items: center;
   background: rgba(248, 248, 250, .54);
-  display: none;
+  display: flex;
   inset: 0;
   justify-content: center;
+  opacity: 0;
+  pointer-events: none;
   position: absolute;
+  transition: opacity 220ms cubic-bezier(.22, 1, .36, 1);
   z-index: 6;
 }
 
@@ -342,7 +412,8 @@ body {
 }
 
 .stage.clean-preview .card.cleanable .clean-overlay {
-  display: flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .clean-close-btn {
@@ -356,7 +427,9 @@ body {
   display: inline-flex;
   height: 40px;
   justify-content: center;
-  transition: transform 130ms ease, background 130ms ease;
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1),
+      background-color 200ms cubic-bezier(.22, 1, .36, 1),
+      box-shadow 200ms cubic-bezier(.22, 1, .36, 1);
   width: 40px;
 }
 
@@ -367,7 +440,12 @@ body {
 
 .clean-close-btn:hover {
   background: #e14b42;
+  box-shadow: 0 6px 18px rgba(225, 75, 66, .32);
   transform: scale(1.08);
+}
+
+.clean-close-btn:active {
+  transform: scale(.94);
 }
 
 /* Card hover floating circular action buttons (matching Ego Lite screenshot):
@@ -375,9 +453,12 @@ body {
 .card-pin-wrap {
   left: 8px;
   opacity: 0;
+  pointer-events: none;
   position: absolute;
   top: 8px;
-  transition: opacity 130ms ease;
+  transform: translateY(-2px) scale(.96);
+  transition: opacity 220ms cubic-bezier(.22, 1, .36, 1),
+      transform 220ms cubic-bezier(.22, 1, .36, 1);
   z-index: 6;
 }
 
@@ -409,10 +490,13 @@ body {
   display: flex;
   gap: 8px;
   opacity: 0;
+  pointer-events: none;
   position: absolute;
   right: 8px;
   top: 8px;
-  transition: opacity 130ms ease;
+  transform: translateY(-2px) scale(.96);
+  transition: opacity 220ms cubic-bezier(.22, 1, .36, 1),
+      transform 220ms cubic-bezier(.22, 1, .36, 1);
   z-index: 5;
 }
 
@@ -420,6 +504,8 @@ body {
 .card.pinned .card-pin-wrap,
 .card:hover .card-right-actions {
   opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
 }
 
 .stage.clean-preview .card-pin-wrap,
@@ -439,7 +525,11 @@ body {
   display: inline-flex;
   height: 32px;
   justify-content: center;
-  transition: transform 120ms ease, background 120ms ease, color 120ms ease;
+  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1),
+      border-color 200ms cubic-bezier(.22, 1, .36, 1),
+      color 200ms cubic-bezier(.22, 1, .36, 1),
+      box-shadow 200ms cubic-bezier(.22, 1, .36, 1),
+      transform 180ms cubic-bezier(.22, 1, .36, 1);
   width: 32px;
 }
 
@@ -450,7 +540,12 @@ body {
 
 .card-circle-btn:hover {
   background: #fff;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, .2);
   transform: scale(1.07);
+}
+
+.card-circle-btn:active {
+  transform: scale(.94);
 }
 
 .card-circle-btn.pinned {
@@ -522,7 +617,8 @@ body {
   overflow: hidden;
   padding: 1px 4px;
   text-overflow: ellipsis;
-  transition: background 120ms ease;
+  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1),
+      box-shadow 200ms cubic-bezier(.22, 1, .36, 1);
   white-space: nowrap;
 }
 
@@ -551,12 +647,18 @@ body {
   gap: 4px;
   max-width: 120px;
   padding: 2px 6px;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1),
+      color 200ms cubic-bezier(.22, 1, .36, 1),
+      transform 180ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .card-profile-btn:hover {
   background: rgba(0, 0, 0, .06);
   color: var(--text);
+}
+
+.card-profile-btn:active {
+  transform: scale(.96);
 }
 
 .card-profile-name {
@@ -584,14 +686,22 @@ body {
   justify-content: center;
   min-height: 118px;
   position: relative;
-  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+  transition: background-color 220ms cubic-bezier(.22, 1, .36, 1),
+      color 220ms cubic-bezier(.22, 1, .36, 1),
+      box-shadow 220ms cubic-bezier(.22, 1, .36, 1),
+      transform 220ms cubic-bezier(.22, 1, .36, 1);
   width: 100%;
 }
 
 .new-space-btn:hover {
   background: var(--new-card-hover);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .06);
   color: #7c818c;
   transform: translateY(-2px);
+}
+
+.new-space-btn:active {
+  transform: scale(.98);
 }
 
 .new-space-btn .icon {
@@ -615,11 +725,16 @@ body {
   padding: 4px 10px;
   position: absolute;
   right: 10px;
-  transition: opacity 140ms ease, background 120ms ease, color 120ms ease;
+  transform: translateY(2px);
+  transition: opacity 220ms cubic-bezier(.22, 1, .36, 1),
+      background-color 200ms cubic-bezier(.22, 1, .36, 1),
+      color 200ms cubic-bezier(.22, 1, .36, 1),
+      transform 200ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .new-space-card:hover .new-space-account-btn {
   opacity: 1;
+  transform: translateY(0);
 }
 
 .new-space-account-btn:hover {
@@ -672,6 +787,8 @@ body {
   gap: 8px;
   padding: 7px 10px;
   text-align: left;
+  transition: background-color 180ms cubic-bezier(.22, 1, .36, 1),
+      color 180ms cubic-bezier(.22, 1, .36, 1);
   width: 100%;
 }
 
@@ -793,12 +910,19 @@ body {
   gap: 5px;
   padding: 13px 20px;
   pointer-events: auto;
-  transition: transform 130ms ease, box-shadow 130ms ease;
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1),
+      box-shadow 220ms cubic-bezier(.22, 1, .36, 1),
+      background-color 200ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .hint-pill:hover {
-  box-shadow: 0 10px 30px rgba(15, 23, 42, .14);
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .15);
   transform: translateY(-1px);
+}
+
+.hint-pill:active {
+  transform: scale(.97);
 }
 
 .kb-icon {
@@ -843,9 +967,12 @@ body.dragging-space * {
   box-shadow: inset 0 0 0 1.5px rgba(47, 125, 240, .38);
 }
 
+.card.drag-placeholder .thumb::before,
 .card.drag-placeholder .thumb::after,
 .card.drag-placeholder:hover .thumb {
+  animation: none;
   box-shadow: none;
+  opacity: 0;
 }
 
 .card.drag-placeholder .thumb > *,
