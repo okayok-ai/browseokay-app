@@ -156,23 +156,28 @@ test("skill with no flag prints the bundled guide byte-for-byte", async (t) => {
     return;
   }
   const result = await runCli(["skill"]);
-  const guide = fs.readFileSync(UPSTREAM_MACOS_GUIDE, "utf8");
+  const guide = normalizeGuideText(fs.readFileSync(UPSTREAM_MACOS_GUIDE, "utf8"));
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, guide);
-  assert.match(result.stdout, /^\[ego-browser:skill\] ego-browser usage guide v[\d.]+ \(macos\)\n/);
-  assert.match(result.stdout, /\[ego-browser:skill\] end of guide v[\d.]+\n$/);
-  // The phase-1 wrapper lines are not part of the contract.
-  assert.ok(!result.stdout.includes("[browseokay-browser:"));
+  assert.match(result.stdout, /^\[browseokay:skill\] browseokay usage guide v[\d.]+ \(macos\)\n/);
+  assert.match(result.stdout, /\[browseokay:skill\] end of guide v[\d.]+\n$/);
+  assert.ok(!result.stdout.includes("ego-browser"));
 });
+
+function normalizeGuideText(s) {
+  return s
+    .replace(/\[ego-browser:skill\]/g, "[browseokay:skill]")
+    .replace(/\bego-browser\b/g, "browseokay");
+}
 
 test("skill --sdk-path prints the documented source= line before the guide", async () => {
   const fixture = makeSdkFixture();
   try {
     const result = await runCli(["skill", "--sdk-path", fixture.sdkPath]);
     assert.equal(result.status, 0, result.stderr);
-    const expectedSourceLine = `[ego-browser:skill] source=sdk-path dir=${path.join(fixture.sdkDir, "ego-browser")} (override, not the bundled guide)\n`;
-    assert.equal(result.stdout, expectedSourceLine + guideForPlatform());
-    assert.ok(!result.stdout.includes("[browseokay-browser:"));
+    const expectedSourceLine = `[browseokay:skill] source=sdk-path dir=${path.join(fixture.sdkDir, "ego-browser")} (override, not the bundled guide)\n`;
+    assert.equal(result.stdout, expectedSourceLine + normalizeGuideText(guideForPlatform()));
+    assert.ok(!result.stdout.includes("ego-browser:"));
   } finally {
     fs.rmSync(fixture.root, { recursive: true, force: true });
   }
@@ -187,9 +192,9 @@ test("skill resolves BROWSEOKAY_SDK_PATH and marks it as debug-sdk", async () =>
     assert.equal(result.status, 0, result.stderr);
     assert.match(
       result.stdout,
-      /^\[ego-browser:skill\] source=debug-sdk dir=.* \(override, not the bundled guide\)\n/,
+      /^\[browseokay:skill\] source=debug-sdk dir=.* \(override, not the bundled guide\)\n/,
     );
-    assert.ok(result.stdout.endsWith(guideForPlatform()));
+    assert.ok(result.stdout.endsWith(normalizeGuideText(guideForPlatform())));
   } finally {
     fs.rmSync(fixture.root, { recursive: true, force: true });
   }
@@ -361,14 +366,14 @@ test("missing SDK reports the full tried list", async () => {
 test("help lists nodejs and skill and version is reported", async () => {
   const help = await runCli(["help"]);
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /browseokay-browser/);
+  assert.match(help.stdout, /browseokay nodejs/);
   assert.match(help.stdout, /nodejs \[--sdk-path <index\.js>\]/);
   assert.match(help.stdout, /skill \[--sdk-path <index\.js>\]/);
   assert.match(help.stdout, /BROWSEOKAY_SDK_PATH/);
 
   const version = await runCli(["--version"]);
   assert.equal(version.status, 0);
-  assert.match(version.stdout, /^browseokay-browser \d/);
+  assert.match(version.stdout, /^browseokay \d/);
 
   const badServer = await runCli(["--ego-server-name=bad/name", "help"]);
   assert.equal(badServer.status, 2);

@@ -135,5 +135,5 @@ test("the shipped launcher runs the CLI with a development PATH node", () => {
     timeout: 15_000,
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^browseokay-browser \d/);
+  assert.match(result.stdout, /^browseokay(?:-browser)? \d/);
 });

@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * Browseokay browser helper CLI — ego-compatible agent entry point:
- *   browseokay-browser nodejs [--sdk-path <index.js>] [-e <script>] [< script.js]
- *   browseokay-browser skill  [--sdk-path <index.js>]
- *   browseokay-browser -h | --help | -v | --version
+ * Browseokay browser helper CLI:
+ *   browseokay nodejs [--sdk-path <index.js>] [-e <script>] [< script.js]
+ *   browseokay skill  [--sdk-path <index.js>]
+ *   browseokay import list
+ *   browseokay -h | --help | -v | --version
  *
- * The upstream entry Skill runs `ego-browser nodejs` / `ego-browser skill`
- * without a flag, so both subcommands resolve the SDK themselves:
+ * Also invoked via the compatible `browseokay-browser` symlink alias. Both
+ * `nodejs` and `skill` resolve the SDK bundle automatically:
  *   --sdk-path > BROWSEOKAY_SDK_PATH > bundle next to this helper.
- * See helper/sdk-resolver.mjs and browseokay-agent/docs/ego-browser-skill-command.md.
- *
- * import/upgrade product commands are deferred until packaging matches the app.
  */
 
 import fs from "node:fs";
@@ -28,19 +26,20 @@ import {
 import { compileUserScript } from "./user-script.mjs";
 
 const HELPER_DIR = path.dirname(fileURLToPath(import.meta.url));
-const HELPER_VERSION = "0.1.0";
+const HELPER_VERSION = "0.1.0.6";
 
 const USAGE = `Usage:
-  browseokay-browser nodejs [--sdk-path <index.js>] [-e <script>] < script.js
-  browseokay-browser skill [--sdk-path <index.js>]
-  browseokay-browser import list
-  browseokay-browser import --browser <chrome|edge|brave|arc> [--profile <dir>]
-  browseokay-browser help
-  browseokay-browser --version
+  browseokay nodejs [--sdk-path <index.js>] [-e <script>] < script.js
+  browseokay skill [--sdk-path <index.js>]
+  browseokay import list
+  browseokay import --browser <chrome|edge|brave|arc> [--profile <dir>]
+  browseokay help
+  browseokay --version
+  (alias: browseokay-browser)
 `;
 
 function printHelp() {
-  process.stdout.write(`browseokay-browser ${HELPER_VERSION}
+  process.stdout.write(`browseokay ${HELPER_VERSION} (alias: browseokay-browser)
 
 ${USAGE}
 Commands:
@@ -69,11 +68,6 @@ Environment:
   BROWSEOKAY_AGENT_SOCK      AgentChannel socket (default:
                              ~/Library/Application Support/Browseokay/agent.sock)
   BROWSEOKAY_RPC_TIMEOUT_MS  RPC timeout in milliseconds (default 30000)
-
-Phase 1 notes:
-  - Implements the ego-compatible nodejs/skill entry for AgentChannel.
-  - Requires a running Browseokay.app (AgentChannel socket).
-  - import/upgrade product commands are not part of Phase 1.
 `);
 }
 
@@ -276,21 +270,32 @@ function runSkill(opts) {
   if (resolved.source !== "bundled") {
     // Contract: one extra line so a developer notices the runtime override.
     process.stdout.write(
-      `[ego-browser:skill] source=${resolved.source} dir=${path.dirname(guide.path)} (override, not the bundled guide)\n`,
+      `[browseokay:skill] source=${resolved.source} dir=${path.dirname(guide.path)} (override, not the bundled guide)\n`,
     );
   }
   return writeGuide(guide.path);
 }
 
 /**
- * Write the bundled guide to stdout unchanged (the build already added the
- * version header and end line). See docs/ego-browser-skill-command.md.
+ * Normalize legacy `ego-browser` copy inside bundled guides to `browseokay`
+ * while leaving internal CDP domains (such as `egoAutomated.disable`) untouched.
+ * @param {string} text
+ * @returns {string}
+ */
+export function normalizeGuideBrand(text) {
+  return text
+    .replace(/\[ego-browser:skill\]/g, "[browseokay:skill]")
+    .replace(/\bego-browser\b/g, "browseokay");
+}
+
+/**
+ * Write the bundled guide to stdout with Browseokay CLI naming.
  * @param {string} guidePath
  * @returns {number}
  */
 function writeGuide(guidePath) {
   const text = fs.readFileSync(guidePath, "utf8");
-  process.stdout.write(text);
+  process.stdout.write(normalizeGuideBrand(text));
   return 0;
 }
 
@@ -328,7 +333,7 @@ async function main() {
     return 0;
   }
   if (opts.version) {
-    process.stdout.write(`browseokay-browser ${HELPER_VERSION}\n`);
+    process.stdout.write(`browseokay ${HELPER_VERSION}\n`);
     return 0;
   }
 
