@@ -93,6 +93,8 @@ const emptyFilterStateEl =
     document.getElementById('emptyFilterState') as HTMLElement;
 const emptyResetBtn =
     document.getElementById('emptyResetBtn') as HTMLButtonElement;
+const newProfileBtn =
+    document.getElementById('newProfileBtn') as HTMLButtonElement;
 const cardContextMenu =
     document.getElementById('cardContextMenu') as HTMLElement;
 const tabsPopover =
@@ -418,11 +420,6 @@ function matchesSpaceFilter(space: SpaceEntry): boolean {
     if (!space.pinned) {
       return false;
     }
-  } else if (activeFilter.startsWith('profile:')) {
-    const targetPid = activeFilter.slice('profile:'.length);
-    if (space.profileId !== targetPid) {
-      return false;
-    }
   }
   const q = searchQuery.trim().toLowerCase();
   if (!q) {
@@ -639,30 +636,19 @@ function openCardContextMenu(
   cardContextMenu.style.top = `${Math.round(clampedTop)}px`;
 }
 
-function syncFilterBar(spaces: SpaceEntry[], profiles: ProfileEntry[]): void {
+function syncFilterBar(spaces: SpaceEntry[]): void {
   spaceSearchClear.hidden = searchQuery.length === 0;
-  const sig = `${spaces.length}|${activeFilter}|${
-      profiles.map((p) => `${p.id}:${p.name}`).join(',')}`;
+  const sig = `${spaces.length}|${activeFilter}`;
   if (sig === filterChipsSignature) {
     return;
   }
   filterChipsSignature = sig;
 
-  const defs: Array<{id: string, label: string, color?: string}> = [
+  const defs: Array<{id: string, label: string}> = [
     {id: 'all', label: '全部'},
     {id: 'running', label: '运行中'},
     {id: 'pinned', label: '已固定'},
   ];
-  if (profiles.length > 1) {
-    for (const p of profiles) {
-      defs.push({
-        id: `profile:${p.id}`,
-        label: p.name || p.id,
-        color:
-            ACCOUNT_COLORS[p.colorIndex % ACCOUNT_COLORS.length] || '#2f7df0',
-      });
-    }
-  }
   if (!defs.some((d) => d.id === activeFilter)) {
     activeFilter = 'all';
   }
@@ -676,12 +662,6 @@ function syncFilterBar(spaces: SpaceEntry[], profiles: ProfileEntry[]): void {
     btn.dataset['filter'] = def.id;
     btn.setAttribute('role', 'tab');
     btn.setAttribute('aria-selected', String(def.id === activeFilter));
-    if (def.color) {
-      const dot = document.createElement('span');
-      dot.className = 'filter-chip-dot';
-      dot.style.background = def.color;
-      btn.appendChild(dot);
-    }
     const text = document.createElement('span');
     text.textContent = def.label;
     btn.appendChild(text);
@@ -836,7 +816,8 @@ function spaceStatusTagInfo(space: SpaceEntry):
 }
 
 function syncSpaceCard(
-    card: HTMLElement, space: SpaceEntry, state: SpacesState): void {
+    card: HTMLElement, space: SpaceEntry, state: SpacesState,
+    sectionCount = (state.spaces || []).length): void {
   const isCurrent = space.id === state.currentSpaceId;
   const task = isTaskSpace(space);
   const agentActive = isAgentRunning(space);
@@ -844,8 +825,7 @@ function syncSpaceCard(
   const canCloseSingle =
       !space.pinned && space.windowOpen && state.spaces.length > 1;
 
-  const canReorder = (state.spaces || []).length > 1 && !isFiltered();
-  card.classList.toggle('reorderable', canReorder);
+  card.classList.toggle('reorderable', sectionCount > 1);
   card.classList.toggle('current', isCurrent);
   card.classList.toggle('pinned', space.pinned);
   card.classList.toggle('agent-running', agentActive);
@@ -1101,10 +1081,10 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   return card;
 }
 
-function buildNewSpaceCard(): HTMLElement {
+function buildNewSpaceCard(profileId = ''): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'new-space-card';
-  wrap.dataset['key'] = 'new';
+  wrap.dataset['key'] = profileId ? `new:${profileId}` : 'new';
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -1115,7 +1095,7 @@ function buildNewSpaceCard(): HTMLElement {
     // Two-phase zero-flash creation: create & pre-warm the new Space window
     // directly behind the current window at t = 0 while the "+" card zooms,
     // then promote it atomically on landing!
-    send('prepareNewSpace', ['']);
+    send('prepareNewSpace', [profileId]);
     zoomCardAndRun(btn, () => {
       send('commitNewSpace');
     }, 240);
@@ -1187,15 +1167,30 @@ function playFlip(prev: Map<string, DOMRect>): void {
   }
 }
 
-function currentCardOrderIds(): number[] {
+function currentCardOrderIds(scope: ParentNode = gridEl): number[] {
   const ids: number[] = [];
-  for (const card of gridEl.querySelectorAll<HTMLElement>('.card')) {
+  for (const card of scope.querySelectorAll<HTMLElement>('.card')) {
     const id = Number(card.dataset['id'] || 0);
     if (id > 0) {
       ids.push(id);
     }
   }
   return ids;
+}
+
+function commitSubsetOrder(newSubsetIds: number[]): void {
+  const allIds = (latestState.spaces || []).map((s) => s.id);
+  const subsetSet = new Set(newSubsetIds);
+  let cursor = 0;
+  const mergedIds = allIds.map((id) => {
+    if (!subsetSet.has(id) || cursor >= newSubsetIds.length) {
+      return id;
+    }
+    const nextId = newSubsetIds[cursor]!;
+    cursor += 1;
+    return nextId;
+  });
+  commitLocalAndRemoteOrder(mergedIds);
 }
 
 function sameIdOrder(a: number[], b: number[]): boolean {
@@ -1234,6 +1229,7 @@ function installDragToReorder(): void {
   interface DragSession {
     pointerId: number;
     card: HTMLElement;
+    hostGrid: HTMLElement;
     startX: number;
     startY: number;
     lastX: number;
@@ -1272,42 +1268,44 @@ function installDragToReorder(): void {
         `translate3d(${x}px, ${y}px, 0) scale(1.045) rotate(${tilt.toFixed(2)}deg)`;
   };
 
-  const restoreOriginalOrderWithFlip = (originalIds: number[]) => {
-    const cards = Array.from(gridEl.querySelectorAll<HTMLElement>('.card'));
-    const byId = new Map<number, HTMLElement>();
-    const before = new Map<string, DOMRect>();
-    for (const c of cards) {
-      const id = Number(c.dataset['id'] || 0);
-      if (id > 0) {
-        byId.set(id, c);
-        if (!c.classList.contains('drag-placeholder')) {
-          before.set(String(id), c.getBoundingClientRect());
+  const restoreOriginalOrderWithFlip =
+      (hostGrid: HTMLElement, originalIds: number[]) => {
+        const cards = Array.from(hostGrid.querySelectorAll<HTMLElement>('.card'));
+        const byId = new Map<number, HTMLElement>();
+        const before = new Map<string, DOMRect>();
+        for (const c of cards) {
+          const id = Number(c.dataset['id'] || 0);
+          if (id > 0) {
+            byId.set(id, c);
+            if (!c.classList.contains('drag-placeholder')) {
+              before.set(String(id), c.getBoundingClientRect());
+            }
+          }
         }
-      }
-    }
-    const newSpaceCard = gridEl.querySelector<HTMLElement>('.new-space-card');
-    for (const id of originalIds) {
-      const node = byId.get(id);
-      if (node) {
-        if (newSpaceCard) {
-          gridEl.insertBefore(node, newSpaceCard);
-        } else {
-          gridEl.appendChild(node);
+        const newSpaceCard =
+            hostGrid.querySelector<HTMLElement>('.new-space-card');
+        for (const id of originalIds) {
+          const node = byId.get(id);
+          if (node) {
+            if (newSpaceCard) {
+              hostGrid.insertBefore(node, newSpaceCard);
+            } else {
+              hostGrid.appendChild(node);
+            }
+          }
         }
-      }
-    }
-    playFlip(before);
-  };
+        playFlip(before);
+      };
 
   const trySwapAtPoint = (s: DragSession) => {
     const ghostCx = s.ghostX + s.ghostWidth * 0.5;
     const ghostCy = s.ghostY + s.ghostHeight * 0.5;
-    const gridRect = gridEl.getBoundingClientRect();
+    const gridRect = s.hostGrid.getBoundingClientRect();
     const gx = ghostCx - gridRect.left;
     const gy = ghostCy - gridRect.top;
 
     const siblings = Array.from(
-        gridEl.querySelectorAll<HTMLElement>('.card:not(.drag-placeholder)'));
+        s.hostGrid.querySelectorAll<HTMLElement>('.card:not(.drag-placeholder)'));
     let hitTarget: HTMLElement | null = null;
     for (const cand of siblings) {
       const left = cand.offsetLeft;
@@ -1416,11 +1414,11 @@ function installDragToReorder(): void {
     suppressClickUntil = Date.now() + 280;
 
     if (!commit) {
-      restoreOriginalOrderWithFlip(s.originalIds);
+      restoreOriginalOrderWithFlip(s.hostGrid, s.originalIds);
     }
 
     const destRect = s.card.getBoundingClientRect();
-    const newIds = currentCardOrderIds();
+    const newIds = currentCardOrderIds(s.hostGrid);
     const orderChanged = commit && !sameIdOrder(newIds, s.originalIds);
 
     let finalized = false;
@@ -1443,7 +1441,7 @@ function installDragToReorder(): void {
       session = null;
 
       if (orderChanged) {
-        commitLocalAndRemoteOrder(newIds);
+        commitSubsetOrder(newIds);
       }
       if (pendingDragState) {
         const nextState = pendingDragState;
@@ -1553,8 +1551,7 @@ function installDragToReorder(): void {
   gridEl.addEventListener('pointerdown', (e: PointerEvent) => {
     if (e.button !== 0 || zooming || leaveTimer || isDragging ||
         isDraggingTab || session ||
-        stageEl.classList.contains('clean-preview') || isFiltered() ||
-        (latestState.spaces || []).length <= 1) {
+        stageEl.classList.contains('clean-preview')) {
       return;
     }
     const target = e.target as HTMLElement | null;
@@ -1565,6 +1562,10 @@ function installDragToReorder(): void {
     if (!card || card.classList.contains('leaving')) {
       return;
     }
+    const hostGrid = card.closest<HTMLElement>('.grid');
+    if (!hostGrid || hostGrid.querySelectorAll('.card').length <= 1) {
+      return;
+    }
     if (target.closest(
             '.card-circle-btn, .clean-close-btn, .tab-count-badge, .card-profile-btn, .card-name, [contenteditable="true"]')) {
       return;
@@ -1573,6 +1574,7 @@ function installDragToReorder(): void {
     session = {
       pointerId: e.pointerId,
       card,
+      hostGrid,
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
@@ -1586,7 +1588,7 @@ function installDragToReorder(): void {
       ghostX: 0,
       ghostY: 0,
       tiltDeg: 0,
-      originalIds: currentCardOrderIds(),
+      originalIds: currentCardOrderIds(hostGrid),
       autoScrollRaf: 0,
       finishing: false,
     };
@@ -1611,7 +1613,11 @@ function installDragToReorder(): void {
     if (!card) {
       return;
     }
-    const cards = Array.from(gridEl.querySelectorAll<HTMLElement>('.card'));
+    const hostGrid = card.closest<HTMLElement>('.grid');
+    if (!hostGrid) {
+      return;
+    }
+    const cards = Array.from(hostGrid.querySelectorAll<HTMLElement>('.card'));
     const idx = cards.indexOf(card);
     const nextIdx = e.key === 'ArrowLeft' ? idx - 1 : idx + 1;
     if (idx < 0 || nextIdx < 0 || nextIdx >= cards.length) {
@@ -1628,7 +1634,7 @@ function installDragToReorder(): void {
     playFlip(before);
     const focusThumb = card.querySelector<HTMLElement>('.thumb');
     focusThumb?.focus();
-    commitLocalAndRemoteOrder(currentCardOrderIds());
+    commitSubsetOrder(currentCardOrderIds(hostGrid));
   });
 }
 
@@ -1795,11 +1801,12 @@ installPopoverTabDrag();
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
   const spaces = state.spaces || [];
+  const profiles = state.profiles || [];
   liveSpaceById.clear();
   for (const s of spaces) {
     liveSpaceById.set(s.id, s);
   }
-  syncFilterBar(spaces, state.profiles || []);
+  syncFilterBar(spaces);
   const visibleSpaces = spaces.filter(matchesSpaceFilter);
   countEl.textContent = isFiltered()
       ? `${visibleSpaces.length} / ${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`
@@ -1834,6 +1841,13 @@ function paintSpaces(
     }
   }
 
+  const existingSections = new Map<string, HTMLElement>();
+  for (const sec of gridEl.querySelectorAll<HTMLElement>('.profile-section')) {
+    const key = sec.dataset['sectionProfile'];
+    if (key !== undefined) {
+      existingSections.set(key, sec);
+    }
+  }
   const existingCards = new Map<string, HTMLElement>();
   for (const card of gridEl.querySelectorAll<HTMLElement>('.card')) {
     const id = card.dataset['id'];
@@ -1841,34 +1855,176 @@ function paintSpaces(
       existingCards.set(id, card);
     }
   }
-  let newCard = gridEl.querySelector<HTMLElement>('.new-space-card');
-  if (!newCard) {
-    newCard = buildNewSpaceCard();
+  const existingNewCards = new Map<string, HTMLElement>();
+  for (const nc of gridEl.querySelectorAll<HTMLElement>('.new-space-card')) {
+    const key = nc.dataset['key'];
+    if (key) {
+      existingNewCards.set(key, nc);
+    }
   }
 
-  const desiredNodes: HTMLElement[] = [];
-  const keepIds = new Set<string>();
-  for (const space of visibleSpaces) {
-    const idKey = String(space.id);
-    keepIds.add(idKey);
-    let card = existingCards.get(idKey);
-    if (card) {
-      card.classList.remove('leaving');
-      syncSpaceCard(card, space, state);
-    } else {
-      card = buildSpaceCard(space, state);
-    }
-    desiredNodes.push(card);
+  const distinctPids = new Set(spaces.map((s) => s.profileId).filter(Boolean));
+  const useProfileSections = profiles.length > 1 || distinctPids.size > 1;
+
+  interface SectionModel {
+    key: string;
+    profileId: string;
+    name: string;
+    colorIndex: number;
+    spaces: SpaceEntry[];
+    showHeader: boolean;
+    showNewCard: boolean;
   }
-  if (!isFiltered()) {
-    desiredNodes.push(newCard);
-  } else if (newCard.parentElement) {
-    newCard.remove();
+  const sections: SectionModel[] = [];
+
+  if (!useProfileSections) {
+    sections.push({
+      key: '__flat__',
+      profileId: '',
+      name: '',
+      colorIndex: 0,
+      spaces: visibleSpaces,
+      showHeader: false,
+      showNewCard: !isFiltered(),
+    });
+  } else {
+    const orderedProfiles: ProfileEntry[] = [...profiles];
+    const knownIds = new Set(orderedProfiles.map((p) => p.id));
+    for (const s of spaces) {
+      if (s.profileId && !knownIds.has(s.profileId)) {
+        knownIds.add(s.profileId);
+        orderedProfiles.push({
+          id: s.profileId,
+          name: s.profileName || s.profileId,
+          isDefault: false,
+          colorIndex: orderedProfiles.length,
+        });
+      }
+    }
+    for (const p of orderedProfiles) {
+      const secSpaces = visibleSpaces.filter((s) => s.profileId === p.id);
+      if (isFiltered() && secSpaces.length === 0) {
+        continue;
+      }
+      sections.push({
+        key: p.id,
+        profileId: p.id,
+        name: p.name || p.id,
+        colorIndex: p.colorIndex,
+        spaces: secSpaces,
+        showHeader: true,
+        showNewCard: !isFiltered(),
+      });
+    }
+  }
+
+  const keepCardIds = new Set<string>();
+  const keepNewKeys = new Set<string>();
+  const keepSectionKeys = new Set<string>();
+  const desiredSectionNodes: HTMLElement[] = [];
+
+  for (const sec of sections) {
+    keepSectionKeys.add(sec.key);
+    let secEl = existingSections.get(sec.key);
+    if (!secEl) {
+      secEl = document.createElement('section');
+      secEl.className = 'profile-section';
+      secEl.dataset['sectionProfile'] = sec.key;
+
+      const header = document.createElement('div');
+      header.className = 'profile-section-header';
+      const dot = document.createElement('span');
+      dot.className = 'profile-section-dot';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'profile-section-name';
+      const metaEl = document.createElement('span');
+      metaEl.className = 'profile-section-meta';
+      header.appendChild(dot);
+      header.appendChild(nameEl);
+      header.appendChild(metaEl);
+
+      const innerGrid = document.createElement('div');
+      innerGrid.className = 'grid';
+
+      secEl.appendChild(header);
+      secEl.appendChild(innerGrid);
+    }
+
+    const headerEl =
+        secEl.querySelector<HTMLElement>('.profile-section-header');
+    if (headerEl) {
+      headerEl.hidden = !sec.showHeader;
+      if (sec.showHeader) {
+        const dotEl =
+            headerEl.querySelector<HTMLElement>('.profile-section-dot');
+        if (dotEl) {
+          dotEl.style.background =
+              ACCOUNT_COLORS[sec.colorIndex % ACCOUNT_COLORS.length] || '#2f7df0';
+        }
+        const nameEl =
+            headerEl.querySelector<HTMLElement>('.profile-section-name');
+        if (nameEl && nameEl.textContent !== sec.name) {
+          nameEl.textContent = sec.name;
+        }
+        const metaEl =
+            headerEl.querySelector<HTMLElement>('.profile-section-meta');
+        const metaText = `${sec.spaces.length} 个空间 · 独立数据环境`;
+        if (metaEl && metaEl.textContent !== metaText) {
+          metaEl.textContent = metaText;
+        }
+      }
+    }
+
+    const innerGrid = secEl.querySelector<HTMLElement>('.grid')!;
+    const desiredChildren: HTMLElement[] = [];
+    for (const space of sec.spaces) {
+      const idKey = String(space.id);
+      keepCardIds.add(idKey);
+      let card = existingCards.get(idKey);
+      if (card) {
+        card.classList.remove('leaving');
+        syncSpaceCard(card, space, state, sec.spaces.length);
+      } else {
+        card = buildSpaceCard(space, state);
+        if (sec.spaces.length <= 1) {
+          card.classList.remove('reorderable');
+        }
+      }
+      desiredChildren.push(card);
+    }
+    if (sec.showNewCard) {
+      const newKey = sec.profileId ? `new:${sec.profileId}` : 'new';
+      keepNewKeys.add(newKey);
+      let newCard = existingNewCards.get(newKey);
+      if (!newCard) {
+        newCard = buildNewSpaceCard(sec.profileId);
+      }
+      desiredChildren.push(newCard);
+    }
+
+    for (let i = 0; i < desiredChildren.length; i += 1) {
+      const desired = desiredChildren[i]!;
+      const curAt = innerGrid.children[i] as HTMLElement | undefined;
+      if (curAt !== desired) {
+        innerGrid.insertBefore(desired, curAt || null);
+      }
+    }
+    desiredSectionNodes.push(secEl);
   }
 
   for (const [idKey, card] of existingCards) {
-    if (!keepIds.has(idKey)) {
+    if (!keepCardIds.has(idKey)) {
       card.remove();
+    }
+  }
+  for (const [newKey, nc] of existingNewCards) {
+    if (!keepNewKeys.has(newKey)) {
+      nc.remove();
+    }
+  }
+  for (const [secKey, secEl] of existingSections) {
+    if (!keepSectionKeys.has(secKey)) {
+      secEl.remove();
     }
   }
 
@@ -1878,8 +2034,8 @@ function paintSpaces(
 
   // Reconcile DOM order without detaching already-in-place nodes so CSS
   // animations (agent-running aurora, crossfade) never reset or flicker.
-  for (let i = 0; i < desiredNodes.length; i += 1) {
-    const desired = desiredNodes[i]!;
+  for (let i = 0; i < desiredSectionNodes.length; i += 1) {
+    const desired = desiredSectionNodes[i]!;
     const currentAtIndex = gridEl.children[i] as HTMLElement | undefined;
     if (currentAtIndex !== desired) {
       gridEl.insertBefore(desired, currentAtIndex || null);
@@ -2081,6 +2237,13 @@ emptyResetBtn.addEventListener('click', () => {
   activeFilter = 'all';
   filterChipsSignature = '';
   paintSpaces(latestState, null);
+});
+
+newProfileBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openAccountPopover(newProfileBtn, 0, '');
+  accountCreateRow.classList.add('editing');
+  accountNameInput.focus();
 });
 
 undoToastBtn.addEventListener('click', () => {

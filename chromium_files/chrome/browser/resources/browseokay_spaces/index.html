@@ -90,11 +90,15 @@
           <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
       </div>
-      <div class="filter-chips" id="filterChips" role="tablist" aria-label="空间筛选"></div>
+      <div class="filter-chips" id="filterChips" role="tablist" aria-label="空间状态筛选"></div>
+      <button class="new-profile-btn" id="newProfileBtn" type="button" title="新建独立浏览器资料（Cookie 与账号完全隔离）">
+        <svg class="icon" aria-hidden="true"><use href="#i-user-plus"></use></svg>
+        <span>新建资料</span>
+      </button>
     </div>
 
     <main class="canvas">
-      <div class="grid" id="grid"></div>
+      <div class="sections-root" id="grid"></div>
       <div class="empty-filter-state" id="emptyFilterState" hidden>
         <p class="empty-filter-text" id="emptyFilterText">没有匹配的空间</p>
         <button class="empty-reset-btn" id="emptyResetBtn" type="button">清除筛选</button>
@@ -102,12 +106,28 @@
     </main>
 
     <footer class="bottom-hint">
-      <button class="hint-pill" id="cycleSpaceBtn" type="button" title="快速切换空间">
-        <svg class="icon kb-icon" aria-hidden="true"><use href="#i-keyboard"></use></svg>
-        <span>按</span>
-        <kbd>⌥⇥</kbd>
-        <span>快速切换空间</span>
-      </button>
+      <div class="hint-bar" role="group" aria-label="空间快捷键提示">
+        <button class="hint-item hint-action" id="cycleSpaceBtn" type="button" title="点击或按 ⌥⇥ 切换到下一个空间（⌥⇧⇥ 切上一个）">
+          <svg class="icon kb-icon" aria-hidden="true"><use href="#i-keyboard"></use></svg>
+          <kbd>⌥⇥</kbd>
+          <span>切换空间</span>
+        </button>
+        <span class="hint-sep" aria-hidden="true"></span>
+        <span class="hint-item" title="在任意页面随时按 ⌘⇧S 打开或关闭空间总览">
+          <kbd>⌘⇧S</kbd>
+          <span>总览开关</span>
+        </span>
+        <span class="hint-sep" aria-hidden="true"></span>
+        <span class="hint-item" title="在总览页按 ⌘1–9 直接打开第 1–9 个空间">
+          <kbd>⌘1–9</kbd>
+          <span>直达空间</span>
+        </span>
+        <span class="hint-sep hint-extra" aria-hidden="true"></span>
+        <span class="hint-item hint-extra" title="方向键选择卡片，回车打开，⌥←/→ 调序">
+          <kbd>←→</kbd>
+          <span>选择</span>
+        </span>
+      </div>
     </footer>
   </div>
 
