@@ -169,6 +169,7 @@ class SpaceService {
   void CloseSpaceWithUndo(int space_id);
   int UndoLastCloseSpaces(BrowserWindowInterface* host_browser);
   UndoCloseInfo GetUndoCloseInfo() const;
+  UndoCloseInfo GetUndoCloseInfoForProfile(const std::string& profile_id) const;
   bool MoveTabsToSpace(BrowserWindowInterface* host_browser,
                        int source_space_id,
                        const std::vector<int>& tab_indices,

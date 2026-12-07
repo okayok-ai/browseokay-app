@@ -1403,7 +1403,7 @@ function installDragToReorder(): void {
       s.ghostHeight = startRect.height;
 
       const ghost = s.card.cloneNode(true) as HTMLElement;
-      ghost.classList.remove('current', 'reorderable', 'leaving');
+      ghost.classList.remove('current', 'reorderable', 'leaving', 'kbd-focused');
       ghost.classList.add('drag-ghost');
       ghost.style.width = `${startRect.width}px`;
       ghost.style.height = `${startRect.height}px`;
@@ -2251,9 +2251,6 @@ document.addEventListener('keydown', (event) => {
     } else {
       send('hideSpaces');
     }
-  } else if (event.altKey && event.code === 'KeyS') {
-    event.preventDefault();
-    send('cycleSpace');
   } else if (((event.metaKey || event.ctrlKey) &&
               event.key.toLowerCase() === 'n') ||
              (!event.metaKey && !event.ctrlKey && !event.altKey &&

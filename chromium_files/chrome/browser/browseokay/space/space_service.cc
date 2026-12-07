@@ -3004,6 +3004,18 @@ UndoCloseInfo SpaceService::GetUndoCloseInfo() const {
   return info;
 }
 
+UndoCloseInfo SpaceService::GetUndoCloseInfoForProfile(
+    const std::string& profile_id) const {
+  if (last_closed_spaces_.empty()) {
+    return {};
+  }
+  if (!profile_id.empty() && !last_closed_spaces_.front().profile_id.empty() &&
+      last_closed_spaces_.front().profile_id != profile_id) {
+    return {};
+  }
+  return GetUndoCloseInfo();
+}
+
 int SpaceService::UndoLastCloseSpaces(BrowserWindowInterface* host_browser) {
   if (last_closed_spaces_.empty()) {
     return 0;

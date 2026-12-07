@@ -297,7 +297,8 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
       }
     }
 
-    const UndoCloseInfo undo = service->GetUndoCloseInfo();
+    const UndoCloseInfo undo =
+        service->GetUndoCloseInfoForProfile(profile_meta.id);
 
     base::DictValue state;
     state.Set("spaces", std::move(list));
@@ -438,6 +439,8 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
   void HandleFocusProfileWindow(const base::ListValue& args) {
     const std::string profile_id = StringArg(args, 0);
     if (!profile_id.empty()) {
+      SpaceService::GetInstance()->HideSpacesManager(GetBrowser(),
+                                                     /*animate=*/false);
       SpaceService::GetInstance()->FocusProfileWindow(profile_id);
     }
   }
