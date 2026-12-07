@@ -57,7 +57,6 @@ namespace browseokay {
 namespace {
 
 constexpr char kSyncApiUrl[] = "https://browseokay.okayok.ai/api/sync";
-constexpr size_t kMaxSyncResponseBytes = 8 * 1024 * 1024;
 constexpr int kMaxBookmarksExported = 5000;
 constexpr int kMaxHistoryItems = 300;
 constexpr int kMaxReadingListItems = 1000;
@@ -554,13 +553,12 @@ void BrowseokaySyncService::DoSyncWithToken(base::WeakPtr<Profile> profile,
                                                  kSyncTrafficAnnotation);
   loader->SetTimeoutDuration(base::Seconds(20));
   auto* raw = loader.get();
-  raw->DownloadToString(
+  raw->DownloadToStringOfUnboundedSizeUntilCrashAndDie(
       factory.get(),
       base::BindOnce(&BrowseokaySyncService::OnPullResponse,
                      weak_factory_.GetWeakPtr(),
                      resolved ? resolved->GetWeakPtr() : base::WeakPtr<Profile>(),
-                     std::move(token), std::move(loader)),
-      kMaxSyncResponseBytes);
+                     std::move(token), std::move(loader)));
 }
 
 void BrowseokaySyncService::OnPullResponse(
