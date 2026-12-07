@@ -218,7 +218,7 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
 }
 
 bool AmbientEffectsEnabled() {
-  return LocalBool(kAmbientEffectsEnabledPref);
+  return true;
 }
 
 void SetAmbientEffectsEnabled(bool enabled) {
@@ -234,7 +234,7 @@ void SetAgentSpriteEnabled(bool enabled) {
 }
 
 bool AgentCursorFloatEnabled() {
-  return LocalBool(kAgentCursorFloatEnabledPref);
+  return true;
 }
 
 void SetAgentCursorFloatEnabled(bool enabled) {
@@ -242,7 +242,7 @@ void SetAgentCursorFloatEnabled(bool enabled) {
 }
 
 bool TaskRingSpinEnabled() {
-  return LocalBool(kTaskRingSpinEnabledPref);
+  return true;
 }
 
 void SetTaskRingSpinEnabled(bool enabled) {

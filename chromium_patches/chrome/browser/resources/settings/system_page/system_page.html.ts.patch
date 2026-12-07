@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/system_page/system_page.html.ts b/chrome/browser/resources/settings/system_page/system_page.html.ts
-index 55d344cd54754..2116627fd71ba 100644
+index 55d344cd54754..b270c06478678 100644
 --- a/chrome/browser/resources/settings/system_page/system_page.html.ts
 +++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
-@@ -137,6 +137,39 @@ export function getHtml(this: SettingsSystemPageElement) {
+@@ -137,6 +137,24 @@ export function getHtml(this: SettingsSystemPageElement) {
      </relaunch-confirmation-dialog>
    ` : ''}
  </settings-section>
@@ -13,25 +13,10 @@ index 55d344cd54754..2116627fd71ba 100644
 +      pref-key="browseokay.agent_channel.enabled"
 +      label="$i18n{allowLocalAgentLabel}">
 +  </settings-toggle-button>
-+  <settings-toggle-button class="hr" id="animateAmbient"
-+      pref-key="browseokay.ambient_effects.enabled"
-+      label="$i18n{animateAmbientLabel}"
-+      sub-label="$i18n{animateAmbientDesc}">
-+  </settings-toggle-button>
 +  <settings-toggle-button class="hr" id="showAgentCursor"
 +      pref-key="browseokay.agent_sprite.enabled"
 +      label="$i18n{showAgentCursorLabel}"
 +      sub-label="$i18n{showAgentCursorDesc}">
-+  </settings-toggle-button>
-+  <settings-toggle-button class="hr" id="floatAgentCursor"
-+      pref-key="browseokay.agent_cursor_float.enabled"
-+      label="$i18n{floatAgentCursorLabel}"
-+      sub-label="$i18n{floatAgentCursorDesc}">
-+  </settings-toggle-button>
-+  <settings-toggle-button class="hr" id="spinTaskRing"
-+      pref-key="browseokay.task_ring_spin.enabled"
-+      label="$i18n{spinTaskRingLabel}"
-+      sub-label="$i18n{spinTaskRingDesc}">
 +  </settings-toggle-button>
 +  <settings-toggle-button class="hr" id="glassFrame"
 +      pref-key="browseokay.glass_frame.enabled"
