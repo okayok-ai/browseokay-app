@@ -13,8 +13,10 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -109,26 +111,41 @@ constexpr net::NetworkTrafficAnnotationTag kAccountTrafficAnnotation =
           "Only runs when the user explicitly signs into a Browseokay account."
       })");
 
-PrefService* LocalState() {
-  return g_browser_process ? g_browser_process->local_state() : nullptr;
-}
-
-std::string ReadLocalString(const char* key) {
-  PrefService* prefs = LocalState();
-  return prefs ? prefs->GetString(key) : std::string();
-}
-
-void WriteLocalString(const char* key, const std::string& val) {
-  if (PrefService* prefs = LocalState()) {
-    prefs->SetString(key, val);
-  }
-}
-
 Profile* ResolveTargetProfile(Profile* profile) {
   if (profile) {
     return profile->GetOriginalProfile();
   }
   return ProfileManager::GetLastUsedProfileIfLoaded();
+}
+
+std::string ProfileIdFor(Profile* profile) {
+  Profile* resolved = ResolveTargetProfile(profile);
+  return resolved ? resolved->GetPath().BaseName().AsUTF8Unsafe()
+                  : std::string();
+}
+
+PrefService* ProfilePrefs(Profile* profile) {
+  Profile* resolved = ResolveTargetProfile(profile);
+  if (!resolved) {
+    return nullptr;
+  }
+  EnsureProfileAccountMigrated(resolved);
+  return resolved->GetPrefs();
+}
+
+std::string ReadProfileString(Profile* profile, const char* key) {
+  PrefService* prefs = ProfilePrefs(profile);
+  return prefs && prefs->FindPreference(key) ? prefs->GetString(key)
+                                             : std::string();
+}
+
+void WriteProfileString(Profile* profile,
+                        const char* key,
+                        const std::string& val) {
+  PrefService* prefs = ProfilePrefs(profile);
+  if (prefs && prefs->FindPreference(key)) {
+    prefs->SetString(key, val);
+  }
 }
 
 scoped_refptr<network::SharedURLLoaderFactory> UrlLoaderFactoryFor(
@@ -154,6 +171,7 @@ base::DictValue AccountState::ToDict() const {
   base::DictValue d;
   d.Set("signedIn", signed_in);
   d.Set("busy", busy);
+  d.Set("profileId", profile_id);
   d.Set("userId", user_id);
   d.Set("name", name);
   d.Set("email", email);
@@ -181,22 +199,34 @@ void BrowseokayAccountService::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
-AccountState BrowseokayAccountService::GetState() const {
+AccountState BrowseokayAccountService::GetState(Profile* profile) const {
+  Profile* target = ResolveTargetProfile(profile);
   AccountState s;
-  s.signed_in = AccountSignedIn();
-  s.busy = busy_;
-  s.user_id = ReadLocalString(kAccountUserIdPref);
-  s.name = ReadLocalString(kAccountNamePref);
-  s.email = ReadLocalString(kAccountEmailPref);
-  s.avatar_url = ReadLocalString(kAccountAvatarUrlPref);
-  s.avatar_data = ReadLocalString(kAccountAvatarDataPref);
-  s.plan = ReadLocalString(kAccountPlanPref);
-  s.error = last_error_;
+  s.profile_id = ProfileIdFor(target);
+  if (!target) {
+    return s;
+  }
+  auto it = runtime_by_profile_.find(s.profile_id);
+  s.signed_in = AccountSignedIn(target);
+  s.busy = it != runtime_by_profile_.end() && it->second.busy;
+  s.user_id = ReadProfileString(target, kAccountUserIdPref);
+  s.name = ReadProfileString(target, kAccountNamePref);
+  s.email = ReadProfileString(target, kAccountEmailPref);
+  s.avatar_url = ReadProfileString(target, kAccountAvatarUrlPref);
+  s.avatar_data = ReadProfileString(target, kAccountAvatarDataPref);
+  s.plan = ReadProfileString(target, kAccountPlanPref);
+  s.error = it != runtime_by_profile_.end() ? it->second.last_error
+                                            : std::string();
   return s;
 }
 
-gfx::Image BrowseokayAccountService::GetAvatarImage() const {
-  const std::string data_url = ReadLocalString(kAccountAvatarDataPref);
+bool BrowseokayAccountService::IsSignedIn(Profile* profile) const {
+  return AccountSignedIn(ResolveTargetProfile(profile));
+}
+
+gfx::Image BrowseokayAccountService::GetAvatarImage(Profile* profile) const {
+  const std::string data_url =
+      ReadProfileString(profile, kAccountAvatarDataPref);
   const size_t comma = data_url.find(',');
   if (comma == std::string::npos ||
       !data_url.starts_with("data:image/")) {
@@ -225,8 +255,23 @@ gfx::Image BrowseokayAccountService::GetAvatarImage() const {
   return gfx::Image::CreateFrom1xBitmap(bitmap);
 }
 
-void BrowseokayAccountService::NotifyObservers() {
-  const AccountState state = GetState();
+void BrowseokayAccountService::SetBusy(Profile* profile, bool busy) {
+  const std::string pid = ProfileIdFor(profile);
+  if (!pid.empty()) {
+    runtime_by_profile_[pid].busy = busy;
+  }
+}
+
+void BrowseokayAccountService::SetError(Profile* profile,
+                                        const std::string& error) {
+  const std::string pid = ProfileIdFor(profile);
+  if (!pid.empty()) {
+    runtime_by_profile_[pid].last_error = error;
+  }
+}
+
+void BrowseokayAccountService::NotifyObservers(Profile* profile) {
+  const AccountState state = GetState(profile);
   for (Observer& obs : observers_) {
     obs.OnAccountChanged(state);
   }
@@ -238,7 +283,7 @@ void BrowseokayAccountService::StartSignIn(Profile* profile) {
   if (!target) {
     return;
   }
-  last_error_.clear();
+  SetError(target, "");
   NavigateParams params(
       target, GURL(IsChineseLocale() ? kSignInUrlZh : kSignInUrlEn),
       ui::PAGE_TRANSITION_LINK);
@@ -263,31 +308,33 @@ void BrowseokayAccountService::OpenAccountPage(Profile* profile,
 }
 
 void BrowseokayAccountService::GetBearerToken(
+    Profile* profile,
     base::OnceCallback<void(std::string)> done) {
-  DecryptStoredToken(std::move(done));
+  DecryptStoredToken(profile, std::move(done));
 }
 
 void BrowseokayAccountService::HandleAuthCallbackUrl(Profile* profile,
                                                      const GURL& url) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
   std::string code;
   if (!url.is_valid() || !net::GetValueForKeyInQuery(url, "code", &code) ||
       code.empty()) {
-    last_error_ = "Missing auth callback code";
-    NotifyObservers();
+    SetError(target, "Missing auth callback code");
+    NotifyObservers(target);
     return;
   }
 
-  auto factory = UrlLoaderFactoryFor(profile);
+  auto factory = UrlLoaderFactoryFor(target);
   if (!factory) {
-    last_error_ = "Network stack unavailable";
-    NotifyObservers();
+    SetError(target, "Network stack unavailable");
+    NotifyObservers(target);
     return;
   }
 
-  busy_ = true;
-  last_error_.clear();
-  NotifyObservers();
+  SetBusy(target, true);
+  SetError(target, "");
+  NotifyObservers(target);
 
   auto request = std::make_unique<network::ResourceRequest>();
   request->url = GURL(kHandoffApiUrl);
@@ -304,7 +351,6 @@ void BrowseokayAccountService::HandleAuthCallbackUrl(Profile* profile,
   loader->AttachStringForUpload(body_json, "application/json");
   loader->SetAllowHttpErrorResults(true);
   loader->SetTimeoutDuration(base::Seconds(15));
-  Profile* target = ResolveTargetProfile(profile);
   base::WeakPtr<Profile> weak_profile =
       target ? target->GetWeakPtr() : base::WeakPtr<Profile>();
   auto* raw = loader.get();
@@ -325,19 +371,20 @@ void BrowseokayAccountService::OnHandoffResponse(
           ? loader->ResponseInfo()->headers->response_code()
           : 0;
   if (!body) {
-    busy_ = false;
-    last_error_ = "Failed to redeem sign-in handoff";
-    NotifyObservers();
+    SetBusy(profile.get(), false);
+    SetError(profile.get(), "Failed to redeem sign-in handoff");
+    NotifyObservers(profile.get());
     return;
   }
 
   std::optional<base::DictValue> json =
       base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC);
   if (!json) {
-    busy_ = false;
-    last_error_ = response_code >= 400 ? "Sign-in code rejected or expired"
-                                       : "Invalid handoff response";
-    NotifyObservers();
+    SetBusy(profile.get(), false);
+    SetError(profile.get(), response_code >= 400
+                                ? "Sign-in code rejected or expired"
+                                : "Invalid handoff response");
+    NotifyObservers(profile.get());
     return;
   }
 
@@ -349,10 +396,11 @@ void BrowseokayAccountService::OnHandoffResponse(
     token = FindOptionalString(*json, "token");
   }
   if (token.empty() || response_code >= 400) {
-    busy_ = false;
+    SetBusy(profile.get(), false);
     std::string msg = FindOptionalString(*json, "message");
-    last_error_ = msg.empty() ? "Sign-in code rejected or expired" : msg;
-    NotifyObservers();
+    SetError(profile.get(),
+             msg.empty() ? "Sign-in code rejected or expired" : msg);
+    NotifyObservers(profile.get());
     return;
   }
 
@@ -362,12 +410,13 @@ void BrowseokayAccountService::OnHandoffResponse(
 void BrowseokayAccountService::FetchSessionWithToken(Profile* profile,
                                                      std::string token,
                                                      bool from_handoff) {
-  auto factory = UrlLoaderFactoryFor(profile);
+  Profile* target = ResolveTargetProfile(profile);
+  auto factory = UrlLoaderFactoryFor(target);
   if (!factory) {
     if (from_handoff) {
-      busy_ = false;
-      last_error_ = "Network stack unavailable";
-      NotifyObservers();
+      SetBusy(target, false);
+      SetError(target, "Network stack unavailable");
+      NotifyObservers(target);
     }
     return;
   }
@@ -382,7 +431,6 @@ void BrowseokayAccountService::FetchSessionWithToken(Profile* profile,
                                                  kAccountTrafficAnnotation);
   loader->SetAllowHttpErrorResults(true);
   loader->SetTimeoutDuration(base::Seconds(15));
-  Profile* target = ResolveTargetProfile(profile);
   base::WeakPtr<Profile> weak_profile =
       target ? target->GetWeakPtr() : base::WeakPtr<Profile>();
   auto* raw = loader.get();
@@ -407,13 +455,13 @@ void BrowseokayAccountService::OnSessionResponse(
 
   if (!body) {
     if (response_code == net::HTTP_UNAUTHORIZED) {
-      ClearStoredAccount();
+      ClearStoredAccount(profile.get());
       return;
     }
     if (from_handoff) {
-      busy_ = false;
-      last_error_ = "Failed to load user profile";
-      NotifyObservers();
+      SetBusy(profile.get(), false);
+      SetError(profile.get(), "Failed to load user profile");
+      NotifyObservers(profile.get());
     }
     return;
   }
@@ -429,12 +477,12 @@ void BrowseokayAccountService::OnSessionResponse(
 
   if (!user) {
     if (!from_handoff || response_code == net::HTTP_UNAUTHORIZED) {
-      ClearStoredAccount();
+      ClearStoredAccount(profile.get());
       return;
     }
-    busy_ = false;
-    last_error_ = "Session did not include a user profile";
-    NotifyObservers();
+    SetBusy(profile.get(), false);
+    SetError(profile.get(), "Session did not include a user profile");
+    NotifyObservers(profile.get());
     return;
   }
 
@@ -443,28 +491,33 @@ void BrowseokayAccountService::OnSessionResponse(
   std::string email = FindOptionalString(*user, "email");
   std::string avatar_url = FindOptionalString(*user, "image");
 
-  std::string prev_avatar_url = ReadLocalString(kAccountAvatarUrlPref);
+  Profile* target = ResolveTargetProfile(profile.get());
+  std::string prev_avatar_url =
+      ReadProfileString(target, kAccountAvatarUrlPref);
 
   if (!from_handoff) {
-    WriteLocalString(kAccountUserIdPref, user_id);
-    WriteLocalString(kAccountNamePref, name);
-    WriteLocalString(kAccountEmailPref, email);
-    WriteLocalString(kAccountAvatarUrlPref, avatar_url);
-    if (avatar_url.empty() || avatar_url != prev_avatar_url) {
-      WriteLocalString(kAccountAvatarDataPref, "");
+    WriteProfileString(target, kAccountUserIdPref, user_id);
+    if (!user_id.empty()) {
+      WriteProfileString(target, kAccountLastUserIdPref, user_id);
     }
-    SetAccountSignedIn(true);
-    busy_ = false;
-    last_error_.clear();
-    NotifyObservers();
-    FetchAvatarIfNeeded(profile.get(), avatar_url);
+    WriteProfileString(target, kAccountNamePref, name);
+    WriteProfileString(target, kAccountEmailPref, email);
+    WriteProfileString(target, kAccountAvatarUrlPref, avatar_url);
+    if (avatar_url.empty() || avatar_url != prev_avatar_url) {
+      WriteProfileString(target, kAccountAvatarDataPref, "");
+    }
+    SetAccountSignedIn(target, true);
+    SetBusy(target, false);
+    SetError(target, "");
+    NotifyObservers(target);
+    FetchAvatarIfNeeded(target, avatar_url);
     return;
   }
 
   if (!g_browser_process || !g_browser_process->os_crypt_async()) {
-    busy_ = false;
-    last_error_ = "OSCrypt service unavailable";
-    NotifyObservers();
+    SetBusy(target, false);
+    SetError(target, "OSCrypt service unavailable");
+    NotifyObservers(target);
     return;
   }
 
@@ -484,47 +537,118 @@ void BrowseokayAccountService::PersistTokenAndFinishSignIn(
     std::string avatar_url,
     scoped_refptr<os_crypt_async::Encryptor> encryptor) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  busy_ = false;
+  Profile* target = ResolveTargetProfile(profile.get());
+  if (!target) {
+    return;
+  }
+  SetBusy(target, false);
   if (!encryptor) {
-    last_error_ = "Failed to acquire OS encryptor";
-    NotifyObservers();
+    SetError(target, "Failed to acquire OS encryptor");
+    NotifyObservers(target);
+    return;
+  }
+
+  // Isolate accounts per Profile: if this Profile is currently bound to (or
+  // previously belonged to) a different user_id, create a clean multi-profile
+  // instead of mixing Account A's local bookmarks/history into Account B.
+  const std::string active_uid = ReadProfileString(target, kAccountUserIdPref);
+  const std::string last_uid =
+      ReadProfileString(target, kAccountLastUserIdPref);
+  const std::string prev_uid = !active_uid.empty() ? active_uid : last_uid;
+  if (!prev_uid.empty() && !user_id.empty() && prev_uid != user_id &&
+      g_browser_process && g_browser_process->profile_manager()) {
+    SetError(target, "");
+    NotifyObservers(target);
+    const std::string display =
+        !name.empty() ? name : (!email.empty() ? email : "Account");
+    ProfileManager::CreateMultiProfileAsync(
+        base::UTF8ToUTF16(display), /*icon_index=*/0, /*is_hidden=*/false,
+        base::BindOnce(&BrowseokayAccountService::OnIsolationProfileCreated,
+                       weak_factory_.GetWeakPtr(), std::move(token),
+                       std::move(user_id), std::move(name), std::move(email),
+                       std::move(avatar_url), std::move(encryptor)));
+    return;
+  }
+
+  FinishSignInOnProfile(target, std::move(token), std::move(user_id),
+                        std::move(name), std::move(email),
+                        std::move(avatar_url), std::move(encryptor));
+}
+
+void BrowseokayAccountService::OnIsolationProfileCreated(
+    std::string token,
+    std::string user_id,
+    std::string name,
+    std::string email,
+    std::string avatar_url,
+    scoped_refptr<os_crypt_async::Encryptor> encryptor,
+    Profile* new_profile) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (!new_profile) {
+    return;
+  }
+  FinishSignInOnProfile(new_profile, std::move(token), std::move(user_id),
+                        std::move(name), std::move(email),
+                        std::move(avatar_url), std::move(encryptor));
+  SpaceService::GetInstance()->CreateUserSpace(new_profile);
+}
+
+void BrowseokayAccountService::FinishSignInOnProfile(
+    Profile* profile,
+    std::string token,
+    std::string user_id,
+    std::string name,
+    std::string email,
+    std::string avatar_url,
+    scoped_refptr<os_crypt_async::Encryptor> encryptor) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !encryptor) {
     return;
   }
   std::optional<std::vector<uint8_t>> cipher = encryptor->EncryptString(token);
   if (!cipher) {
-    last_error_ = "Failed to encrypt session token";
-    NotifyObservers();
+    SetBusy(target, false);
+    SetError(target, "Failed to encrypt session token");
+    NotifyObservers(target);
     return;
   }
-  const std::string prev_avatar_url = ReadLocalString(kAccountAvatarUrlPref);
-  WriteLocalString(kAccountTokenEncryptedPref, base::Base64Encode(*cipher));
-  WriteLocalString(kAccountUserIdPref, user_id);
-  WriteLocalString(kAccountNamePref, name);
-  WriteLocalString(kAccountEmailPref, email);
-  WriteLocalString(kAccountAvatarUrlPref, avatar_url);
-  if (avatar_url.empty() || avatar_url != prev_avatar_url) {
-    WriteLocalString(kAccountAvatarDataPref, "");
+  const std::string prev_avatar_url =
+      ReadProfileString(target, kAccountAvatarUrlPref);
+  WriteProfileString(target, kAccountTokenEncryptedPref,
+                     base::Base64Encode(*cipher));
+  WriteProfileString(target, kAccountUserIdPref, user_id);
+  if (!user_id.empty()) {
+    WriteProfileString(target, kAccountLastUserIdPref, user_id);
   }
-  WriteLocalString(kAccountPlanPref, "");
-  SetAccountSignedIn(true);
-  last_error_.clear();
-  NotifyObservers();
-  FetchAvatarIfNeeded(profile.get(), avatar_url);
-  BrowseokaySyncService::GetInstance()->OnSignedIn(profile.get());
+  WriteProfileString(target, kAccountNamePref, name);
+  WriteProfileString(target, kAccountEmailPref, email);
+  WriteProfileString(target, kAccountAvatarUrlPref, avatar_url);
+  if (avatar_url.empty() || avatar_url != prev_avatar_url) {
+    WriteProfileString(target, kAccountAvatarDataPref, "");
+  }
+  WriteProfileString(target, kAccountPlanPref, "");
+  SetAccountSignedIn(target, true);
+  SetBusy(target, false);
+  SetError(target, "");
+  NotifyObservers(target);
+  FetchAvatarIfNeeded(target, avatar_url);
+  BrowseokaySyncService::GetInstance()->OnSignedIn(target);
 }
 
 void BrowseokayAccountService::FetchAvatarIfNeeded(
     Profile* profile,
     const std::string& avatar_url) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (avatar_url.empty() || !avatar_url.starts_with("https://")) {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || avatar_url.empty() || !avatar_url.starts_with("https://")) {
     return;
   }
-  if (avatar_url == ReadLocalString(kAccountAvatarUrlPref) &&
-      !ReadLocalString(kAccountAvatarDataPref).empty()) {
+  if (avatar_url == ReadProfileString(target, kAccountAvatarUrlPref) &&
+      !ReadProfileString(target, kAccountAvatarDataPref).empty()) {
     return;
   }
-  auto factory = UrlLoaderFactoryFor(profile);
+  auto factory = UrlLoaderFactoryFor(target);
   if (!factory) {
     return;
   }
@@ -544,17 +668,20 @@ void BrowseokayAccountService::FetchAvatarIfNeeded(
   raw->DownloadToString(
       factory.get(),
       base::BindOnce(&BrowseokayAccountService::OnAvatarDownloaded,
-                     weak_factory_.GetWeakPtr(), avatar_url, std::move(loader)),
+                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                     avatar_url, std::move(loader)),
       256 * 1024);
 }
 
 void BrowseokayAccountService::OnAvatarDownloaded(
+    base::WeakPtr<Profile> profile,
     std::string expected_url,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!AccountSignedIn() || !body || body->empty() ||
-      expected_url != ReadLocalString(kAccountAvatarUrlPref)) {
+  Profile* target = ResolveTargetProfile(profile.get());
+  if (!target || !AccountSignedIn(target) || !body || body->empty() ||
+      expected_url != ReadProfileString(target, kAccountAvatarUrlPref)) {
     return;
   }
   const std::string mime = DetectImageMime(*body);
@@ -563,30 +690,36 @@ void BrowseokayAccountService::OnAvatarDownloaded(
   }
   const std::string encoded =
       "data:" + mime + ";base64," + base::Base64Encode(*body);
-  WriteLocalString(kAccountAvatarDataPref, encoded);
-  NotifyObservers();
+  WriteProfileString(target, kAccountAvatarDataPref, encoded);
+  NotifyObservers(target);
 }
 
 void BrowseokayAccountService::DecryptStoredToken(
+    Profile* profile,
     base::OnceCallback<void(std::string)> done) {
-  const std::string encoded = ReadLocalString(kAccountTokenEncryptedPref);
-  if (encoded.empty() || !g_browser_process ||
+  Profile* target = ResolveTargetProfile(profile);
+  const std::string encoded =
+      ReadProfileString(target, kAccountTokenEncryptedPref);
+  if (!target || encoded.empty() || !g_browser_process ||
       !g_browser_process->os_crypt_async()) {
     std::move(done).Run(std::string());
     return;
   }
   g_browser_process->os_crypt_async()->GetInstance(base::BindOnce(
       &BrowseokayAccountService::OnEncryptorForDecrypt,
-      weak_factory_.GetWeakPtr(), std::move(done)));
+      weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(done)));
 }
 
 void BrowseokayAccountService::OnEncryptorForDecrypt(
+    base::WeakPtr<Profile> profile,
     base::OnceCallback<void(std::string)> done,
     scoped_refptr<os_crypt_async::Encryptor> encryptor) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  const std::string encoded = ReadLocalString(kAccountTokenEncryptedPref);
+  Profile* target = ResolveTargetProfile(profile.get());
+  const std::string encoded =
+      ReadProfileString(target, kAccountTokenEncryptedPref);
   std::optional<std::vector<uint8_t>> raw = base::Base64Decode(encoded);
-  if (!encryptor || !raw) {
+  if (!target || !encryptor || !raw) {
     std::move(done).Run(std::string());
     return;
   }
@@ -596,18 +729,19 @@ void BrowseokayAccountService::OnEncryptorForDecrypt(
 
 void BrowseokayAccountService::RefreshSession(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!AccountSignedIn()) {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !AccountSignedIn(target)) {
     return;
   }
-  Profile* target = ResolveTargetProfile(profile);
-  DecryptStoredToken(base::BindOnce(
-      &BrowseokayAccountService::DoRefreshWithToken, weak_factory_.GetWeakPtr(),
-      target ? target->GetWeakPtr() : base::WeakPtr<Profile>()));
+  DecryptStoredToken(target, base::BindOnce(
+                                 &BrowseokayAccountService::DoRefreshWithToken,
+                                 weak_factory_.GetWeakPtr(),
+                                 target->GetWeakPtr()));
 }
 
 void BrowseokayAccountService::DoRefreshWithToken(base::WeakPtr<Profile> profile,
                                                   std::string token) {
-  if (token.empty()) {
+  if (!profile || token.empty()) {
     return;
   }
   BrowseokaySyncService::GetInstance()->EnsurePeriodicSync(profile.get());
@@ -617,9 +751,13 @@ void BrowseokayAccountService::DoRefreshWithToken(base::WeakPtr<Profile> profile
 void BrowseokayAccountService::SignOut(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   Profile* target = ResolveTargetProfile(profile);
-  DecryptStoredToken(base::BindOnce(
-      &BrowseokayAccountService::DoSignOutWithToken, weak_factory_.GetWeakPtr(),
-      target ? target->GetWeakPtr() : base::WeakPtr<Profile>()));
+  if (!target) {
+    return;
+  }
+  DecryptStoredToken(target, base::BindOnce(
+                                 &BrowseokayAccountService::DoSignOutWithToken,
+                                 weak_factory_.GetWeakPtr(),
+                                 target->GetWeakPtr()));
 }
 
 void BrowseokayAccountService::DoSignOutWithToken(base::WeakPtr<Profile> profile,
@@ -646,22 +784,24 @@ void BrowseokayAccountService::DoSignOutWithToken(base::WeakPtr<Profile> profile
           16 * 1024);
     }
   }
-  ClearStoredAccount();
+  ClearStoredAccount(profile.get());
 }
 
-void BrowseokayAccountService::ClearStoredAccount(const std::string& error) {
-  busy_ = false;
-  last_error_ = error;
-  SetAccountSignedIn(false);
-  WriteLocalString(kAccountTokenEncryptedPref, "");
-  WriteLocalString(kAccountUserIdPref, "");
-  WriteLocalString(kAccountNamePref, "");
-  WriteLocalString(kAccountEmailPref, "");
-  WriteLocalString(kAccountAvatarUrlPref, "");
-  WriteLocalString(kAccountAvatarDataPref, "");
-  WriteLocalString(kAccountPlanPref, "");
-  NotifyObservers();
-  BrowseokaySyncService::GetInstance()->OnSignedOut();
+void BrowseokayAccountService::ClearStoredAccount(Profile* profile,
+                                                  const std::string& error) {
+  Profile* target = ResolveTargetProfile(profile);
+  SetBusy(target, false);
+  SetError(target, error);
+  SetAccountSignedIn(target, false);
+  WriteProfileString(target, kAccountTokenEncryptedPref, "");
+  WriteProfileString(target, kAccountUserIdPref, "");
+  WriteProfileString(target, kAccountNamePref, "");
+  WriteProfileString(target, kAccountEmailPref, "");
+  WriteProfileString(target, kAccountAvatarUrlPref, "");
+  WriteProfileString(target, kAccountAvatarDataPref, "");
+  WriteProfileString(target, kAccountPlanPref, "");
+  NotifyObservers(target);
+  BrowseokaySyncService::GetInstance()->OnSignedOut(target);
 }
 
 }  // namespace browseokay

@@ -52,6 +52,10 @@
       <path d="M2.2 13c.5-2.2 2-3.4 4-3.4s3.5 1.2 4 3.4M12.5 5.5v4M10.5 7.5h4"
             fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"></path>
     </symbol>
+    <symbol id="i-search" viewBox="0 0 16 16">
+      <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.45"></circle>
+      <path d="M10.5 10.5 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+    </symbol>
   </svg>
 
   <div class="backdrop-layer" id="backdropLayer" aria-hidden="true"></div>
@@ -76,9 +80,34 @@
       <div class="topbar-right" aria-hidden="true"></div>
     </header>
 
+    <div class="filter-bar" id="filterBar">
+      <div class="search-wrap">
+        <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+        <input class="search-input" id="spaceSearchInput" type="search"
+            placeholder="搜索空间、网页或网址… (⌘F)" autocomplete="off">
+        <button class="search-clear" id="spaceSearchClear" type="button"
+            title="清除搜索" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <div class="filter-chips" id="filterChips" role="tablist" aria-label="空间筛选"></div>
+    </div>
+
     <main class="canvas">
       <div class="grid" id="grid"></div>
+      <div class="empty-filter-state" id="emptyFilterState" hidden>
+        <p class="empty-filter-text" id="emptyFilterText">没有匹配的空间</p>
+        <button class="empty-reset-btn" id="emptyResetBtn" type="button">清除筛选</button>
+      </div>
     </main>
+
+    <section class="tabs-tray" id="tabsTray" hidden aria-label="跨空间移动标签页">
+      <div class="tabs-tray-header">
+        <span class="tabs-tray-title" id="tabsTrayTitle">当前空间标签页 · 拖拽到目标空间卡片以移动</span>
+        <button class="tabs-tray-toggle" id="tabsTrayToggle" type="button">收起</button>
+      </div>
+      <div class="tabs-tray-list" id="tabsTrayList"></div>
+    </section>
 
     <footer class="bottom-hint">
       <button class="hint-pill" id="cycleSpaceBtn" type="button" title="快速切换空间">
@@ -105,6 +134,16 @@
         <button class="account-submit-btn" type="submit">确定</button>
       </form>
     </div>
+  </div>
+
+  <div class="context-menu" id="cardContextMenu" role="menu" aria-hidden="true"></div>
+
+  <div class="undo-toast" id="undoToast" role="status" aria-live="polite" aria-hidden="true">
+    <span class="undo-toast-text" id="undoToastText">已关闭空间</span>
+    <button class="undo-toast-btn" id="undoToastBtn" type="button">撤销</button>
+    <button class="undo-toast-close" id="undoToastClose" type="button" aria-label="关闭提示">
+      <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+    </button>
   </div>
 
   <!-- Floating zoom-transition overlay clone (matches Ego Lite window expand) -->

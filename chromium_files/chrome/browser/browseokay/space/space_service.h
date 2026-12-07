@@ -39,6 +39,28 @@ namespace browseokay {
 class Space;
 struct SnapshotOptions;
 
+struct ClosedSpaceSnapshot {
+  ClosedSpaceSnapshot();
+  ~ClosedSpaceSnapshot();
+  ClosedSpaceSnapshot(const ClosedSpaceSnapshot&);
+  ClosedSpaceSnapshot(ClosedSpaceSnapshot&&);
+  ClosedSpaceSnapshot& operator=(ClosedSpaceSnapshot&&);
+
+  int id = 0;
+  std::string name;
+  std::string ownership;
+  std::string profile_id;
+  bool pinned = false;
+  std::vector<std::string> urls;
+  int active_index = 0;
+};
+
+struct UndoCloseInfo {
+  int token = 0;
+  int count = 0;
+  std::string label;
+};
+
 // One row in the Space overview. Copied so the card list does not hold
 // Space pointers across a dialog or a window close.
 struct SpaceCardSnapshot {
@@ -121,6 +143,15 @@ class SpaceService {
   // task_only true: stop active tasks and close task windows, skip pinned.
   void CloseSpaces(bool task_only,
                    BrowserWindowInterface* keep_open = nullptr);
+  void CloseOtherSpaces(BrowserWindowInterface* host_browser,
+                        int keep_space_id);
+  void CloseSpaceWithUndo(int space_id);
+  int UndoLastCloseSpaces(BrowserWindowInterface* host_browser);
+  UndoCloseInfo GetUndoCloseInfo() const;
+  bool MoveTabsToSpace(BrowserWindowInterface* host_browser,
+                       int source_space_id,
+                       const std::vector<int>& tab_indices,
+                       int target_space_id);
   // forward: next space (⌥⇥). false: previous space (⌥⇧⇥).
   void CycleSpace(BrowserWindowInterface* current, bool forward = true);
   BrowserWindowInterface* EnsureSpaceWindow(Space* space, bool activate);
@@ -295,6 +326,7 @@ class SpaceService {
                                  Profile* profile);
 
   int next_id_ = 1;
+  int undo_token_ = 0;
   bool close_prompt_open_ = false;
   bool closed_loaded_ = false;
   bool space_order_loaded_ = false;
@@ -303,6 +335,7 @@ class SpaceService {
   raw_ptr<BrowserWindowInterface> prepared_new_space_from_ = nullptr;
   gfx::Rect active_stage_bounds_;
   std::vector<int> space_order_;
+  std::vector<ClosedSpaceSnapshot> last_closed_spaces_;
   std::map<int, std::unique_ptr<Space>> spaces_;
   std::map<raw_ptr<BrowserWindowInterface>, raw_ptr<SpaceOverlayView>>
       browser_overlays_;

@@ -24,10 +24,21 @@ interface ProfileEntry {
   colorIndex: number;
 }
 
+interface CurrentTabEntry {
+  index: number;
+  title: string;
+  url: string;
+  active: boolean;
+}
+
 interface SpacesState {
   spaces: SpaceEntry[];
   profiles: ProfileEntry[];
   currentSpaceId: number;
+  currentTabs?: CurrentTabEntry[];
+  undoCount?: number;
+  undoLabel?: string;
+  undoToken?: number;
 }
 
 declare global {
@@ -72,22 +83,53 @@ const accountCreateForm =
 const accountNameInput =
     document.getElementById('accountNameInput') as HTMLInputElement;
 const zoomLayer = document.getElementById('zoomLayer') as HTMLElement;
+const spaceSearchInput =
+    document.getElementById('spaceSearchInput') as HTMLInputElement;
+const spaceSearchClear =
+    document.getElementById('spaceSearchClear') as HTMLButtonElement;
+const filterChipsEl = document.getElementById('filterChips') as HTMLElement;
+const emptyFilterStateEl =
+    document.getElementById('emptyFilterState') as HTMLElement;
+const emptyResetBtn =
+    document.getElementById('emptyResetBtn') as HTMLButtonElement;
+const tabsTrayEl = document.getElementById('tabsTray') as HTMLElement;
+const tabsTrayListEl = document.getElementById('tabsTrayList') as HTMLElement;
+const tabsTrayToggleBtn =
+    document.getElementById('tabsTrayToggle') as HTMLButtonElement;
+const cardContextMenu =
+    document.getElementById('cardContextMenu') as HTMLElement;
+const undoToastEl = document.getElementById('undoToast') as HTMLElement;
+const undoToastText = document.getElementById('undoToastText') as HTMLElement;
+const undoToastBtn =
+    document.getElementById('undoToastBtn') as HTMLButtonElement;
+const undoToastClose =
+    document.getElementById('undoToastClose') as HTMLButtonElement;
 
 const thumbnails = new Map<number, string>();
 const liveSpaceById = new Map<number, SpaceEntry>();
 const LEAVE_MS = 260;
 const DRAG_THRESHOLD_PX = 7;
+const TAB_DRAG_THRESHOLD_PX = 6;
+const UNDO_TOAST_MS = 5000;
 const activeFlipAnims = new WeakMap<HTMLElement, Animation>();
 let latestState: SpacesState = {spaces: [], profiles: [], currentSpaceId: 0};
 let pendingDragState: SpacesState | null = null;
 let zooming = false;
 let isDragging = false;
+let isDraggingTab = false;
 let suppressClickUntil = 0;
 let leaveTimer = 0;
 let leaveStarted = 0;
 let leaveFlip: Map<string, DOMRect> | null = null;
 let popoverTargetSpaceId = 0;
 let popoverCurrentProfileId = '';
+let searchQuery = '';
+let activeFilter = 'all';
+let filterChipsSignature = '';
+let lastTabsSignature = '';
+let tabsTrayCollapsed = false;
+let lastSeenUndoToken = -1;
+let undoToastTimer = 0;
 
 function send(message: string, args?: unknown[]): void {
   // eslint-disable-next-line no-restricted-properties
@@ -365,6 +407,320 @@ function startInlineRename(nameEl: HTMLElement, space: SpaceEntry): void {
   });
 }
 
+function isFiltered(): boolean {
+  return searchQuery.trim().length > 0 || activeFilter !== 'all';
+}
+
+function matchesSpaceFilter(space: SpaceEntry): boolean {
+  if (activeFilter === 'running') {
+    if (!isAgentRunning(space) && space.status !== 2) {
+      return false;
+    }
+  } else if (activeFilter === 'pinned') {
+    if (!space.pinned) {
+      return false;
+    }
+  } else if (activeFilter.startsWith('profile:')) {
+    const targetPid = activeFilter.slice('profile:'.length);
+    if (space.profileId !== targetPid) {
+      return false;
+    }
+  }
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) {
+    return true;
+  }
+  const haystack = [
+    space.name || '',
+    space.activeTitle || '',
+    space.activeUrl || '',
+    space.profileName || '',
+  ]
+      .join(' ')
+      .toLowerCase();
+  return haystack.includes(q);
+}
+
+function formatSpaceSubtitle(space: SpaceEntry): string {
+  const title = (space.activeTitle || '').trim();
+  if (title && title !== 'about:blank') {
+    return title;
+  }
+  const rawUrl = (space.activeUrl || '').trim();
+  if (rawUrl && rawUrl !== 'about:blank') {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.hostname) {
+        return parsed.hostname;
+      }
+    } catch {
+      // Fallback to raw URL text.
+    }
+    return rawUrl;
+  }
+  return space.windowOpen ? '空白页' : '已固定 · 未打开';
+}
+
+function hideContextMenu(): void {
+  cardContextMenu.classList.remove('open');
+  cardContextMenu.setAttribute('aria-hidden', 'true');
+  cardContextMenu.textContent = '';
+}
+
+function hideUndoToast(): void {
+  if (undoToastTimer) {
+    window.clearTimeout(undoToastTimer);
+    undoToastTimer = 0;
+  }
+  undoToastEl.classList.remove('open');
+  undoToastEl.setAttribute('aria-hidden', 'true');
+}
+
+function showUndoToast(label: string): void {
+  if (undoToastTimer) {
+    window.clearTimeout(undoToastTimer);
+  }
+  undoToastText.textContent = label;
+  undoToastEl.classList.add('open');
+  undoToastEl.setAttribute('aria-hidden', 'false');
+  undoToastTimer = window.setTimeout(() => {
+    hideUndoToast();
+  }, UNDO_TOAST_MS);
+}
+
+function openSpaceWithZoom(thumb: HTMLElement, spaceId: number): void {
+  const curIsCurrent = spaceId === latestState.currentSpaceId;
+  if (!curIsCurrent) {
+    send('prepareSpace', [spaceId]);
+  }
+  zoomCardAndRun(thumb, () => {
+    if (curIsCurrent) {
+      send('hideSpaces');
+    } else {
+      send('openSpace', [spaceId]);
+    }
+  });
+}
+
+function moveSpaceToFront(spaceId: number): void {
+  const ids = (latestState.spaces || []).map((s) => s.id);
+  const idx = ids.indexOf(spaceId);
+  if (idx <= 0) {
+    return;
+  }
+  const before = captureLayout();
+  const nextIds = [spaceId, ...ids.slice(0, idx), ...ids.slice(idx + 1)];
+  commitLocalAndRemoteOrder(nextIds);
+  paintSpaces(latestState, before);
+}
+
+function openCardContextMenu(
+    card: HTMLElement, space: SpaceEntry, x: number, y: number): void {
+  closeAccountPopover();
+  hideContextMenu();
+
+  const items: Array<{
+    label: string,
+    danger?: boolean,
+    divider?: boolean,
+    action: () => void,
+  }> = [];
+
+  items.push({
+    label: '打开空间',
+    action: () => {
+      const thumb = card.querySelector<HTMLElement>('.thumb');
+      if (thumb) {
+        openSpaceWithZoom(thumb, space.id);
+      } else {
+        send('openSpace', [space.id]);
+      }
+    },
+  });
+
+  const tabs = latestState.currentTabs || [];
+  if (space.id !== latestState.currentSpaceId && tabs.length > 0) {
+    const activeTab = tabs.find((t) => t.active) || tabs[0]!;
+    items.push({
+      label: '将当前标签页移入此空间',
+      action: () => {
+        send('moveTabToSpace',
+             [latestState.currentSpaceId, activeTab.index, space.id]);
+      },
+    });
+  }
+
+  items.push({
+    label: '重命名',
+    action: () => {
+      const nameEl = card.querySelector<HTMLElement>('.card-name');
+      if (nameEl) {
+        startInlineRename(nameEl, space);
+      }
+    },
+  });
+
+  items.push({
+    label: space.pinned ? '取消固定' : '固定空间',
+    action: () => send('pinSpace', [space.id, !space.pinned]),
+  });
+
+  items.push({
+    label: '复制空间',
+    action: () => send('duplicateSpace', [space.id]),
+  });
+
+  const allSpaces = latestState.spaces || [];
+  const posIdx = allSpaces.findIndex((s) => s.id === space.id);
+  if (posIdx > 0) {
+    items.push({
+      label: '移到最前',
+      action: () => moveSpaceToFront(space.id),
+    });
+  }
+
+  const otherCleanable = allSpaces.some(
+      (s) => s.id !== space.id && s.id !== latestState.currentSpaceId &&
+          !s.pinned && !isTaskSpace(s) && s.windowOpen);
+  const canCloseSingle =
+      !space.pinned && space.windowOpen && allSpaces.length > 1;
+  if (otherCleanable || canCloseSingle) {
+    items.push({label: '', divider: true, action: () => {}});
+  }
+  if (otherCleanable) {
+    items.push({
+      label: '关闭其他空间',
+      action: () => send('closeOtherSpaces', [space.id]),
+    });
+  }
+  if (canCloseSingle) {
+    items.push({
+      label: '关闭空间',
+      danger: true,
+      action: () => requestCloseSpace(card, space.id),
+    });
+  }
+
+  for (const entry of items) {
+    if (entry.divider) {
+      const div = document.createElement('div');
+      div.className = 'context-menu-divider';
+      cardContextMenu.appendChild(div);
+      continue;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'menuitem';
+    btn.className =
+        entry.danger ? 'context-menu-item danger' : 'context-menu-item';
+    btn.textContent = entry.label;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideContextMenu();
+      entry.action();
+    });
+    cardContextMenu.appendChild(btn);
+  }
+
+  cardContextMenu.classList.add('open');
+  cardContextMenu.setAttribute('aria-hidden', 'false');
+  const menuRect = cardContextMenu.getBoundingClientRect();
+  const clampedLeft =
+      Math.max(8, Math.min(x, window.innerWidth - menuRect.width - 8));
+  const clampedTop =
+      Math.max(8, Math.min(y, window.innerHeight - menuRect.height - 8));
+  cardContextMenu.style.left = `${Math.round(clampedLeft)}px`;
+  cardContextMenu.style.top = `${Math.round(clampedTop)}px`;
+}
+
+function syncFilterBar(spaces: SpaceEntry[], profiles: ProfileEntry[]): void {
+  spaceSearchClear.hidden = searchQuery.length === 0;
+  const sig = `${spaces.length}|${activeFilter}|${
+      profiles.map((p) => `${p.id}:${p.name}`).join(',')}`;
+  if (sig === filterChipsSignature) {
+    return;
+  }
+  filterChipsSignature = sig;
+
+  const defs: Array<{id: string, label: string, color?: string}> = [
+    {id: 'all', label: '全部'},
+    {id: 'running', label: '运行中'},
+    {id: 'pinned', label: '已固定'},
+  ];
+  if (profiles.length > 1) {
+    for (const p of profiles) {
+      defs.push({
+        id: `profile:${p.id}`,
+        label: p.name || p.id,
+        color:
+            ACCOUNT_COLORS[p.colorIndex % ACCOUNT_COLORS.length] || '#2f7df0',
+      });
+    }
+  }
+  if (!defs.some((d) => d.id === activeFilter)) {
+    activeFilter = 'all';
+  }
+
+  filterChipsEl.textContent = '';
+  for (const def of defs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className =
+        def.id === activeFilter ? 'filter-chip active' : 'filter-chip';
+    btn.dataset['filter'] = def.id;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(def.id === activeFilter));
+    if (def.color) {
+      const dot = document.createElement('span');
+      dot.className = 'filter-chip-dot';
+      dot.style.background = def.color;
+      btn.appendChild(dot);
+    }
+    const text = document.createElement('span');
+    text.textContent = def.label;
+    btn.appendChild(text);
+    btn.addEventListener('click', () => {
+      activeFilter = def.id;
+      filterChipsSignature = '';
+      paintSpaces(latestState, captureLayout());
+    });
+    filterChipsEl.appendChild(btn);
+  }
+}
+
+function syncTabsTray(state: SpacesState): void {
+  const tabs = state.currentTabs || [];
+  const spaces = state.spaces || [];
+  const shouldShow = tabs.length > 0 && spaces.length > 1;
+  tabsTrayEl.hidden = !shouldShow;
+  if (!shouldShow) {
+    lastTabsSignature = '';
+    return;
+  }
+  const sig = `${state.currentSpaceId}|${
+      tabs.map((t) => `${t.index}:${t.active ? 1 : 0}:${t.title}:${t.url}`)
+          .join('|')}`;
+  if (sig === lastTabsSignature) {
+    return;
+  }
+  lastTabsSignature = sig;
+  tabsTrayListEl.textContent = '';
+
+  for (const tab of tabs) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = tab.active ? 'tab-chip active' : 'tab-chip';
+    chip.dataset['tabIndex'] = String(tab.index);
+    chip.title = `${tab.title || tab.url} — 拖拽到目标空间卡片以移动`;
+
+    const title = document.createElement('span');
+    title.className = 'tab-chip-title';
+    title.textContent = tab.title || tab.url || `Tab ${tab.index + 1}`;
+    chip.appendChild(title);
+    tabsTrayListEl.appendChild(chip);
+  }
+}
+
 function spaceStatusTagInfo(space: SpaceEntry):
     {cls: string, label: string} | null {
   if (isAgentRunning(space)) {
@@ -392,7 +748,8 @@ function syncSpaceCard(
   const canCloseSingle =
       !space.pinned && space.windowOpen && state.spaces.length > 1;
 
-  card.classList.toggle('reorderable', (state.spaces || []).length > 1);
+  const canReorder = (state.spaces || []).length > 1 && !isFiltered();
+  card.classList.toggle('reorderable', canReorder);
   card.classList.toggle('current', isCurrent);
   card.classList.toggle('pinned', space.pinned);
   card.classList.toggle('agent-running', agentActive);
@@ -402,6 +759,16 @@ function syncSpaceCard(
   if (cachedThumb) {
     thumbnails.set(space.id, cachedThumb);
     applyThumbnailToCard(card, cachedThumb);
+  }
+
+  const tabBadge = card.querySelector<HTMLElement>('.tab-count-badge');
+  if (tabBadge) {
+    const tabsCount = Math.max(0, space.tabCount || 0);
+    tabBadge.hidden = tabsCount <= 0;
+    const nextBadge = `${tabsCount} 页`;
+    if (tabsCount > 0 && tabBadge.textContent !== nextBadge) {
+      tabBadge.textContent = nextBadge;
+    }
   }
 
   const pinBtn = card.querySelector<HTMLButtonElement>('.card-pin-wrap .card-circle-btn');
@@ -459,6 +826,15 @@ function syncSpaceCard(
       profileName.textContent = nextProfile;
     }
   }
+
+  const subtitleEl = card.querySelector<HTMLElement>('.card-subtitle');
+  if (subtitleEl) {
+    const nextSubtitle = formatSpaceSubtitle(space);
+    if (subtitleEl.textContent !== nextSubtitle) {
+      subtitleEl.textContent = nextSubtitle;
+    }
+    subtitleEl.title = space.activeUrl || nextSubtitle;
+  }
 }
 
 function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
@@ -478,19 +854,12 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
       return;
     }
     const cur = currentSpace();
-    const curIsCurrent = cur.id === latestState.currentSpaceId;
-    // Pre-warm the target Space window directly behind the current window at
-    // t = 0 so it finishes Retina compositing during the 190ms zoom animation!
-    if (!curIsCurrent) {
-      send('prepareSpace', [cur.id]);
-    }
-    zoomCardAndRun(thumb, () => {
-      if (curIsCurrent) {
-        send('hideSpaces');
-      } else {
-        send('openSpace', [cur.id]);
-      }
-    });
+    openSpaceWithZoom(thumb, cur.id);
+  });
+  card.addEventListener('contextmenu', (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openCardContextMenu(card, currentSpace(), e.clientX, e.clientY);
   });
 
   const cachedThumb = space.thumbnail || thumbnails.get(spaceId);
@@ -525,6 +894,10 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   });
   cleanOverlay.appendChild(closeBtn);
   thumb.appendChild(cleanOverlay);
+
+  const tabBadge = document.createElement('span');
+  tabBadge.className = 'tab-count-badge';
+  thumb.appendChild(tabBadge);
 
   // Hover floating action buttons matching Ego Lite:
   // Top-left: Pin; Top-right: Duplicate + Close.
@@ -610,6 +983,10 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   meta.appendChild(titleGroup);
   meta.appendChild(profileBtn);
   card.appendChild(meta);
+
+  const subtitleEl = document.createElement('div');
+  subtitleEl.className = 'card-subtitle';
+  card.appendChild(subtitleEl);
 
   if (isCurrent) {
     card.classList.add('current');
@@ -1067,8 +1444,9 @@ function installDragToReorder(): void {
   };
 
   gridEl.addEventListener('pointerdown', (e: PointerEvent) => {
-    if (e.button !== 0 || zooming || leaveTimer || isDragging || session ||
-        stageEl.classList.contains('clean-preview') ||
+    if (e.button !== 0 || zooming || leaveTimer || isDragging ||
+        isDraggingTab || session ||
+        stageEl.classList.contains('clean-preview') || isFiltered() ||
         (latestState.spaces || []).length <= 1) {
       return;
     }
@@ -1149,6 +1527,155 @@ function installDragToReorder(): void {
 
 installDragToReorder();
 
+function installTabChipDrag(): void {
+  interface TabDragSession {
+    pointerId: number;
+    chip: HTMLElement;
+    tabIndex: number;
+    label: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+    ghost: HTMLElement | null;
+    hoverCard: HTMLElement | null;
+  }
+
+  let session: TabDragSession | null = null;
+
+  const clearHover = (s: TabDragSession) => {
+    if (s.hoverCard) {
+      s.hoverCard.classList.remove('tab-drop-target');
+      s.hoverCard = null;
+    }
+  };
+
+  const findTargetCard = (x: number, y: number): HTMLElement | null => {
+    for (const el of document.elementsFromPoint(x, y)) {
+      if (!(el instanceof HTMLElement)) {
+        continue;
+      }
+      const card = el.closest<HTMLElement>('.card');
+      if (card) {
+        const sid = Number(card.dataset['id'] || 0);
+        if (sid > 0 && sid !== latestState.currentSpaceId) {
+          return card;
+        }
+      }
+    }
+    return null;
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', onCancel, true);
+  };
+
+  const finish = (commit: boolean, clientX: number, clientY: number) => {
+    const s = session;
+    if (!s) {
+      return;
+    }
+    cleanup();
+    const targetCard = commit && s.active ? findTargetCard(clientX, clientY) : null;
+    clearHover(s);
+    s.ghost?.remove();
+    s.chip.classList.remove('dragging');
+    isDraggingTab = false;
+    session = null;
+    if (targetCard) {
+      const targetId = Number(targetCard.dataset['id'] || 0);
+      if (targetId > 0 && latestState.currentSpaceId > 0) {
+        send('moveTabToSpace',
+             [latestState.currentSpaceId, s.tabIndex, targetId]);
+      }
+    } else if (pendingDragState) {
+      const next = pendingDragState;
+      pendingDragState = null;
+      render(next);
+    }
+  };
+
+  const onMove = (e: PointerEvent) => {
+    const s = session;
+    if (!s || e.pointerId !== s.pointerId) {
+      return;
+    }
+    if (!s.active) {
+      if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) <
+          TAB_DRAG_THRESHOLD_PX) {
+        return;
+      }
+      s.active = true;
+      isDraggingTab = true;
+      s.chip.classList.add('dragging');
+      const ghost = document.createElement('div');
+      ghost.className = 'tab-drag-ghost';
+      ghost.textContent = s.label;
+      document.body.appendChild(ghost);
+      s.ghost = ghost;
+    }
+    e.preventDefault();
+    if (s.ghost) {
+      s.ghost.style.transform =
+          `translate3d(${Math.round(e.clientX + 10)}px, ${Math.round(e.clientY + 10)}px, 0)`;
+    }
+    const nextHover = findTargetCard(e.clientX, e.clientY);
+    if (nextHover !== s.hoverCard) {
+      clearHover(s);
+      if (nextHover) {
+        nextHover.classList.add('tab-drop-target');
+        s.hoverCard = nextHover;
+      }
+    }
+  };
+
+  const onUp = (e: PointerEvent) => {
+    if (!session || e.pointerId !== session.pointerId) {
+      return;
+    }
+    finish(true, e.clientX, e.clientY);
+  };
+
+  const onCancel = (e: PointerEvent) => {
+    if (!session || e.pointerId !== session.pointerId) {
+      return;
+    }
+    finish(false, e.clientX, e.clientY);
+  };
+
+  tabsTrayListEl.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (e.button !== 0 || isDragging || isDraggingTab || session) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    const chip = target?.closest<HTMLElement>('.tab-chip');
+    if (!chip) {
+      return;
+    }
+    const tabIndex = Number(chip.dataset['tabIndex'] ?? -1);
+    if (tabIndex < 0) {
+      return;
+    }
+    session = {
+      pointerId: e.pointerId,
+      chip,
+      tabIndex,
+      label: chip.textContent || '标签页',
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+      ghost: null,
+      hoverCard: null,
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+  });
+}
+
+installTabChipDrag();
+
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
   const spaces = state.spaces || [];
@@ -1156,8 +1683,11 @@ function paintSpaces(
   for (const s of spaces) {
     liveSpaceById.set(s.id, s);
   }
-  countEl.textContent =
-      `${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`;
+  syncFilterBar(spaces, state.profiles || []);
+  const visibleSpaces = spaces.filter(matchesSpaceFilter);
+  countEl.textContent = isFiltered()
+      ? `${visibleSpaces.length} / ${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`
+      : `${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`;
 
   let cleanableCount = 0;
   for (const s of spaces) {
@@ -1171,6 +1701,23 @@ function paintSpaces(
   }
   syncCleanButton(cleanableCount);
   updateBackdrop(state);
+  syncTabsTray(state);
+
+  const tok = state.undoToken || 0;
+  const undoCnt = state.undoCount || 0;
+  if (lastSeenUndoToken < 0) {
+    lastSeenUndoToken = tok;
+  } else if (tok > lastSeenUndoToken) {
+    lastSeenUndoToken = tok;
+    if (undoCnt > 0) {
+      const msg = undoCnt === 1 && state.undoLabel
+          ? `已关闭「${state.undoLabel}」`
+          : `已关闭 ${undoCnt} 个空间`;
+      showUndoToast(msg);
+    } else {
+      hideUndoToast();
+    }
+  }
 
   const existingCards = new Map<string, HTMLElement>();
   for (const card of gridEl.querySelectorAll<HTMLElement>('.card')) {
@@ -1186,7 +1733,7 @@ function paintSpaces(
 
   const desiredNodes: HTMLElement[] = [];
   const keepIds = new Set<string>();
-  for (const space of spaces) {
+  for (const space of visibleSpaces) {
     const idKey = String(space.id);
     keepIds.add(idKey);
     let card = existingCards.get(idKey);
@@ -1198,13 +1745,21 @@ function paintSpaces(
     }
     desiredNodes.push(card);
   }
-  desiredNodes.push(newCard);
+  if (!isFiltered()) {
+    desiredNodes.push(newCard);
+  } else if (newCard.parentElement) {
+    newCard.remove();
+  }
 
   for (const [idKey, card] of existingCards) {
     if (!keepIds.has(idKey)) {
       card.remove();
     }
   }
+
+  emptyFilterStateEl.hidden =
+      !(isFiltered() && visibleSpaces.length === 0 && spaces.length > 0);
+  gridEl.hidden = visibleSpaces.length === 0 && isFiltered();
 
   // Reconcile DOM order without detaching already-in-place nodes so CSS
   // animations (agent-running aurora, crossfade) never reset or flicker.
@@ -1279,7 +1834,7 @@ function requestCloseSpace(card: HTMLElement, spaceId: number): void {
 }
 
 function render(state: SpacesState): void {
-  if (isDragging) {
+  if (isDragging || isDraggingTab) {
     pendingDragState = state;
     return;
   }
@@ -1361,6 +1916,67 @@ document.addEventListener('click', (e) => {
   if (!target?.closest('#accountPopover')) {
     closeAccountPopover();
   }
+  if (!target?.closest('#cardContextMenu')) {
+    hideContextMenu();
+  }
+});
+
+spaceSearchInput.addEventListener('input', () => {
+  searchQuery = spaceSearchInput.value;
+  paintSpaces(latestState, null);
+});
+
+spaceSearchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (spaceSearchInput.value) {
+      searchQuery = '';
+      spaceSearchInput.value = '';
+      paintSpaces(latestState, null);
+    } else {
+      spaceSearchInput.blur();
+    }
+  } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+    const firstThumb = gridEl.querySelector<HTMLElement>('.card .thumb');
+    if (firstThumb) {
+      e.preventDefault();
+      if (e.key === 'Enter') {
+        firstThumb.click();
+      } else {
+        firstThumb.focus();
+      }
+    }
+  }
+});
+
+spaceSearchClear.addEventListener('click', () => {
+  searchQuery = '';
+  spaceSearchInput.value = '';
+  spaceSearchInput.focus();
+  paintSpaces(latestState, null);
+});
+
+emptyResetBtn.addEventListener('click', () => {
+  searchQuery = '';
+  spaceSearchInput.value = '';
+  activeFilter = 'all';
+  filterChipsSignature = '';
+  paintSpaces(latestState, null);
+});
+
+tabsTrayToggleBtn.addEventListener('click', () => {
+  tabsTrayCollapsed = !tabsTrayCollapsed;
+  tabsTrayEl.classList.toggle('collapsed', tabsTrayCollapsed);
+  tabsTrayToggleBtn.textContent = tabsTrayCollapsed ? '展开' : '收起';
+});
+
+undoToastBtn.addEventListener('click', () => {
+  hideUndoToast();
+  send('undoCloseSpaces');
+});
+
+undoToastClose.addEventListener('click', () => {
+  hideUndoToast();
 });
 
 document.getElementById('closeOverview')?.addEventListener('click', () => {
@@ -1377,14 +1993,107 @@ document.getElementById('cycleSpaceBtn')?.addEventListener('click', () => {
   send('cycleSpace');
 });
 
+function moveThumbFocus(key: string): void {
+  const thumbs = Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
+  if (thumbs.length === 0) {
+    return;
+  }
+  const active = document.activeElement as HTMLElement | null;
+  let idx = active ? thumbs.indexOf(active) : -1;
+  if (idx < 0) {
+    const currentThumb =
+        gridEl.querySelector<HTMLElement>('.card.current .thumb');
+    idx = currentThumb ? thumbs.indexOf(currentThumb) : -1;
+    const fallback = idx >= 0 ? thumbs[idx]! : thumbs[0]!;
+    fallback.focus();
+    fallback.scrollIntoView({block: 'nearest'});
+    return;
+  }
+  if (key === 'ArrowLeft') {
+    const next = thumbs[Math.max(0, idx - 1)]!;
+    next.focus();
+    next.scrollIntoView({block: 'nearest'});
+    return;
+  }
+  if (key === 'ArrowRight') {
+    const next = thumbs[Math.min(thumbs.length - 1, idx + 1)]!;
+    next.focus();
+    next.scrollIntoView({block: 'nearest'});
+    return;
+  }
+  const curRect = thumbs[idx]!.getBoundingClientRect();
+  const curCx = curRect.left + curRect.width / 2;
+  const curCy = curRect.top + curRect.height / 2;
+  const goingDown = key === 'ArrowDown';
+  let best: HTMLElement | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const cand of thumbs) {
+    if (cand === thumbs[idx]) {
+      continue;
+    }
+    const r = cand.getBoundingClientRect();
+    const cy = r.top + r.height / 2;
+    const dy = goingDown ? cy - curCy : curCy - cy;
+    if (dy <= 16) {
+      continue;
+    }
+    const cx = r.left + r.width / 2;
+    const score = dy * 2 + Math.abs(cx - curCx);
+    if (score < bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  if (best) {
+    best.focus();
+    best.scrollIntoView({block: 'nearest'});
+  }
+}
+
 document.addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    spaceSearchInput.focus();
+    spaceSearchInput.select();
+    return;
+  }
   const active = document.activeElement as HTMLElement | null;
   if (active?.isContentEditable || active?.tagName === 'INPUT') {
     return;
   }
+  if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
+    const index = Number(event.key) - 1;
+    const thumbs =
+        Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
+    const targetThumb = thumbs[index];
+    if (targetThumb) {
+      event.preventDefault();
+      targetThumb.click();
+    }
+    return;
+  }
+  if (!event.altKey && !event.metaKey && !event.ctrlKey &&
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight' ||
+       event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    event.preventDefault();
+    moveThumbFocus(event.key);
+    return;
+  }
   if (event.key === 'Escape') {
+    if (cardContextMenu.classList.contains('open')) {
+      hideContextMenu();
+      return;
+    }
     if (accountPopover.classList.contains('open')) {
       closeAccountPopover();
+      return;
+    }
+    if (isFiltered()) {
+      searchQuery = '';
+      spaceSearchInput.value = '';
+      activeFilter = 'all';
+      filterChipsSignature = '';
+      paintSpaces(latestState, null);
       return;
     }
     const currentThumb =

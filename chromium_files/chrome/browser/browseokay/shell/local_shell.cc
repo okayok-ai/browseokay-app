@@ -216,6 +216,23 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
 
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterListPref(kClosedSpacesPref);
+  registry->RegisterBooleanPref(kAccountSignedInPref, false);
+  registry->RegisterStringPref(kAccountUserIdPref, std::string());
+  registry->RegisterStringPref(kAccountLastUserIdPref, std::string());
+  registry->RegisterStringPref(kAccountNamePref, std::string());
+  registry->RegisterStringPref(kAccountEmailPref, std::string());
+  registry->RegisterStringPref(kAccountAvatarUrlPref, std::string());
+  registry->RegisterStringPref(kAccountAvatarDataPref, std::string());
+  registry->RegisterStringPref(kAccountPlanPref, std::string());
+  registry->RegisterStringPref(kAccountTokenEncryptedPref, std::string());
+  registry->RegisterBooleanPref(kSyncBookmarksEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncHistoryEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncReadingListEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncSettingsEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncExtensionsEnabledPref, true);
+  registry->RegisterStringPref(kSyncLastSyncedAtPref, std::string());
+  registry->RegisterStringPref(kSyncLastErrorPref, std::string());
+  registry->RegisterStringPref(kSyncCountsJsonPref, "{}");
 }
 
 bool AmbientEffectsEnabled() {
@@ -270,12 +287,113 @@ bool OnDeviceAiEnabled() {
   return LocalBool(kOnDeviceAiEnabledPref);
 }
 
-bool AccountSignedIn() {
-  return LocalBool(kAccountSignedInPref);
+void EnsureProfileAccountMigrated(Profile* profile) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (!resolved || resolved->IsGuestSession() || resolved->IsSystemProfile()) {
+    return;
+  }
+  PrefService* prof_prefs = resolved->GetPrefs();
+  if (!prof_prefs || !prof_prefs->FindPreference(kAccountSignedInPref)) {
+    return;
+  }
+  if (resolved->GetPath().BaseName().AsUTF8Unsafe() != "Default") {
+    return;
+  }
+  PrefService* local = LocalState();
+  if (!local || !local->FindPreference(kAccountSignedInPref)) {
+    return;
+  }
+  const bool legacy_signed_in = local->GetBoolean(kAccountSignedInPref);
+  const std::string legacy_uid = local->GetString(kAccountUserIdPref);
+  const std::string legacy_token = local->GetString(kAccountTokenEncryptedPref);
+  const std::string legacy_synced_at = local->GetString(kSyncLastSyncedAtPref);
+  const bool has_legacy_account =
+      legacy_signed_in || !legacy_uid.empty() || !legacy_token.empty() ||
+      !legacy_synced_at.empty();
+  if (!has_legacy_account) {
+    return;
+  }
+  if (!prof_prefs->GetBoolean(kAccountSignedInPref) &&
+      prof_prefs->GetString(kAccountUserIdPref).empty() &&
+      prof_prefs->GetString(kAccountLastUserIdPref).empty()) {
+    prof_prefs->SetBoolean(kAccountSignedInPref, legacy_signed_in);
+    prof_prefs->SetString(kAccountUserIdPref, legacy_uid);
+    if (!legacy_uid.empty()) {
+      prof_prefs->SetString(kAccountLastUserIdPref, legacy_uid);
+    }
+    prof_prefs->SetString(kAccountNamePref, local->GetString(kAccountNamePref));
+    prof_prefs->SetString(kAccountEmailPref,
+                          local->GetString(kAccountEmailPref));
+    prof_prefs->SetString(kAccountAvatarUrlPref,
+                          local->GetString(kAccountAvatarUrlPref));
+    prof_prefs->SetString(kAccountAvatarDataPref,
+                          local->GetString(kAccountAvatarDataPref));
+    prof_prefs->SetString(kAccountPlanPref, local->GetString(kAccountPlanPref));
+    prof_prefs->SetString(kAccountTokenEncryptedPref, legacy_token);
+    prof_prefs->SetBoolean(kSyncBookmarksEnabledPref,
+                           local->GetBoolean(kSyncBookmarksEnabledPref));
+    prof_prefs->SetBoolean(kSyncHistoryEnabledPref,
+                           local->GetBoolean(kSyncHistoryEnabledPref));
+    prof_prefs->SetBoolean(kSyncReadingListEnabledPref,
+                           local->GetBoolean(kSyncReadingListEnabledPref));
+    prof_prefs->SetBoolean(kSyncSettingsEnabledPref,
+                           local->GetBoolean(kSyncSettingsEnabledPref));
+    prof_prefs->SetBoolean(kSyncExtensionsEnabledPref,
+                           local->GetBoolean(kSyncExtensionsEnabledPref));
+    prof_prefs->SetString(kSyncLastSyncedAtPref, legacy_synced_at);
+    prof_prefs->SetString(kSyncLastErrorPref,
+                          local->GetString(kSyncLastErrorPref));
+    prof_prefs->SetString(kSyncCountsJsonPref,
+                          local->GetString(kSyncCountsJsonPref));
+  }
+  local->ClearPref(kAccountSignedInPref);
+  local->ClearPref(kAccountUserIdPref);
+  local->ClearPref(kAccountNamePref);
+  local->ClearPref(kAccountEmailPref);
+  local->ClearPref(kAccountAvatarUrlPref);
+  local->ClearPref(kAccountAvatarDataPref);
+  local->ClearPref(kAccountPlanPref);
+  local->ClearPref(kAccountTokenEncryptedPref);
+  local->ClearPref(kSyncBookmarksEnabledPref);
+  local->ClearPref(kSyncHistoryEnabledPref);
+  local->ClearPref(kSyncReadingListEnabledPref);
+  local->ClearPref(kSyncSettingsEnabledPref);
+  local->ClearPref(kSyncExtensionsEnabledPref);
+  local->ClearPref(kSyncLastSyncedAtPref);
+  local->ClearPref(kSyncLastErrorPref);
+  local->ClearPref(kSyncCountsJsonPref);
 }
 
-void SetAccountSignedIn(bool signed_in) {
-  SetLocalBool(kAccountSignedInPref, signed_in);
+bool AccountSignedIn(Profile* profile) {
+  if (!profile) {
+    return false;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (!resolved) {
+    return false;
+  }
+  EnsureProfileAccountMigrated(resolved);
+  PrefService* prefs = resolved->GetPrefs();
+  return prefs && prefs->FindPreference(kAccountSignedInPref) &&
+         prefs->GetBoolean(kAccountSignedInPref);
+}
+
+void SetAccountSignedIn(Profile* profile, bool signed_in) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (!resolved) {
+    return;
+  }
+  EnsureProfileAccountMigrated(resolved);
+  if (PrefService* prefs = resolved->GetPrefs();
+      prefs && prefs->FindPreference(kAccountSignedInPref)) {
+    prefs->SetBoolean(kAccountSignedInPref, signed_in);
+  }
 }
 
 bool OnboardingCompleted() {

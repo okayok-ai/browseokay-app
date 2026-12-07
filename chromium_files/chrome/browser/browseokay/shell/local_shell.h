@@ -38,6 +38,8 @@ inline constexpr char kOnDeviceAiEnabledPref[] =
     "browseokay.on_device_ai.enabled";
 inline constexpr char kAccountSignedInPref[] = "browseokay.account.signed_in";
 inline constexpr char kAccountUserIdPref[] = "browseokay.account.user_id";
+inline constexpr char kAccountLastUserIdPref[] =
+    "browseokay.account.last_user_id";
 inline constexpr char kAccountNamePref[] = "browseokay.account.name";
 inline constexpr char kAccountEmailPref[] = "browseokay.account.email";
 inline constexpr char kAccountAvatarUrlPref[] =
@@ -85,8 +87,9 @@ void SetActionCollectorEnabled(bool enabled);
 bool GlassFrameEnabled();
 void SetGlassFrameEnabled(bool enabled);
 bool OnDeviceAiEnabled();
-bool AccountSignedIn();
-void SetAccountSignedIn(bool signed_in);
+bool AccountSignedIn(Profile* profile);
+void SetAccountSignedIn(Profile* profile, bool signed_in);
+void EnsureProfileAccountMigrated(Profile* profile);
 bool OnboardingCompleted();
 void SetOnboardingCompleted(bool completed);
 

@@ -92,27 +92,46 @@ PrefService* LocalState() {
   return g_browser_process ? g_browser_process->local_state() : nullptr;
 }
 
-bool ReadBoolPref(const char* key, bool fallback = true) {
-  PrefService* prefs = LocalState();
-  return prefs ? prefs->GetBoolean(key) : fallback;
-}
-
-std::string ReadStringPref(const char* key) {
-  PrefService* prefs = LocalState();
-  return prefs ? prefs->GetString(key) : std::string();
-}
-
-void WriteStringPref(const char* key, const std::string& val) {
-  if (PrefService* prefs = LocalState()) {
-    prefs->SetString(key, val);
-  }
-}
-
 Profile* ResolveTargetProfile(Profile* profile) {
   if (profile) {
     return profile->GetOriginalProfile();
   }
   return ProfileManager::GetLastUsedProfileIfLoaded();
+}
+
+std::string ProfileIdFor(Profile* profile) {
+  Profile* resolved = ResolveTargetProfile(profile);
+  return resolved ? resolved->GetPath().BaseName().AsUTF8Unsafe()
+                  : std::string();
+}
+
+PrefService* ProfilePrefs(Profile* profile) {
+  Profile* resolved = ResolveTargetProfile(profile);
+  if (!resolved) {
+    return nullptr;
+  }
+  EnsureProfileAccountMigrated(resolved);
+  return resolved->GetPrefs();
+}
+
+bool ReadBoolPref(Profile* profile, const char* key, bool fallback = true) {
+  PrefService* prefs = ProfilePrefs(profile);
+  return prefs && prefs->FindPreference(key) ? prefs->GetBoolean(key) : fallback;
+}
+
+std::string ReadStringPref(Profile* profile, const char* key) {
+  PrefService* prefs = ProfilePrefs(profile);
+  return prefs && prefs->FindPreference(key) ? prefs->GetString(key)
+                                             : std::string();
+}
+
+void WriteStringPref(Profile* profile,
+                     const char* key,
+                     const std::string& val) {
+  PrefService* prefs = ProfilePrefs(profile);
+  if (prefs && prefs->FindPreference(key)) {
+    prefs->SetString(key, val);
+  }
 }
 
 scoped_refptr<network::SharedURLLoaderFactory> UrlLoaderFactoryFor(
@@ -125,9 +144,9 @@ scoped_refptr<network::SharedURLLoaderFactory> UrlLoaderFactoryFor(
   return nullptr;
 }
 
-SyncCounts ReadStoredCounts() {
+SyncCounts ReadStoredCounts(Profile* profile) {
   SyncCounts counts;
-  const std::string raw = ReadStringPref(kSyncCountsJsonPref);
+  const std::string raw = ReadStringPref(profile, kSyncCountsJsonPref);
   if (raw.empty()) {
     return counts;
   }
@@ -146,7 +165,7 @@ SyncCounts ReadStoredCounts() {
   return counts;
 }
 
-void WriteStoredCounts(const SyncCounts& counts) {
+void WriteStoredCounts(Profile* profile, const SyncCounts& counts) {
   base::DictValue d;
   d.Set("bookmarks", counts.bookmarks);
   d.Set("history", counts.history);
@@ -156,7 +175,7 @@ void WriteStoredCounts(const SyncCounts& counts) {
   d.Set("extensions", counts.extensions);
   std::string json;
   if (base::JSONWriter::Write(d, &json)) {
-    WriteStringPref(kSyncCountsJsonPref, json);
+    WriteStringPref(profile, kSyncCountsJsonPref, json);
   }
 }
 
@@ -391,6 +410,7 @@ bool ExtractHttpStatus(const network::SimpleURLLoader* loader, int* code) {
 base::DictValue SyncState::ToDict() const {
   base::DictValue d;
   d.Set("syncing", syncing);
+  d.Set("profileId", profile_id);
   d.Set("lastSyncedAt", last_synced_at);
   d.Set("lastError", last_error);
   d.Set("bookmarksEnabled", bookmarks_enabled);
@@ -415,6 +435,14 @@ BrowseokaySyncService* BrowseokaySyncService::GetInstance() {
   return instance.get();
 }
 
+BrowseokaySyncService::ProfileSyncRuntime::ProfileSyncRuntime() = default;
+BrowseokaySyncService::ProfileSyncRuntime::~ProfileSyncRuntime() = default;
+BrowseokaySyncService::ProfileSyncRuntime::ProfileSyncRuntime(
+    ProfileSyncRuntime&&) = default;
+BrowseokaySyncService::ProfileSyncRuntime&
+BrowseokaySyncService::ProfileSyncRuntime::operator=(ProfileSyncRuntime&&) =
+    default;
+
 BrowseokaySyncService::BrowseokaySyncService() = default;
 BrowseokaySyncService::~BrowseokaySyncService() = default;
 
@@ -426,22 +454,40 @@ void BrowseokaySyncService::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
-SyncState BrowseokaySyncService::GetState() const {
+uint64_t BrowseokaySyncService::CurrentGeneration(Profile* profile) const {
+  const std::string pid = ProfileIdFor(profile);
+  auto it = runtime_by_profile_.find(pid);
+  return it != runtime_by_profile_.end() ? it->second.generation : 0;
+}
+
+bool BrowseokaySyncService::IsStaleGeneration(Profile* profile,
+                                              uint64_t gen) const {
+  return CurrentGeneration(profile) != gen;
+}
+
+SyncState BrowseokaySyncService::GetState(Profile* profile) const {
+  Profile* target = ResolveTargetProfile(profile);
   SyncState s;
-  s.syncing = syncing_;
-  s.last_synced_at = ReadStringPref(kSyncLastSyncedAtPref);
-  s.last_error = ReadStringPref(kSyncLastErrorPref);
-  s.bookmarks_enabled = ReadBoolPref(kSyncBookmarksEnabledPref, true);
-  s.history_enabled = ReadBoolPref(kSyncHistoryEnabledPref, true);
-  s.reading_list_enabled = ReadBoolPref(kSyncReadingListEnabledPref, true);
-  s.settings_enabled = ReadBoolPref(kSyncSettingsEnabledPref, true);
-  s.extensions_enabled = ReadBoolPref(kSyncExtensionsEnabledPref, true);
-  s.counts = ReadStoredCounts();
+  s.profile_id = ProfileIdFor(target);
+  if (!target) {
+    return s;
+  }
+  auto it = runtime_by_profile_.find(s.profile_id);
+  s.syncing = it != runtime_by_profile_.end() && it->second.syncing;
+  s.last_synced_at = ReadStringPref(target, kSyncLastSyncedAtPref);
+  s.last_error = ReadStringPref(target, kSyncLastErrorPref);
+  s.bookmarks_enabled = ReadBoolPref(target, kSyncBookmarksEnabledPref, true);
+  s.history_enabled = ReadBoolPref(target, kSyncHistoryEnabledPref, true);
+  s.reading_list_enabled =
+      ReadBoolPref(target, kSyncReadingListEnabledPref, true);
+  s.settings_enabled = ReadBoolPref(target, kSyncSettingsEnabledPref, true);
+  s.extensions_enabled = ReadBoolPref(target, kSyncExtensionsEnabledPref, true);
+  s.counts = ReadStoredCounts(target);
   return s;
 }
 
-void BrowseokaySyncService::NotifyObservers() {
-  const SyncState state = GetState();
+void BrowseokaySyncService::NotifyObservers(Profile* profile) {
+  const SyncState state = GetState(profile);
   for (Observer& obs : observers_) {
     obs.OnSyncStateChanged(state);
   }
@@ -451,6 +497,10 @@ void BrowseokaySyncService::SetDataTypeEnabled(Profile* profile,
                                                const std::string& type,
                                                bool enabled) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
   const char* pref_key = nullptr;
   if (type == "bookmarks") {
     pref_key = kSyncBookmarksEnabledPref;
@@ -466,12 +516,13 @@ void BrowseokaySyncService::SetDataTypeEnabled(Profile* profile,
   if (!pref_key) {
     return;
   }
-  if (PrefService* prefs = LocalState()) {
+  if (PrefService* prefs = ProfilePrefs(target);
+      prefs && prefs->FindPreference(pref_key)) {
     prefs->SetBoolean(pref_key, enabled);
   }
-  NotifyObservers();
-  if (enabled && AccountSignedIn()) {
-    SyncNow(profile);
+  NotifyObservers(target);
+  if (enabled && AccountSignedIn(target)) {
+    SyncNow(target);
   }
 }
 
@@ -481,65 +532,85 @@ void BrowseokaySyncService::OnSignedIn(Profile* profile) {
   SyncNow(profile);
 }
 
-void BrowseokaySyncService::OnSignedOut() {
+void BrowseokaySyncService::OnSignedOut(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  periodic_timer_.Stop();
-  history_task_tracker_.TryCancelAll();
-  weak_factory_.InvalidateWeakPtrs();
-  syncing_ = false;
-  WriteStringPref(kSyncLastSyncedAtPref, "");
-  WriteStringPref(kSyncLastErrorPref, "");
-  WriteStringPref(kSyncCountsJsonPref, "{}");
-  NotifyObservers();
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
+  const std::string pid = ProfileIdFor(target);
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  if (rt.periodic_timer) {
+    rt.periodic_timer->Stop();
+  }
+  ++rt.generation;
+  rt.syncing = false;
+  WriteStringPref(target, kSyncLastSyncedAtPref, "");
+  WriteStringPref(target, kSyncLastErrorPref, "");
+  WriteStringPref(target, kSyncCountsJsonPref, "{}");
+  NotifyObservers(target);
 }
 
 void BrowseokaySyncService::EnsurePeriodicSync(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!AccountSignedIn()) {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !AccountSignedIn(target)) {
     return;
   }
-  if (!periodic_timer_.IsRunning()) {
-    periodic_timer_.Start(
+  const std::string pid = ProfileIdFor(target);
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  if (!rt.periodic_timer) {
+    rt.periodic_timer = std::make_unique<base::RepeatingTimer>();
+  }
+  if (!rt.periodic_timer->IsRunning()) {
+    rt.periodic_timer->Start(
         FROM_HERE, base::Minutes(10),
         base::BindRepeating(
-            [](BrowseokaySyncService* self) {
-              if (AccountSignedIn()) {
-                self->SyncNow(nullptr);
+            [](BrowseokaySyncService* self, base::WeakPtr<Profile> weak_prof) {
+              if (weak_prof && AccountSignedIn(weak_prof.get())) {
+                self->SyncNow(weak_prof.get());
               }
             },
-            base::Unretained(this)));
+            base::Unretained(this), target->GetWeakPtr()));
   }
 }
 
 void BrowseokaySyncService::SyncNow(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (syncing_ || !AccountSignedIn()) {
-    return;
-  }
   Profile* target = ResolveTargetProfile(profile);
-  if (!target) {
+  if (!target || !AccountSignedIn(target)) {
     return;
   }
-  syncing_ = true;
-  WriteStringPref(kSyncLastErrorPref, "");
-  NotifyObservers();
+  const std::string pid = ProfileIdFor(target);
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  if (rt.syncing) {
+    return;
+  }
+  rt.syncing = true;
+  WriteStringPref(target, kSyncLastErrorPref, "");
+  NotifyObservers(target);
 
-  BrowseokayAccountService::GetInstance()->GetBearerToken(base::BindOnce(
-      &BrowseokaySyncService::DoSyncWithToken, weak_factory_.GetWeakPtr(),
-      target->GetWeakPtr()));
+  BrowseokayAccountService::GetInstance()->GetBearerToken(
+      target, base::BindOnce(&BrowseokaySyncService::DoSyncWithToken,
+                             weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                             rt.generation));
 }
 
 void BrowseokaySyncService::DoSyncWithToken(base::WeakPtr<Profile> profile,
+                                            uint64_t generation,
                                             std::string token) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (token.empty()) {
-    FinishWithError("请重新登录 Browseokay 账号后再同步");
+  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
     return;
   }
-  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (token.empty()) {
+    FinishWithError(resolved, "请重新登录 Browseokay 账号后再同步");
+    return;
+  }
   auto factory = UrlLoaderFactoryFor(resolved);
   if (!factory) {
-    FinishWithError("网络服务暂不可用");
+    FinishWithError(resolved, "网络服务暂不可用");
     return;
   }
 
@@ -556,40 +627,38 @@ void BrowseokaySyncService::DoSyncWithToken(base::WeakPtr<Profile> profile,
   raw->DownloadToStringOfUnboundedSizeUntilCrashAndDie(
       factory.get(),
       base::BindOnce(&BrowseokaySyncService::OnPullResponse,
-                     weak_factory_.GetWeakPtr(),
-                     resolved ? resolved->GetWeakPtr() : base::WeakPtr<Profile>(),
-                     std::move(token), std::move(loader)));
+                     weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
+                     generation, std::move(token), std::move(loader)));
 }
 
 void BrowseokaySyncService::OnPullResponse(
     base::WeakPtr<Profile> profile,
+    uint64_t generation,
     std::string token,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
+    return;
+  }
   int http_status = 0;
   ExtractHttpStatus(loader.get(), &http_status);
   if (!body || http_status != net::HTTP_OK) {
-    FinishWithError("拉取云端同步数据失败");
+    FinishWithError(resolved, "拉取云端同步数据失败");
     return;
   }
 
   std::optional<base::Value> parsed =
       base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
   if (!parsed || !parsed->is_dict()) {
-    FinishWithError("云端同步数据格式异常");
+    FinishWithError(resolved, "云端同步数据格式异常");
     return;
   }
   const base::DictValue& root = parsed->GetDict();
   if (root.FindInt("code").value_or(-1) != 0) {
     const std::string* msg = root.FindString("message");
-    FinishWithError(msg ? *msg : "同步接口返回错误");
-    return;
-  }
-
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved) {
-    FinishWithError("当前个人资料已关闭");
+    FinishWithError(resolved, msg ? *msg : "同步接口返回错误");
     return;
   }
 
@@ -599,15 +668,12 @@ void BrowseokaySyncService::OnPullResponse(
     }
   }
 
-  CollectAndPush(resolved, std::move(token));
+  CollectAndPush(resolved, generation, std::move(token));
 }
 
 void BrowseokaySyncService::MergeRemotePayload(Profile* profile,
                                                const base::DictValue& items) {
-  if (!profile) {
-    return;
-  }
-  const SyncState state = GetState();
+  const SyncState state = GetState(profile);
 
   if (state.bookmarks_enabled) {
     if (const base::DictValue* entry = items.FindDict("bookmarks")) {
@@ -751,9 +817,10 @@ void BrowseokaySyncService::MergeRemotePayload(Profile* profile,
 }
 
 void BrowseokaySyncService::CollectAndPush(Profile* profile,
+                                           uint64_t generation,
                                            std::string token) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  const SyncState state = GetState();
+  const SyncState state = GetState(profile);
   SyncCounts counts = state.counts;
   base::DictValue types_payload;
 
@@ -823,8 +890,8 @@ void BrowseokaySyncService::CollectAndPush(Profile* profile,
           std::u16string(), opts,
           base::BindOnce(&BrowseokaySyncService::OnHistoryQueried,
                          weak_factory_.GetWeakPtr(), profile->GetWeakPtr(),
-                         std::move(token), std::move(types_payload), counts,
-                         std::move(open_tabs)),
+                         generation, std::move(token), std::move(types_payload),
+                         counts, std::move(open_tabs)),
           &history_task_tracker_);
       return;
     }
@@ -841,24 +908,30 @@ void BrowseokaySyncService::CollectAndPush(Profile* profile,
   }
 
   if (types_payload.empty()) {
-    syncing_ = false;
-    WriteStoredCounts(counts);
-    WriteStringPref(kSyncLastSyncedAtPref, CurrentIsoUtcString());
-    WriteStringPref(kSyncLastErrorPref, "");
-    NotifyObservers();
+    runtime_by_profile_[ProfileIdFor(profile)].syncing = false;
+    WriteStoredCounts(profile, counts);
+    WriteStringPref(profile, kSyncLastSyncedAtPref, CurrentIsoUtcString());
+    WriteStringPref(profile, kSyncLastErrorPref, "");
+    NotifyObservers(profile);
     return;
   }
 
-  SendPutRequest(profile, std::move(token), std::move(types_payload), counts);
+  SendPutRequest(profile, generation, std::move(token),
+                 std::move(types_payload), counts);
 }
 
 void BrowseokaySyncService::OnHistoryQueried(base::WeakPtr<Profile> profile,
+                                             uint64_t generation,
                                              std::string token,
                                              base::DictValue types_payload,
                                              SyncCounts counts,
                                              base::ListValue open_tabs,
                                              history::QueryResults results) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
+    return;
+  }
   base::ListValue history_list;
   for (const auto& row : results) {
     if (!row.url().is_valid() || !row.url().SchemeIsHTTPOrHTTPS()) {
@@ -881,18 +954,23 @@ void BrowseokaySyncService::OnHistoryQueried(base::WeakPtr<Profile> profile,
   entry.Set("itemCount", counts.history + counts.tabs);
   types_payload.Set("history", std::move(entry));
 
-  SendPutRequest(ResolveTargetProfile(profile.get()), std::move(token),
+  SendPutRequest(resolved, generation, std::move(token),
                  std::move(types_payload), counts);
 }
 
 void BrowseokaySyncService::SendPutRequest(Profile* profile,
+                                           uint64_t generation,
                                            std::string token,
                                            base::DictValue types_payload,
                                            SyncCounts counts) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  auto factory = UrlLoaderFactoryFor(profile);
+  Profile* resolved = ResolveTargetProfile(profile);
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
+    return;
+  }
+  auto factory = UrlLoaderFactoryFor(resolved);
   if (!factory) {
-    FinishWithError("网络服务暂不可用");
+    FinishWithError(resolved, "网络服务暂不可用");
     return;
   }
 
@@ -901,7 +979,7 @@ void BrowseokaySyncService::SendPutRequest(Profile* profile,
   body.Set("types", std::move(types_payload));
   std::string body_json;
   if (!base::JSONWriter::Write(body, &body_json)) {
-    FinishWithError("序列化同步数据失败");
+    FinishWithError(resolved, "序列化同步数据失败");
     return;
   }
 
@@ -919,32 +997,39 @@ void BrowseokaySyncService::SendPutRequest(Profile* profile,
   raw->DownloadToString(
       factory.get(),
       base::BindOnce(&BrowseokaySyncService::OnPushResponse,
-                     weak_factory_.GetWeakPtr(), counts, std::move(loader)),
+                     weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
+                     generation, counts, std::move(loader)),
       1024 * 1024);
 }
 
 void BrowseokaySyncService::OnPushResponse(
+    base::WeakPtr<Profile> profile,
+    uint64_t generation,
     SyncCounts counts,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
+    return;
+  }
   int http_status = 0;
   ExtractHttpStatus(loader.get(), &http_status);
   if (!body || http_status != net::HTTP_OK) {
-    FinishWithError("上传云端同步数据失败");
+    FinishWithError(resolved, "上传云端同步数据失败");
     return;
   }
 
   std::optional<base::Value> parsed =
       base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
   if (!parsed || !parsed->is_dict()) {
-    FinishWithError("同步响应解析失败");
+    FinishWithError(resolved, "同步响应解析失败");
     return;
   }
   const base::DictValue& root = parsed->GetDict();
   if (root.FindInt("code").value_or(-1) != 0) {
     const std::string* msg = root.FindString("message");
-    FinishWithError(msg ? *msg : "上传同步失败");
+    FinishWithError(resolved, msg ? *msg : "上传同步失败");
     return;
   }
 
@@ -955,34 +1040,41 @@ void BrowseokaySyncService::OnPushResponse(
     }
   }
 
-  syncing_ = false;
-  WriteStoredCounts(counts);
-  WriteStringPref(kSyncLastSyncedAtPref, synced_at);
-  WriteStringPref(kSyncLastErrorPref, "");
-  NotifyObservers();
+  runtime_by_profile_[ProfileIdFor(resolved)].syncing = false;
+  WriteStoredCounts(resolved, counts);
+  WriteStringPref(resolved, kSyncLastSyncedAtPref, synced_at);
+  WriteStringPref(resolved, kSyncLastErrorPref, "");
+  NotifyObservers(resolved);
 }
 
 void BrowseokaySyncService::ClearCloudData(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!AccountSignedIn()) {
+  Profile* resolved = ResolveTargetProfile(profile);
+  if (!resolved || !AccountSignedIn(resolved)) {
     return;
   }
-  Profile* resolved = ResolveTargetProfile(profile);
-  BrowseokayAccountService::GetInstance()->GetBearerToken(base::BindOnce(
-      &BrowseokaySyncService::DoClearWithToken, weak_factory_.GetWeakPtr(),
-      resolved ? resolved->GetWeakPtr() : base::WeakPtr<Profile>()));
+  const uint64_t gen = CurrentGeneration(resolved);
+  BrowseokayAccountService::GetInstance()->GetBearerToken(
+      resolved, base::BindOnce(&BrowseokaySyncService::DoClearWithToken,
+                               weak_factory_.GetWeakPtr(),
+                               resolved->GetWeakPtr(), gen));
 }
 
 void BrowseokaySyncService::DoClearWithToken(base::WeakPtr<Profile> profile,
+                                             uint64_t generation,
                                              std::string token) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (token.empty()) {
-    FinishWithError("请先登录 Browseokay 账号");
+  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
     return;
   }
-  auto factory = UrlLoaderFactoryFor(ResolveTargetProfile(profile.get()));
+  if (token.empty()) {
+    FinishWithError(resolved, "请先登录 Browseokay 账号");
+    return;
+  }
+  auto factory = UrlLoaderFactoryFor(resolved);
   if (!factory) {
-    FinishWithError("网络服务暂不可用");
+    FinishWithError(resolved, "网络服务暂不可用");
     return;
   }
   auto request = std::make_unique<network::ResourceRequest>();
@@ -998,30 +1090,42 @@ void BrowseokaySyncService::DoClearWithToken(base::WeakPtr<Profile> profile,
   raw->DownloadToString(
       factory.get(),
       base::BindOnce(&BrowseokaySyncService::OnClearResponse,
-                     weak_factory_.GetWeakPtr(), std::move(loader)),
+                     weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
+                     generation, std::move(loader)),
       64 * 1024);
 }
 
 void BrowseokaySyncService::OnClearResponse(
+    base::WeakPtr<Profile> profile,
+    uint64_t generation,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* resolved = ResolveTargetProfile(profile.get());
+  if (!resolved || IsStaleGeneration(resolved, generation)) {
+    return;
+  }
   int http_status = 0;
   ExtractHttpStatus(loader.get(), &http_status);
   if (!body || http_status != net::HTTP_OK) {
-    FinishWithError("清除云端数据失败");
+    FinishWithError(resolved, "清除云端数据失败");
     return;
   }
-  WriteStringPref(kSyncLastSyncedAtPref, "");
-  WriteStringPref(kSyncLastErrorPref, "");
-  WriteStringPref(kSyncCountsJsonPref, "{}");
-  NotifyObservers();
+  WriteStringPref(resolved, kSyncLastSyncedAtPref, "");
+  WriteStringPref(resolved, kSyncLastErrorPref, "");
+  WriteStringPref(resolved, kSyncCountsJsonPref, "{}");
+  NotifyObservers(resolved);
 }
 
-void BrowseokaySyncService::FinishWithError(const std::string& error) {
-  syncing_ = false;
-  WriteStringPref(kSyncLastErrorPref, error);
-  NotifyObservers();
+void BrowseokaySyncService::FinishWithError(Profile* profile,
+                                            const std::string& error) {
+  Profile* resolved = ResolveTargetProfile(profile);
+  if (!resolved) {
+    return;
+  }
+  runtime_by_profile_[ProfileIdFor(resolved)].syncing = false;
+  WriteStringPref(resolved, kSyncLastErrorPref, error);
+  NotifyObservers(resolved);
 }
 
 }  // namespace browseokay

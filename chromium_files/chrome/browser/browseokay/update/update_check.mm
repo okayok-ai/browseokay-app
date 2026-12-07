@@ -227,7 +227,7 @@ void UpdateOneCliSymlink(const base::FilePath& link_path,
 
 void EnsureBrowseokayCliSymlinksOnBackground(base::FilePath bundle_path) {
   const base::FilePath helper_path =
-      bundle_path.Append("Contents/Helpers/browseokay-agent/browseokay");
+      bundle_path.Append("Contents/Helpers/browseokay-agent/browseokay-browser");
   if (!base::PathExists(helper_path)) {
     return;
   }
@@ -240,6 +240,7 @@ void EnsureBrowseokayCliSymlinksOnBackground(base::FilePath bundle_path) {
     return;
   }
   UpdateOneCliSymlink(bin_dir.Append("browseokay"), helper_path);
+  UpdateOneCliSymlink(bin_dir.Append("browseokay-browser"), helper_path);
 }
 
 void ScheduleRegisterBrowseokayCli() {

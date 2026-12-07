@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 2dbce542556bf..5152cce34ad66 100644
+index 2dbce542556bf..6f3b5208cc784 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -22,6 +22,7 @@
@@ -91,7 +91,7 @@ index 2dbce542556bf..5152cce34ad66 100644
 -    if (custom_management_image) {
 -      params.header_image = *custom_management_image;
 +  const browseokay::AccountState bo_account =
-+      browseokay::BrowseokayAccountService::GetInstance()->GetState();
++      browseokay::BrowseokayAccountService::GetInstance()->GetState(&profile());
 +  const bool is_zh =
 +      g_browser_process &&
 +      g_browser_process->GetApplicationLocale().starts_with("zh");
@@ -100,8 +100,8 @@ index 2dbce542556bf..5152cce34ad66 100644
 +    params.title = base::UTF8ToUTF16(
 +        bo_account.name.empty() ? bo_account.email : bo_account.name);
 +    params.email_subtitle = base::UTF8ToUTF16(bo_account.email);
-+    gfx::Image bo_avatar =
-+        browseokay::BrowseokayAccountService::GetInstance()->GetAvatarImage();
++    gfx::Image bo_avatar = browseokay::BrowseokayAccountService::GetInstance()
++                               ->GetAvatarImage(&profile());
 +    if (!bo_avatar.IsEmpty()) {
 +      params.profile_image = ui::ImageModel::FromImage(
 +          profiles::GetSizedAvatarIcon(bo_avatar, kIdentityInfoImageSize,
@@ -405,7 +405,7 @@ index 2dbce542556bf..5152cce34ad66 100644
 -  MaybeBuildGoogleServicesSettingsButton();
 +
 +  const browseokay::AccountState bo_account =
-+      browseokay::BrowseokayAccountService::GetInstance()->GetState();
++      browseokay::BrowseokayAccountService::GetInstance()->GetState(&profile());
 +  const bool is_zh =
 +      g_browser_process &&
 +      g_browser_process->GetApplicationLocale().starts_with("zh");

@@ -3,6 +3,8 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_SYNC_BROWSEOKAY_SYNC_SERVICE_H_
 #define CHROME_BROWSER_BROWSEOKAY_SYNC_BROWSEOKAY_SYNC_SERVICE_H_
 
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,6 +40,7 @@ struct SyncCounts {
 
 struct SyncState {
   bool syncing = false;
+  std::string profile_id;
   std::string last_synced_at;
   std::string last_error;
   bool bookmarks_enabled = true;
@@ -68,50 +71,75 @@ class BrowseokaySyncService {
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
 
-  SyncState GetState() const;
+  SyncState GetState(Profile* profile) const;
 
   void SetDataTypeEnabled(Profile* profile,
                           const std::string& type,
                           bool enabled);
   void OnSignedIn(Profile* profile);
-  void OnSignedOut();
+  void OnSignedOut(Profile* profile);
   void EnsurePeriodicSync(Profile* profile);
   void SyncNow(Profile* profile);
   void ClearCloudData(Profile* profile);
 
  private:
+  struct ProfileSyncRuntime {
+    ProfileSyncRuntime();
+    ~ProfileSyncRuntime();
+    ProfileSyncRuntime(ProfileSyncRuntime&&);
+    ProfileSyncRuntime& operator=(ProfileSyncRuntime&&);
+
+    bool syncing = false;
+    uint64_t generation = 0;
+    std::unique_ptr<base::RepeatingTimer> periodic_timer;
+  };
+
   BrowseokaySyncService();
   ~BrowseokaySyncService();
   friend class base::NoDestructor<BrowseokaySyncService>;
 
-  void NotifyObservers();
-  void DoSyncWithToken(base::WeakPtr<Profile> profile, std::string token);
+  uint64_t CurrentGeneration(Profile* profile) const;
+  bool IsStaleGeneration(Profile* profile, uint64_t gen) const;
+  void NotifyObservers(Profile* profile);
+  void DoSyncWithToken(base::WeakPtr<Profile> profile,
+                       uint64_t generation,
+                       std::string token);
   void OnPullResponse(base::WeakPtr<Profile> profile,
+                      uint64_t generation,
                       std::string token,
                       std::unique_ptr<network::SimpleURLLoader> loader,
                       std::optional<std::string> body);
   void MergeRemotePayload(Profile* profile, const base::DictValue& items);
-  void CollectAndPush(Profile* profile, std::string token);
+  void CollectAndPush(Profile* profile,
+                      uint64_t generation,
+                      std::string token);
   void OnHistoryQueried(base::WeakPtr<Profile> profile,
+                        uint64_t generation,
                         std::string token,
                         base::DictValue types_payload,
                         SyncCounts counts,
                         base::ListValue open_tabs,
                         history::QueryResults results);
   void SendPutRequest(Profile* profile,
+                      uint64_t generation,
                       std::string token,
                       base::DictValue types_payload,
                       SyncCounts counts);
-  void OnPushResponse(SyncCounts counts,
+  void OnPushResponse(base::WeakPtr<Profile> profile,
+                      uint64_t generation,
+                      SyncCounts counts,
                       std::unique_ptr<network::SimpleURLLoader> loader,
                       std::optional<std::string> body);
-  void DoClearWithToken(base::WeakPtr<Profile> profile, std::string token);
-  void OnClearResponse(std::unique_ptr<network::SimpleURLLoader> loader,
+  void DoClearWithToken(base::WeakPtr<Profile> profile,
+                        uint64_t generation,
+                        std::string token);
+  void OnClearResponse(base::WeakPtr<Profile> profile,
+                       uint64_t generation,
+                       std::unique_ptr<network::SimpleURLLoader> loader,
                        std::optional<std::string> body);
-  void FinishWithError(const std::string& error);
+  void FinishWithError(Profile* profile, const std::string& error);
 
-  bool syncing_ = false;
-  base::RepeatingTimer periodic_timer_;
+  std::map<std::string, ProfileSyncRuntime> runtime_by_profile_;
   base::CancelableTaskTracker history_task_tracker_;
   base::ObserverList<Observer> observers_;
   base::WeakPtrFactory<BrowseokaySyncService> weak_factory_{this};

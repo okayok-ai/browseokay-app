@@ -1,21 +1,22 @@
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 61c244e9dba8a..30cc85881716c 100644
+index 61c244e9dba8a..1fc235ed576ed 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
-@@ -20,8 +20,12 @@
+@@ -20,8 +20,13 @@
  #include "base/notreached.h"
  #include "base/types/to_address.h"
  #include "build/branding_buildflags.h"
 +#include "base/files/file_util.h"
  #include "chrome/app/chrome_command_ids.h"
  #include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/shell/local_shell.h"
 +#include "chrome/browser/browseokay/space/space_service.h"
 +#include "chrome/browser/browseokay/ui/space_overview_view.h"
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
  #include "chrome/browser/contextual_cueing/contextual_cueing_controller.h"
  #include "chrome/browser/contextual_cueing/features.h"
-@@ -2246,6 +2250,158 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -2246,6 +2251,161 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
                ui::kColorIcon))
            .SetAccelerator(GetAcceleratorForCommandId(IDC_NEW_WINDOW))
            .Build());
@@ -164,7 +165,10 @@ index 61c244e9dba8a..30cc85881716c 100644
 +          base::BindRepeating(
 +              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
 +                 actions::ActionInvocationContext context) {
-+                browseokay::SetAccountSignedIn(false);
++                if (bwi) {
++                  browseokay::BrowseokayAccountService::GetInstance()->SignOut(
++                      bwi->GetProfile());
++                }
 +              },
 +              bwi))
 +          .SetActionId(kActionBrowseokaySignOut)

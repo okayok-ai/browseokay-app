@@ -3,6 +3,7 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_ACCOUNT_BROWSEOKAY_ACCOUNT_SERVICE_H_
 #define CHROME_BROWSER_BROWSEOKAY_ACCOUNT_BROWSEOKAY_ACCOUNT_SERVICE_H_
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -35,6 +36,7 @@ namespace browseokay {
 struct AccountState {
   bool signed_in = false;
   bool busy = false;
+  std::string profile_id;
   std::string user_id;
   std::string name;
   std::string email;
@@ -65,25 +67,50 @@ class BrowseokayAccountService {
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
 
-  AccountState GetState() const;
-  gfx::Image GetAvatarImage() const;
+  AccountState GetState(Profile* profile) const;
+  bool IsSignedIn(Profile* profile) const;
+  gfx::Image GetAvatarImage(Profile* profile) const;
 
   void StartSignIn(Profile* profile);
   void OpenAccountPage(Profile* profile,
                        const std::string& section = "profile");
-  void GetBearerToken(base::OnceCallback<void(std::string)> done);
+  void GetBearerToken(Profile* profile,
+                      base::OnceCallback<void(std::string)> done);
   void HandleAuthCallbackUrl(Profile* profile, const GURL& url);
   void RefreshSession(Profile* profile);
   void SignOut(Profile* profile);
 
  private:
+  struct ProfileRuntime {
+    bool busy = false;
+    std::string last_error;
+  };
+
   BrowseokayAccountService();
   ~BrowseokayAccountService();
   friend class base::NoDestructor<BrowseokayAccountService>;
 
-  void NotifyObservers();
+  void SetBusy(Profile* profile, bool busy);
+  void SetError(Profile* profile, const std::string& error);
+  void NotifyObservers(Profile* profile);
   void PersistTokenAndFinishSignIn(
       base::WeakPtr<Profile> profile,
+      std::string token,
+      std::string user_id,
+      std::string name,
+      std::string email,
+      std::string avatar_url,
+      scoped_refptr<os_crypt_async::Encryptor> encryptor);
+  void OnIsolationProfileCreated(
+      std::string token,
+      std::string user_id,
+      std::string name,
+      std::string email,
+      std::string avatar_url,
+      scoped_refptr<os_crypt_async::Encryptor> encryptor,
+      Profile* new_profile);
+  void FinishSignInOnProfile(
+      Profile* profile,
       std::string token,
       std::string user_id,
       std::string name,
@@ -102,20 +129,22 @@ class BrowseokayAccountService {
                          std::unique_ptr<network::SimpleURLLoader> loader,
                          std::optional<std::string> body);
   void FetchAvatarIfNeeded(Profile* profile, const std::string& avatar_url);
-  void OnAvatarDownloaded(std::string expected_url,
+  void OnAvatarDownloaded(base::WeakPtr<Profile> profile,
+                          std::string expected_url,
                           std::unique_ptr<network::SimpleURLLoader> loader,
                           std::optional<std::string> body);
-  void DecryptStoredToken(
-      base::OnceCallback<void(std::string)> done);
+  void DecryptStoredToken(Profile* profile,
+                          base::OnceCallback<void(std::string)> done);
   void OnEncryptorForDecrypt(
+      base::WeakPtr<Profile> profile,
       base::OnceCallback<void(std::string)> done,
       scoped_refptr<os_crypt_async::Encryptor> encryptor);
   void DoRefreshWithToken(base::WeakPtr<Profile> profile, std::string token);
   void DoSignOutWithToken(base::WeakPtr<Profile> profile, std::string token);
-  void ClearStoredAccount(const std::string& error = std::string());
+  void ClearStoredAccount(Profile* profile,
+                          const std::string& error = std::string());
 
-  bool busy_ = false;
-  std::string last_error_;
+  std::map<std::string, ProfileRuntime> runtime_by_profile_;
   base::ObserverList<Observer> observers_;
   base::WeakPtrFactory<BrowseokayAccountService> weak_factory_{this};
 };

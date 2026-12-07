@@ -30,6 +30,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/grit/browseokay_spaces_resources.h"
@@ -172,6 +173,18 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
         base::BindRepeating(&SpacesMessageHandler::HandleCloseSpaces,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "closeOtherSpaces",
+        base::BindRepeating(&SpacesMessageHandler::HandleCloseOtherSpaces,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "undoCloseSpaces",
+        base::BindRepeating(&SpacesMessageHandler::HandleUndoCloseSpaces,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "moveTabToSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleMoveTabToSpace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "cycleSpace",
         base::BindRepeating(&SpacesMessageHandler::HandleCycleSpace,
                             base::Unretained(this)));
@@ -227,10 +240,37 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
       list.Append(std::move(entry));
     }
 
+    base::ListValue current_tabs;
+    if (current && current->browser() &&
+        current->browser()->GetTabStripModel()) {
+      TabStripModel* model = current->browser()->GetTabStripModel();
+      const int active_index = model->active_index();
+      for (int i = 0; i < model->count(); ++i) {
+        content::WebContents* wc = model->GetWebContentsAt(i);
+        if (!wc) {
+          continue;
+        }
+        base::DictValue tab;
+        tab.Set("index", i);
+        const std::string title = base::UTF16ToUTF8(wc->GetTitle());
+        const std::string url = wc->GetVisibleURL().spec();
+        tab.Set("title", title.empty() ? url : title);
+        tab.Set("url", url);
+        tab.Set("active", i == active_index);
+        current_tabs.Append(std::move(tab));
+      }
+    }
+
+    const UndoCloseInfo undo = service->GetUndoCloseInfo();
+
     base::DictValue state;
     state.Set("spaces", std::move(list));
     state.Set("profiles", BuildProfilesList());
     state.Set("currentSpaceId", current ? current->id() : 0);
+    state.Set("currentTabs", std::move(current_tabs));
+    state.Set("undoCount", undo.count);
+    state.Set("undoLabel", undo.label);
+    state.Set("undoToken", undo.token);
     CallJavascriptFunction("setSpacesState", state);
   }
 
@@ -311,14 +351,8 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
 
   void HandleCloseSpace(const base::ListValue& args) {
     const int id = IntArg(args, 0);
-    if (id <= 0) {
-      return;
-    }
-    Space* space = SpaceService::GetInstance()->FindSpace(id);
-    if (space && space->browser() && space->browser()->GetWindow()) {
-      space->SetCloseConfirmed();
-      space->SetPendingRemoval();
-      space->browser()->GetWindow()->Close();
+    if (id > 0) {
+      SpaceService::GetInstance()->CloseSpaceWithUndo(id);
     }
   }
 
@@ -380,6 +414,31 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
   void HandleCloseSpaces(const base::ListValue& args) {
     // false：关掉普通空间，留下当前这扇。固定空间在 CloseSpaces 里排除。
     SpaceService::GetInstance()->CloseSpaces(BoolArg(args, 0), GetBrowser());
+  }
+
+  void HandleCloseOtherSpaces(const base::ListValue& args) {
+    const int keep_id = IntArg(args, 0);
+    if (keep_id > 0) {
+      SpaceService::GetInstance()->CloseOtherSpaces(GetBrowser(), keep_id);
+    }
+  }
+
+  void HandleUndoCloseSpaces(const base::ListValue&) {
+    SpaceService::GetInstance()->UndoLastCloseSpaces(GetBrowser());
+  }
+
+  void HandleMoveTabToSpace(const base::ListValue& args) {
+    if (args.size() < 3) {
+      return;
+    }
+    const int source_space_id = IntArg(args, 0);
+    const int tab_index = IntArg(args, 1);
+    const int target_space_id = IntArg(args, 2);
+    if (tab_index < 0 || target_space_id <= 0) {
+      return;
+    }
+    SpaceService::GetInstance()->MoveTabsToSpace(
+        GetBrowser(), source_space_id, {tab_index}, target_space_id);
   }
 
   void HandleCycleSpace(const base::ListValue&) {
@@ -455,19 +514,26 @@ class MigrateMessageHandler : public content::WebUIMessageHandler,
     if (!IsJavascriptAllowed()) {
       return;
     }
+    Profile* prof = Profile::FromWebUI(web_ui());
+    if (prof && !state.profile_id.empty() &&
+        state.profile_id !=
+            prof->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe()) {
+      return;
+    }
     CallJavascriptFunction("window.onMigrateAccountState", state.ToDict());
   }
 
  private:
   void HandleGetAccountState(const base::ListValue&) {
     AllowJavascript();
+    Profile* prof = Profile::FromWebUI(web_ui());
     auto* service = BrowseokayAccountService::GetInstance();
     if (!account_observation_.IsObservingSource(service)) {
       account_observation_.Observe(service);
     }
-    service->RefreshSession(Profile::FromWebUI(web_ui()));
+    service->RefreshSession(prof);
     CallJavascriptFunction("window.onMigrateAccountState",
-                           service->GetState().ToDict());
+                           service->GetState(prof).ToDict());
   }
 
   void HandleStartAccountSignIn(const base::ListValue&) {
