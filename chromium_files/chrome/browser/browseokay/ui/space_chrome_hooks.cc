@@ -63,13 +63,13 @@ struct WashStop {
 };
 
 constexpr std::array<WashStop, 7> kWashStops = {{
-    {0.00f, SkColorSetRGB(0x37, 0x86, 0xF2)},
-    {0.20f, SkColorSetRGB(0x47, 0x92, 0xF5)},
-    {0.45f, SkColorSetRGB(0x5E, 0xA2, 0xF8)},
-    {0.65f, SkColorSetRGB(0x74, 0xB1, 0xFA)},
-    {0.82f, SkColorSetRGB(0x88, 0xBE, 0xFB)},
-    {0.93f, SkColorSetRGB(0x9A, 0xCA, 0xFC)},
-    {1.00f, SkColorSetRGB(0xA8, 0xD2, 0xFD)},
+    {0.00f, SkColorSetRGB(0x52, 0x98, 0xF6)},
+    {0.20f, SkColorSetRGB(0x66, 0xA6, 0xF8)},
+    {0.45f, SkColorSetRGB(0x82, 0xB8, 0xFA)},
+    {0.65f, SkColorSetRGB(0x9E, 0xCA, 0xFC)},
+    {0.82f, SkColorSetRGB(0xBC, 0xDB, 0xFD)},
+    {0.93f, SkColorSetRGB(0xD2, 0xE7, 0xFE)},
+    {1.00f, SkColorSetRGB(0xE4, 0xF1, 0xFF)},
 }};
 constexpr float kChromeDotSpacing = 5.5f;
 constexpr float kChromeDotRadius = 1.1f;
