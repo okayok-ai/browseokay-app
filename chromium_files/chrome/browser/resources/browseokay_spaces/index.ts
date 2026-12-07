@@ -2229,8 +2229,7 @@ document.addEventListener('keydown', (event) => {
   const digitNum = /^[1-9]$/.test(event.key)
       ? Number(event.key)
       : (digitMatch ? Number(digitMatch[1]) : 0);
-  if (digitNum >= 1 && digitNum <= 9 && !event.shiftKey &&
-      !event.ctrlKey && !event.metaKey) {
+  if (digitNum >= 1 && digitNum <= 9 && !event.shiftKey && !event.ctrlKey) {
     const index = digitNum - 1;
     const thumbs =
         Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
