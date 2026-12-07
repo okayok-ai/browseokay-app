@@ -2191,11 +2191,12 @@ document.addEventListener('keydown', (event) => {
     spaceSearchInput.select();
     return;
   }
-  if (((event.metaKey || event.ctrlKey || event.altKey) &&
-       !event.shiftKey && /^[1-9]$/.test(event.key)) ||
-      (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
-       /^[1-9]$/.test(event.key))) {
-    const index = Number(event.key) - 1;
+  const digitMatch = event.code.match(/^(?:Digit|Numpad)([1-9])$/);
+  const digitNum = /^[1-9]$/.test(event.key)
+      ? Number(event.key)
+      : (digitMatch ? Number(digitMatch[1]) : 0);
+  if (digitNum >= 1 && digitNum <= 9 && !event.shiftKey) {
+    const index = digitNum - 1;
     const thumbs =
         Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
     if (thumbs[index]) {

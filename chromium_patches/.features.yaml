@@ -61,7 +61,6 @@ features:
       - chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h
       - chrome/browser/ui/views/toolbar/toolbar_view.cc
       - chrome/browser/app_controller_mac.mm
-      - chrome/browser/global_keyboard_shortcuts_mac.mm
       - chrome/app/chrome_command_ids.h
       - chrome/browser/ui/actions/chrome_action_id.h
       - chrome/browser/ui/accelerator_table.cc
