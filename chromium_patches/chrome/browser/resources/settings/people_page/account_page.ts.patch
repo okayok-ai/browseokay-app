@@ -1,0 +1,322 @@
+diff --git a/chrome/browser/resources/settings/people_page/account_page.ts b/chrome/browser/resources/settings/people_page/account_page.ts
+index 76ce8c7080535..a334496f88a85 100644
+--- a/chrome/browser/resources/settings/people_page/account_page.ts
++++ b/chrome/browser/resources/settings/people_page/account_page.ts
+@@ -5,26 +5,33 @@
+ /**
+  * @fileoverview
+  * 'settings-account-page' is the settings subpage containing controls to
+- * manage features related to the user's primary account, such as sync
+- * controls and advanced sync settings.
++ * manage features related to the user's primary Browseokay account and
++ * cross-device cloud sync toggles.
+  */
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_collapse/cr_collapse.js';
+ import 'chrome://resources/cr_elements/cr_expand_button/cr_expand_button.js';
+ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+ import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
++<if expr="is_chromeos">
+ import './sync_account_control.js';
+ import './sync_controls.js';
+ import './sync_encryption_options.js';
++</if>
+ import '../settings_page/settings_subpage.js';
+ 
+ import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
+ import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
++<if expr="is_chromeos">
+ import type {SyncBrowserProxy, SyncPrefs, SyncStatus} from '/shared/settings/people_page/sync_browser_proxy.js';
+ import {SignedInState, SyncBrowserProxyImpl} from '/shared/settings/people_page/sync_browser_proxy.js';
+-import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
+-import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
+ import {assert} from 'chrome://resources/js/assert.js';
+ import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
++</if>
++import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
++import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
++import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
+ 
+ import {loadTimeData} from '../i18n_setup.js';
+ import {routes} from '../route.js';
+@@ -33,6 +40,10 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
+ 
+ import {getCss} from './account_page.css.js';
+ import {getHtml} from './account_page.html.js';
++<if expr="not is_chromeos">
++import type {BrowseokayAccountState, BrowseokaySyncState} from './import_data_browser_proxy.js';
++import {ImportDataBrowserProxyImpl} from './import_data_browser_proxy.js';
++</if>
+ 
+ const SettingsAccountPageElementBase =
+     SettingsViewMixinLit(WebUiListenerMixinLit(I18nMixinLit(CrLitElement)));
+@@ -52,28 +63,60 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+ 
+   static override get properties() {
+     return {
+-      /**
+-       * The current sync status.
+-       */
++<if expr="is_chromeos">
+       syncStatus_: {type: Object},
+-
+-      /**
+-       * The current sync preferences, supplied by SyncBrowserProxy.
+-       */
+       syncPrefs: {type: Object},
+-
+       isEeaChoiceCountry_: {type: Boolean},
+-
+       personalizationCollapseExpanded_: {type: Boolean},
+-
+       existingPassphraseLabel_: {type: String},
+-
+       dataEncrypted_: {type: Boolean},
+-
++</if>
+       encryptionExpanded_: {type: Boolean},
++<if expr="not is_chromeos">
++      browseokayAccount_: {type: Object},
++      browseokaySync_: {type: Object},
++      avatarLoadFailed_: {type: Boolean},
++</if>
+     };
+   }
+ 
++  protected accessor encryptionExpanded_: boolean = false;
++
++<if expr="not is_chromeos">
++  private accountLoaded_: boolean = false;
++  protected accessor avatarLoadFailed_: boolean = false;
++  protected accessor browseokayAccount_: BrowseokayAccountState = {
++    signedIn: false,
++    busy: false,
++    userId: '',
++    name: '',
++    email: '',
++    avatarUrl: '',
++    avatarData: '',
++    plan: '',
++    error: '',
++  };
++  protected accessor browseokaySync_: BrowseokaySyncState = {
++    syncing: false,
++    lastSyncedAt: '',
++    lastError: '',
++    bookmarksEnabled: true,
++    historyEnabled: true,
++    readingListEnabled: true,
++    settingsEnabled: true,
++    extensionsEnabled: true,
++    counts: {
++      bookmarks: 0,
++      history: 0,
++      tabs: 0,
++      readingList: 0,
++      settings: 0,
++      extensions: 0,
++    },
++  };
++</if>
++
++<if expr="is_chromeos">
+   private syncBrowserProxy_: SyncBrowserProxy =
+       SyncBrowserProxyImpl.getInstance();
+   protected accessor syncStatus_: SyncStatus|null = null;
+@@ -83,12 +126,35 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+       loadTimeData.getBoolean('isEeaChoiceCountry');
+   protected accessor personalizationCollapseExpanded_: boolean = false;
+   protected accessor dataEncrypted_: boolean = false;
+-  protected accessor encryptionExpanded_: boolean = false;
+   protected accessor existingPassphraseLabel_: string = '';
++</if>
+ 
+   override connectedCallback() {
+     super.connectedCallback();
+ 
++<if expr="not is_chromeos">
++    const proxy = ImportDataBrowserProxyImpl.getInstance();
++    proxy.getBrowseokayAccount().then((account: BrowseokayAccountState) => {
++      this.accountLoaded_ = true;
++      this.onBrowseokayAccountChanged_(account);
++    });
++    this.addWebUiListener(
++        'browseokay-account-changed',
++        (account: BrowseokayAccountState) => {
++          this.accountLoaded_ = true;
++          this.onBrowseokayAccountChanged_(account);
++        });
++
++    proxy.getBrowseokaySyncState().then((state: BrowseokaySyncState) => {
++      this.browseokaySync_ = state;
++    });
++    this.addWebUiListener(
++        'browseokay-sync-changed', (state: BrowseokaySyncState) => {
++          this.browseokaySync_ = state;
++        });
++</if>
++
++<if expr="is_chromeos">
+     assert(loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos'));
+ 
+     this.syncBrowserProxy_.getSyncStatus().then(
+@@ -97,11 +163,12 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+         'sync-status-changed', this.onSyncStatusChanged_.bind(this));
+     this.addWebUiListener(
+         'sync-prefs-changed', this.onSyncPrefsChanged_.bind(this));
++</if>
+   }
+ 
+   override willUpdate(changedProperties: PropertyValues<this>) {
+     super.willUpdate(changedProperties);
+-
++<if expr="is_chromeos">
+     if (changedProperties.has('syncPrefs')) {
+       const wasDataEncrypted = this.dataEncrypted_;
+       this.dataEncrypted_ = this.computeDataEncrypted_();
+@@ -110,8 +177,87 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+         this.expandEncryptionIfNeeded_();
+       }
+     }
++</if>
++  }
++
++  protected onEncryptionExpandedChanged_(e: CustomEvent<{value: boolean}>) {
++    this.encryptionExpanded_ = e.detail.value;
++  }
++
++<if expr="not is_chromeos">
++  private onBrowseokayAccountChanged_(account: BrowseokayAccountState) {
++    if (account.avatarData !== this.browseokayAccount_.avatarData ||
++        account.avatarUrl !== this.browseokayAccount_.avatarUrl) {
++      this.avatarLoadFailed_ = false;
++    }
++    this.browseokayAccount_ = account;
++    if (this.accountLoaded_ && !account.signedIn &&
++        Router.getInstance().getCurrentRoute() === routes.ACCOUNT) {
++      Router.getInstance().navigateTo(routes.PEOPLE);
++    }
++  }
++
++  protected getBrowseokayInitial_(): string {
++    const src =
++        this.browseokayAccount_.name || this.browseokayAccount_.email || 'B';
++    return src.charAt(0).toUpperCase();
++  }
++
++  protected onBrowseokayAvatarError_() {
++    this.avatarLoadFailed_ = true;
++  }
++
++  protected onBrowseokaySignOutClick_() {
++    ImportDataBrowserProxyImpl.getInstance().signOutBrowseokayAccount();
++  }
++
++  protected onBrowseokaySyncToggleChange_(e: Event) {
++    const target = e.currentTarget as CrToggleElement;
++    const type = target.dataset['type'];
++    if (!type) {
++      return;
++    }
++    ImportDataBrowserProxyImpl.getInstance().setBrowseokaySyncTypeEnabled(
++        type, target.checked);
++  }
++
++  protected onSyncNowClick_() {
++    ImportDataBrowserProxyImpl.getInstance().triggerBrowseokaySyncNow();
++  }
++
++  protected onSyncDashboardLinkClick_() {
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl('sync');
+   }
+ 
++  protected onManageBrowseokayAccountClick_() {
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
++        'profile');
++  }
++
++  protected onClearCloudSyncClick_() {
++    ImportDataBrowserProxyImpl.getInstance().clearBrowseokayCloudSyncData();
++  }
++
++  protected getSyncStatusSubtitle_(): string {
++    if (this.browseokaySync_.syncing) {
++      return '正在与云端同步…';
++    }
++    if (this.browseokaySync_.lastError) {
++      return `同步出错：${this.browseokaySync_.lastError}`;
++    }
++    if (this.browseokaySync_.lastSyncedAt) {
++      const d = new Date(this.browseokaySync_.lastSyncedAt);
++      const formatted =
++          Number.isNaN(d.getTime()) ?
++              this.browseokaySync_.lastSyncedAt :
++              d.toLocaleString();
++      return `上次同步：${formatted}`;
++    }
++    return '尚未同步，点击右侧按钮立即同步';
++  }
++</if>
++
++<if expr="is_chromeos">
+   private onSyncStatusChanged_(syncStatus: SyncStatus) {
+     this.syncStatus_ = syncStatus;
+ 
+@@ -119,15 +265,11 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+       return;
+     }
+ 
+-    // Don't show this page if the user is not signed in.
+     if (!this.shouldShowPageContents_()) {
+       Router.getInstance().navigateTo(routes.PEOPLE);
+     }
+   }
+ 
+-  /**
+-   * Handler for when the sync preferences are updated.
+-   */
+   private onSyncPrefsChanged_(syncPrefs: SyncPrefs) {
+     this.syncPrefs = syncPrefs;
+   }
+@@ -142,10 +284,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+     this.personalizationCollapseExpanded_ = e.detail.value;
+   }
+ 
+-  protected onEncryptionExpandedChanged_(e: CustomEvent<{value: boolean}>) {
+-    this.encryptionExpanded_ = e.detail.value;
+-  }
+-
+   protected onActivityControlsClick_() {
+     this.syncBrowserProxy_.openActivityControlsUrl();
+     OpenWindowProxyImpl.getInstance().openUrl(
+@@ -164,8 +302,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+ 
+   protected onResetSyncClick_(event: Event) {
+     if ((event.target as HTMLElement).tagName === 'A') {
+-      // Stop the propagation of events as the |cr-expand-button|
+-      // prevents the default which will prevent the navigation to the link.
+       event.stopPropagation();
+     }
+   }
+@@ -175,12 +311,10 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+         loadTimeData.getString('googleAccountUrl'));
+   }
+ 
+-  // <if expr="is_chromeos">
+   protected onManageDeviceAccountsClick_() {
+     OpenWindowProxyImpl.getInstance().openUrl(
+         loadTimeData.getString('osSettingsAccountsPageUrl'));
+   }
+-  //</if>
+ 
+   private computeExistingPassphraseLabel_(): string {
+     if (!this.syncPrefs || !this.syncPrefs.encryptAllData) {
+@@ -208,6 +342,7 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+     return this.syncStatus_ &&
+         this.syncStatus_.signedInState === SignedInState.SIGNED_IN;
+   }
++</if>
+ 
+   // SettingsViewMixin implementation.
+   override focusBackButton() {

@@ -1,0 +1,18 @@
+diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
+index 257eee5f0e7f7..76d889e0e5328 100644
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -158,8 +158,13 @@ function createRoutes(): SettingsRoutes {
+   if (visibility.people !== false) {
+     r.PEOPLE = r.BASIC.createSection(
+         '/people', 'people', loadTimeData.getString('peoplePageTitle'));
++    // <if expr="not is_chromeos">
++    r.ACCOUNT = r.PEOPLE.createChild('/account');
++    // </if>
+     if (loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos')) {
++      // <if expr="is_chromeos">
+       r.ACCOUNT = r.PEOPLE.createChild('/account');
++      // </if>
+       r.GOOGLE_SERVICES = r.PEOPLE.createChild('/googleServices');
+     }
+     // <if expr="not is_chromeos">

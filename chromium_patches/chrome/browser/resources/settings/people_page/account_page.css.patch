@@ -1,0 +1,77 @@
+diff --git a/chrome/browser/resources/settings/people_page/account_page.css b/chrome/browser/resources/settings/people_page/account_page.css
+index d85382c001357..d89affc817b12 100644
+--- a/chrome/browser/resources/settings/people_page/account_page.css
++++ b/chrome/browser/resources/settings/people_page/account_page.css
+@@ -9,6 +9,72 @@
+  * #include=cr-shared-style-lit settings-shared-lit
+  * #css_wrapper_metadata_end */
+ 
++#bo-account-header {
++  align-items: center;
++  border-top: none;
++  min-height: 68px;
++}
++
++.bo-avatar {
++  align-items: center;
++  background: var(--google-blue-600, #1a73e8);
++  border-radius: 50%;
++  color: #fff;
++  display: flex;
++  flex-shrink: 0;
++  font-size: 16px;
++  font-weight: 500;
++  height: 40px;
++  justify-content: center;
++  overflow: hidden;
++  width: 40px;
++}
++
++.bo-avatar-img {
++  height: 100%;
++  object-fit: cover;
++  width: 100%;
++}
++
++#bo-account-name {
++  color: var(--cr-primary-text-color);
++  font-size: 14px;
++  font-weight: 500;
++  line-height: 20px;
++}
++
++.bo-signout-btn {
++  border-radius: 999px;
++  flex-shrink: 0;
++}
++
++#bo-sync-header .cr-row.first h2 {
++  padding-top: 18px;
++}
++
++#bo-sync-data-types .list-item:not([hidden]) ~ .list-item:not([hidden]) {
++  border-top: var(--cr-separator-line);
++}
++
++.list-item {
++  align-items: center;
++  display: flex;
++  min-height: 48px;
++}
++
++.list-item > div:not(.separator) {
++  flex: 1;
++}
++
++.bo-sync-status-item {
++  padding-block: 6px;
++}
++
++.bo-clear-cloud-row {
++  gap: 16px;
++  padding-inline: 0;
++}
++
+ #other-sync-items {
+   padding-bottom: 8px;
+ }

@@ -69,7 +69,9 @@ class BrowseokayAccountService {
   gfx::Image GetAvatarImage() const;
 
   void StartSignIn(Profile* profile);
-  void OpenAccountPage(Profile* profile);
+  void OpenAccountPage(Profile* profile,
+                       const std::string& section = "profile");
+  void GetBearerToken(base::OnceCallback<void(std::string)> done);
   void HandleAuthCallbackUrl(Profile* profile, const GURL& url);
   void RefreshSession(Profile* profile);
   void SignOut(Profile* profile);

@@ -1,11 +1,16 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.css b/chrome/browser/resources/settings/people_page/people_page.css
-index e59d758179f52..f20e2f365f96f 100644
+index e59d758179f52..e0515e53c6257 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.css
 +++ b/chrome/browser/resources/settings/people_page/people_page.css
-@@ -75,6 +75,83 @@ settings-sync-account-control[showing-promo]::part(title) {
+@@ -75,6 +75,60 @@ settings-sync-account-control[showing-promo]::part(title) {
    line-height: 1.625rem;
  }
  
++#account-subpage-row {
++  border-top: none;
++  min-height: 68px;
++}
++
 +.browseokay-account-row {
 +  align-items: center;
 +  border-top: none;
@@ -13,34 +18,23 @@ index e59d758179f52..f20e2f365f96f 100644
 +  padding-block: 10px;
 +}
 +
-+.browseokay-account-main {
-+  align-items: center;
-+  cursor: pointer;
-+  display: flex;
-+  flex: 1;
-+  min-width: 0;
-+}
-+
-+.browseokay-account-main:focus-visible {
-+  outline: 2px solid var(--cr-focus-outline-color);
-+  outline-offset: 2px;
-+  border-radius: 6px;
-+}
-+
 +.browseokay-brand-mark,
-+.browseokay-avatar {
++.browseokay-avatar-slot {
 +  align-items: center;
 +  border-radius: 50%;
 +  display: flex;
 +  flex-shrink: 0;
 +  height: 40px;
 +  justify-content: center;
-+  margin-inline-end: 16px;
 +  overflow: hidden;
 +  width: 40px;
 +}
 +
-+.browseokay-avatar {
++.browseokay-brand-mark {
++  margin-inline-end: 16px;
++}
++
++.browseokay-avatar-slot {
 +  background: var(--google-blue-600, #1a73e8);
 +  color: #fff;
 +  font-size: 16px;
@@ -64,23 +58,6 @@ index e59d758179f52..f20e2f365f96f 100644
 +  color: var(--cr-secondary-text-color);
 +  font-size: 13px;
 +  line-height: 18px;
-+}
-+
-+.browseokay-account-actions {
-+  align-items: center;
-+  display: flex;
-+  flex-shrink: 0;
-+  gap: 4px;
-+}
-+
-+.browseokay-signout-btn {
-+  margin-inline-end: 4px;
-+}
-+
-+.browseokay-row-separator {
-+  border-inline-start: var(--cr-separator-line);
-+  height: 24px;
-+  margin-inline: 8px 4px;
 +}
 +
  @media (prefers-color-scheme: dark) {

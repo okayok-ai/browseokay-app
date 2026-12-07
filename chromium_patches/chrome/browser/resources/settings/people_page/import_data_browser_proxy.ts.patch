@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-index ca628e702953f..3e3eb68db0eee 100644
+index ca628e702953f..c5bdc96c0a772 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-@@ -21,6 +21,18 @@ export interface BrowserProfile {
+@@ -21,6 +21,39 @@ export interface BrowserProfile {
    autofillFormData: boolean;
  }
  
@@ -18,10 +18,31 @@ index ca628e702953f..3e3eb68db0eee 100644
 +  error: string;
 +}
 +
++export interface BrowseokaySyncCounts {
++  bookmarks: number;
++  history: number;
++  tabs: number;
++  readingList: number;
++  settings: number;
++  extensions: number;
++}
++
++export interface BrowseokaySyncState {
++  syncing: boolean;
++  lastSyncedAt: string;
++  lastError: string;
++  bookmarksEnabled: boolean;
++  historyEnabled: boolean;
++  readingListEnabled: boolean;
++  settingsEnabled: boolean;
++  extensionsEnabled: boolean;
++  counts: BrowseokaySyncCounts;
++}
++
  /**
   * These string values must be kept in sync with the C++ ImportDataHandler.
   */
-@@ -50,6 +62,13 @@ export interface ImportDataBrowserProxy {
+@@ -50,6 +83,17 @@ export interface ImportDataBrowserProxy {
     * Prompts the user to choose a bookmarks file to import bookmarks from.
     */
    importFromBookmarksFile(): void;
@@ -32,10 +53,14 @@ index ca628e702953f..3e3eb68db0eee 100644
 +  signInBrowseokayAccount(): void;
 +  signOutBrowseokayAccount(): void;
 +  openBrowseokayAccountUrl(path: string): void;
++  getBrowseokaySyncState(): Promise<BrowseokaySyncState>;
++  setBrowseokaySyncTypeEnabled(type: string, enabled: boolean): void;
++  triggerBrowseokaySyncNow(): void;
++  clearBrowseokayCloudSyncData(): void;
  }
  
  export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
-@@ -66,6 +85,30 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
+@@ -66,6 +110,46 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
      chrome.send('importFromBookmarksFile');
    }
  
@@ -61,6 +86,22 @@ index ca628e702953f..3e3eb68db0eee 100644
 +
 +  openBrowseokayAccountUrl(path: string) {
 +    chrome.send('openBrowseokayAccountUrl', [path]);
++  }
++
++  getBrowseokaySyncState() {
++    return sendWithPromise<BrowseokaySyncState>('getBrowseokaySyncState');
++  }
++
++  setBrowseokaySyncTypeEnabled(type: string, enabled: boolean) {
++    chrome.send('setBrowseokaySyncTypeEnabled', [type, enabled]);
++  }
++
++  triggerBrowseokaySyncNow() {
++    chrome.send('triggerBrowseokaySyncNow');
++  }
++
++  clearBrowseokayCloudSyncData() {
++    chrome.send('clearBrowseokayCloudSyncData');
 +  }
 +
    static getInstance(): ImportDataBrowserProxy {

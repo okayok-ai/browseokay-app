@@ -1,0 +1,249 @@
+diff --git a/chrome/browser/resources/settings/people_page/account_page.html.ts b/chrome/browser/resources/settings/people_page/account_page.html.ts
+index 5891f293cdc27..11bfe09f3b301 100644
+--- a/chrome/browser/resources/settings/people_page/account_page.html.ts
++++ b/chrome/browser/resources/settings/people_page/account_page.html.ts
+@@ -4,7 +4,9 @@
+ 
+ import {html} from '//resources/lit/v3_0/lit.rollup.js';
+ 
++<if expr="is_chromeos">
+ import {ChromeSigninAccessPoint} from '/shared/settings/people_page/sync_browser_proxy.js';
++</if>
+ 
+ import type {SettingsAccountPageElement} from './account_page.js';
+ 
+@@ -13,6 +15,207 @@ export function getHtml(this: SettingsAccountPageElement) {
+ <settings-subpage page-title="$i18n{accountPageTitle}"
+     route-path="${this.routePath}">
+ 
++<if expr="not is_chromeos">
++  ${this.browseokayAccount_.signedIn ? html`
++    <div id="bo-account-header" class="cr-row first two-line">
++      <div class="bo-avatar">
++        ${this.browseokayAccount_.avatarData && !this.avatarLoadFailed_ ? html`
++          <img class="bo-avatar-img"
++              src="${this.browseokayAccount_.avatarData}" alt=""
++              @error="${this.onBrowseokayAvatarError_}">
++        ` : html`
++          <span>${this.getBrowseokayInitial_()}</span>
++        `}
++      </div>
++      <div class="flex cr-row-gap cr-padded-text text-elide">
++        <div id="bo-account-name" class="text-elide">
++          ${this.browseokayAccount_.name || this.browseokayAccount_.email}
++        </div>
++        <div id="bo-account-email" class="cr-secondary-text text-elide">
++          ${this.browseokayAccount_.email}
++        </div>
++      </div>
++      <cr-button id="bo-signout-button"
++          class="bo-signout-btn"
++          @click="${this.onBrowseokaySignOutClick_}">
++        在 Browseokay 中退出账号
++      </cr-button>
++    </div>
++
++    <div id="bo-sync-header">
++      <div class="cr-row first">
++        <h2 class="cr-title-text flex">在您的 Browseokay 账号中</h2>
++      </div>
++      <div class="cr-row continuation">
++        <div class="cr-secondary-text flex">
++          如果开启以下设置，相关数据将保存在您的 Browseokay 账号中，可在您的所有设备上使用。如果关闭以下设置，数据将仅保存在此设备上。
++        </div>
++      </div>
++    </div>
++
++    <div class="list-frame" id="bo-sync-data-types">
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boHistoryLabel">历史记录和标签页</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.historyEnabled}">
++            仅保存在此设备上
++          </div>
++          <div class="cr-secondary-text"
++              ?hidden="${!this.browseokaySync_.historyEnabled ||
++                  !(this.browseokaySync_.counts.history +
++                      this.browseokaySync_.counts.tabs)}">
++            ${this.browseokaySync_.counts.history} 条历史记录 ·
++            ${this.browseokaySync_.counts.tabs} 个打开的标签页
++          </div>
++        </div>
++        <cr-toggle id="boHistoryToggle"
++            .checked="${this.browseokaySync_.historyEnabled}"
++            data-type="history"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boHistoryLabel">
++        </cr-toggle>
++      </div>
++
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boBookmarksLabel">书签</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.bookmarksEnabled}">
++            仅保存在此设备上
++          </div>
++          <div class="cr-secondary-text"
++              ?hidden="${!this.browseokaySync_.bookmarksEnabled ||
++                  !this.browseokaySync_.counts.bookmarks}">
++            已同步 ${this.browseokaySync_.counts.bookmarks} 个书签
++          </div>
++        </div>
++        <cr-toggle id="boBookmarksToggle"
++            .checked="${this.browseokaySync_.bookmarksEnabled}"
++            data-type="bookmarks"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boBookmarksLabel">
++        </cr-toggle>
++      </div>
++
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boReadingListLabel">阅读清单</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.readingListEnabled}">
++            仅保存在此设备上
++          </div>
++          <div class="cr-secondary-text"
++              ?hidden="${!this.browseokaySync_.readingListEnabled ||
++                  !this.browseokaySync_.counts.readingList}">
++            已同步 ${this.browseokaySync_.counts.readingList} 项阅读清单
++          </div>
++        </div>
++        <cr-toggle id="boReadingListToggle"
++            .checked="${this.browseokaySync_.readingListEnabled}"
++            data-type="readingList"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boReadingListLabel">
++        </cr-toggle>
++      </div>
++
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boSettingsLabel">设置</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.settingsEnabled}">
++            仅保存在此设备上
++          </div>
++        </div>
++        <cr-toggle id="boSettingsToggle"
++            .checked="${this.browseokaySync_.settingsEnabled}"
++            data-type="settings"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boSettingsLabel">
++        </cr-toggle>
++      </div>
++
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boExtensionsLabel">扩展程序</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.extensionsEnabled}">
++            仅保存在此设备上
++          </div>
++          <div class="cr-secondary-text"
++              ?hidden="${!this.browseokaySync_.extensionsEnabled ||
++                  !this.browseokaySync_.counts.extensions}">
++            已记录 ${this.browseokaySync_.counts.extensions} 个扩展程序
++          </div>
++        </div>
++        <cr-toggle id="boExtensionsToggle"
++            .checked="${this.browseokaySync_.extensionsEnabled}"
++            data-type="extensions"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boExtensionsLabel">
++        </cr-toggle>
++      </div>
++    </div>
++
++    <div id="sync-section">
++      <div class="cr-row first">
++        <h2 class="cr-title-text">$i18n{advancedPageTitle}</h2>
++      </div>
++
++      <div id="other-sync-items" class="list-frame">
++        <div class="list-item bo-sync-status-item">
++          <div class="cr-padded-text">
++            <div>云端同步状态</div>
++            <div class="cr-secondary-text" id="bo-sync-status-text">
++              ${this.getSyncStatusSubtitle_()}
++            </div>
++          </div>
++          <cr-button id="bo-sync-now-button"
++              ?disabled="${this.browseokaySync_.syncing}"
++              @click="${this.onSyncNowClick_}">
++            ${this.browseokaySync_.syncing ? '正在同步…' : '立即同步'}
++          </cr-button>
++        </div>
++
++        <cr-link-row id="syncDashboardLink" class="hr"
++            label="您账号中的 Browseokay 数据"
++            @click="${this.onSyncDashboardLinkClick_}" external>
++        </cr-link-row>
++
++        <cr-link-row id="manage-browseokay-account" class="hr"
++            label="管理 Browseokay 账号"
++            @click="${this.onManageBrowseokayAccountClick_}" external>
++        </cr-link-row>
++
++        <cr-expand-button id="boEncryptionExpand"
++            ?expanded="${this.encryptionExpanded_}"
++            @expanded-changed="${this.onEncryptionExpandedChanged_}"
++            class="hr">
++          加密与云端存储
++          <div class="secondary">
++            您的同步数据通过 HTTPS 加密传输并按 Browseokay 账号隔离保存
++          </div>
++        </cr-expand-button>
++
++        <cr-collapse id="encryptionCollapse"
++            ?opened="${this.encryptionExpanded_}">
++          <div class="cr-row first bo-clear-cloud-row">
++            <div class="cr-secondary-text flex">
++              如需从云端移除所有已同步的浏览数据（不影响本机数据），可在此清除云端副本。
++            </div>
++            <cr-button id="bo-clear-cloud-button"
++                ?disabled="${this.browseokaySync_.syncing}"
++                @click="${this.onClearCloudSyncClick_}">
++              清除云端数据
++            </cr-button>
++          </div>
++        </cr-collapse>
++      </div>
++    </div>
++  ` : ''}
++</if>
++
++<if expr="is_chromeos">
+   ${this.shouldShowPageContents_() ? html`
+     <!-- Account card -->
+     <settings-sync-account-control embedded-in-subpage
+@@ -46,13 +249,11 @@ export function getHtml(this: SettingsAccountPageElement) {
+             ?hidden="${!!this.syncStatus_?.hasError}" external>
+         </cr-link-row>
+ 
+-        <if expr="is_chromeos">
+-          <!-- Manage accounts on this device -->
+-          <cr-link-row id="manage-device-accounts" class="hr"
+-              label="$i18n{manageDeviceAccounts}"
+-              @click="${this.onManageDeviceAccountsClick_}" external>
+-          </cr-link-row>
+-        </if>
++        <!-- Manage accounts on this device -->
++        <cr-link-row id="manage-device-accounts" class="hr"
++            label="$i18n{manageDeviceAccounts}"
++            @click="${this.onManageDeviceAccountsClick_}" external>
++        </cr-link-row>
+ 
+         <!-- Control how browsing history is used -->
+         ${!this.isEeaChoiceCountry_ ? html`
+@@ -118,6 +319,7 @@ export function getHtml(this: SettingsAccountPageElement) {
+       </div>
+     </div>
+   ` : ''}
++</if>
+ 
+ </settings-subpage>
+ <!--_html_template_end_-->`;

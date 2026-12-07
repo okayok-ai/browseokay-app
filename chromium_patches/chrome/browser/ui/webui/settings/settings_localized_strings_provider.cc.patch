@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 3bf46e7c9929f..9d049350b3c3a 100644
+index 3bf46e7c9929f..16dcd767c65e6 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -312,10 +312,6 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
@@ -48,7 +48,7 @@ index 3bf46e7c9929f..9d049350b3c3a 100644
  }
  #endif
  
-@@ -2525,6 +2535,11 @@ void AddPeopleStrings(content::WebUIDataSource* html_source, Profile* profile) {
+@@ -2525,6 +2535,15 @@ void AddPeopleStrings(content::WebUIDataSource* html_source, Profile* profile) {
         IDS_SETTINGS_SYNC_DISCONNECT_DELETE_PROFILE_WARNING_WITHOUT_COUNTS},
    };
    html_source->AddLocalizedStrings(kLocalizedStrings);
@@ -57,10 +57,14 @@ index 3bf46e7c9929f..9d049350b3c3a 100644
 +      g_browser_process->GetApplicationLocale().starts_with("zh");
 +  html_source->AddString("peoplePageTitle",
 +                         is_zh_people ? u"我与 Browseokay" : u"You and Browseokay");
++  html_source->AddString("accountPageTitle",
++                         is_zh_people ? u"您的账号" : u"Your account");
++  html_source->AddString("advancedPageTitle",
++                         is_zh_people ? u"高级" : u"Advanced");
  
  #if !BUILDFLAG(IS_CHROMEOS)
    html_source->AddLocalizedString(
-@@ -4441,11 +4456,27 @@ void AddSiteDataPageStrings(content::WebUIDataSource* html_source,
+@@ -4441,11 +4460,27 @@ void AddSiteDataPageStrings(content::WebUIDataSource* html_source,
  
  #if !BUILDFLAG(IS_CHROMEOS)
  void AddSystemStrings(content::WebUIDataSource* html_source) {

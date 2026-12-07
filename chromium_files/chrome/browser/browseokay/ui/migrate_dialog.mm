@@ -8,9 +8,12 @@
 #include <string>
 #include <utility>
 
+#include "base/functional/bind.h"
+#include "base/location.h"
 #include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
@@ -159,9 +162,48 @@ class MigrateDialogController : public views::WidgetObserver {
     return true;
   }
 
+  void OnWidgetDestroying(views::Widget* widget) override {
+    if (widget != widget_.get()) {
+      return;
+    }
+    if (web_view_) {
+      web_view_->SetWebContents(nullptr);
+      web_view_ = nullptr;
+    }
+    if (web_contents_) {
+      web_contents_->SetDelegate(nullptr);
+    }
+  }
+
   void OnWidgetDestroyed(views::Widget* widget) override {
-    if (widget == widget_.get()) {
-      Reset();
+    if (widget != widget_.get()) {
+      return;
+    }
+    widget_observation_.Reset();
+    web_view_ = nullptr;
+    current_mode_.clear();
+
+    // Defer destroying the CLIENT_OWNS_WIDGET Widget and its WebContents until
+    // views::Widget::HandleWidgetDestroyed() finishes unwinding.
+    auto web_contents = std::move(web_contents_);
+    auto web_contents_delegate = std::move(web_contents_delegate_);
+    auto retained_widget = std::move(widget_);
+    auto delegate = std::move(delegate_);
+    if (base::SequencedTaskRunner::HasCurrentDefault()) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(
+              [](std::unique_ptr<content::WebContents> wc,
+                 std::unique_ptr<MigrateDialogContentsDelegate> wc_delegate,
+                 std::unique_ptr<views::Widget> w,
+                 std::unique_ptr<views::WidgetDelegate> d) {
+                wc.reset();
+                wc_delegate.reset();
+                w.reset();
+                d.reset();
+              },
+              std::move(web_contents), std::move(web_contents_delegate),
+              std::move(retained_widget), std::move(delegate)));
     }
   }
 
@@ -172,7 +214,13 @@ class MigrateDialogController : public views::WidgetObserver {
 
   void Reset() {
     widget_observation_.Reset();
-    web_view_ = nullptr;
+    if (web_view_) {
+      web_view_->SetWebContents(nullptr);
+      web_view_ = nullptr;
+    }
+    if (web_contents_) {
+      web_contents_->SetDelegate(nullptr);
+    }
     web_contents_.reset();
     web_contents_delegate_.reset();
     widget_.reset();

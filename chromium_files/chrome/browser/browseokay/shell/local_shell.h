@@ -47,6 +47,17 @@ inline constexpr char kAccountAvatarDataPref[] =
 inline constexpr char kAccountPlanPref[] = "browseokay.account.plan";
 inline constexpr char kAccountTokenEncryptedPref[] =
     "browseokay.account.token_encrypted";
+inline constexpr char kSyncBookmarksEnabledPref[] = "browseokay.sync.bookmarks";
+inline constexpr char kSyncHistoryEnabledPref[] = "browseokay.sync.history";
+inline constexpr char kSyncReadingListEnabledPref[] =
+    "browseokay.sync.reading_list";
+inline constexpr char kSyncSettingsEnabledPref[] = "browseokay.sync.settings";
+inline constexpr char kSyncExtensionsEnabledPref[] =
+    "browseokay.sync.extensions";
+inline constexpr char kSyncLastSyncedAtPref[] =
+    "browseokay.sync.last_synced_at";
+inline constexpr char kSyncLastErrorPref[] = "browseokay.sync.last_error";
+inline constexpr char kSyncCountsJsonPref[] = "browseokay.sync.counts_json";
 // Set by the startup update check. Default false. LocalUpdateAvailable()
 // only reads this; it does not fetch.
 inline constexpr char kUpdateAvailablePref[] = "browseokay.update.available";

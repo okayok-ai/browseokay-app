@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.ts b/chrome/browser/resources/settings/people_page/people_page.ts
-index 0dcc177daa1ad..8321b3fe0b190 100644
+index 0dcc177daa1ad..fba7c9e33a9c6 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
 @@ -46,6 +46,10 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
@@ -57,7 +57,7 @@ index 0dcc177daa1ad..8321b3fe0b190 100644
      // </if>
    }
  
-@@ -342,7 +369,47 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -342,7 +369,41 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
  
    // <if expr="not is_chromeos">
    protected onImportDataClick_() {
@@ -69,18 +69,12 @@ index 0dcc177daa1ad..8321b3fe0b190 100644
 +    ImportDataBrowserProxyImpl.getInstance().openBrowseokayExport();
 +  }
 +
++  protected onBrowseokayAccountRowClick_() {
++    Router.getInstance().navigateTo(routes.ACCOUNT);
++  }
++
 +  protected onBrowseokaySignInClick_() {
 +    ImportDataBrowserProxyImpl.getInstance().signInBrowseokayAccount();
-+  }
-+
-+  protected onBrowseokaySignOutClick_(e: Event) {
-+    e.stopPropagation();
-+    ImportDataBrowserProxyImpl.getInstance().signOutBrowseokayAccount();
-+  }
-+
-+  protected onBrowseokayManageAccountClick_() {
-+    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
-+        'profile');
 +  }
 +
 +  protected getBrowseokayAvatarSrc_(): string {
@@ -106,7 +100,21 @@ index 0dcc177daa1ad..8321b3fe0b190 100644
    }
  
    protected onImportDataDialogClose_() {
-@@ -484,7 +551,7 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -475,8 +536,12 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+         triggerId = 'sync-setup';
+         break;
+       case 'account':
++        // <if expr="is_chromeos">
+         assert(loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos'));
+-        triggerId = 'account-subpage-row';
++        // </if>
++        triggerId = this.browseokayAccount_.signedIn ?
++            'account-subpage-row' :
++            'browseokay-account-card';
+         break;
+       case 'googleServices':
+         assert(loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos'));
+@@ -484,7 +549,7 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
          break;
        // <if expr="not is_chromeos">
        case 'manageProfile':

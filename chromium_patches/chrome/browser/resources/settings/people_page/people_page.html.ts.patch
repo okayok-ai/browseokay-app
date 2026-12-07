@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.html.ts b/chrome/browser/resources/settings/people_page/people_page.html.ts
-index b3303085acf69..2d6622b246ca0 100644
+index b3303085acf69..ea52c31466e7b 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
-@@ -14,39 +14,81 @@ export function getHtml(this: SettingsPeoplePageElement) {
+@@ -14,39 +14,65 @@ export function getHtml(this: SettingsPeoplePageElement) {
        <div>
  
  <if expr="not is_chromeos">
@@ -27,51 +27,31 @@ index b3303085acf69..2d6622b246ca0 100644
 -              <div id="profile-icon"
 -                  style="background-image: ${this.getIconImageSet_(
 -                      this.profileIconUrl_)}">
-+        <div id="browseokay-account-card"
-+            class="cr-row first two-line browseokay-account-row">
-+          ${this.browseokayAccount_.signedIn ? html`
-+            <div class="browseokay-account-main"
-+                role="button" tabindex="0"
-+                @click="${this.onBrowseokayManageAccountClick_}">
-+              <div class="browseokay-avatar">
-+                ${this.getBrowseokayAvatarSrc_() && !this.avatarLoadFailed_ ?
-+                    html`
-+                  <img class="browseokay-avatar-img"
-+                      src="${this.getBrowseokayAvatarSrc_()}" alt=""
-+                      @error="${this.onBrowseokayAvatarError_}">
-+                ` : html`
-+                  <span>${this.getBrowseokayInitial_()}</span>
-+                `}
-               </div>
-               <div class="flex cr-row-gap cr-padded-text text-elide">
+-              </div>
+-              <div class="flex cr-row-gap cr-padded-text text-elide">
 -                <span id="profile-name">${this.profileName_}</span>
-+                <div class="browseokay-account-name text-elide">
-+                  ${this.browseokayAccount_.name ||
-+                      this.browseokayAccount_.email}
-+                </div>
-+                <div class="browseokay-account-sub text-elide">
-+                  ${this.browseokayAccount_.email}
-+                </div>
-               </div>
++        ${this.browseokayAccount_.signedIn ? html`
++          <cr-link-row id="account-subpage-row" class="cr-row first"
++              @click="${this.onBrowseokayAccountRowClick_}"
++              .label="${this.browseokayAccount_.name ||
++                  this.browseokayAccount_.email}"
++              .subLabel="${this.browseokayAccount_.email}"
++              role-description="$i18n{subpageArrowRoleDescription}"
++              button-aria-description="$i18n{accountPageTitle}">
++            <div id="profile-icon" class="browseokay-avatar-slot">
++              ${this.getBrowseokayAvatarSrc_() && !this.avatarLoadFailed_ ?
++                  html`
++                <img class="browseokay-avatar-img"
++                    src="${this.getBrowseokayAvatarSrc_()}" alt=""
++                    @error="${this.onBrowseokayAvatarError_}">
++              ` : html`
++                <span>${this.getBrowseokayInitial_()}</span>
++              `}
 +            </div>
-+            <div class="browseokay-account-actions">
-+              <cr-button class="browseokay-signout-btn"
-+                  @click="${this.onBrowseokaySignOutClick_}">
-+                退出登录
-+              </cr-button>
-+              <div class="browseokay-row-separator"></div>
-               <cr-icon-button class="subpage-arrow"
--                  aria-label="$i18n{editPerson}"
--                  aria-describedby="profile-name"
--                  aria-roledescription="$i18n{subpageArrowRoleDescription}">
-+                  @click="${this.onBrowseokayManageAccountClick_}"
-+                  aria-label="管理账号">
-               </cr-icon-button>
--            ` : ''}
--          </div>
--        ` : ''}
-+            </div>
-+          ` : html`
++          </cr-link-row>
++        ` : html`
++          <div id="browseokay-account-card"
++              class="cr-row first two-line browseokay-account-row">
 +            <div class="browseokay-brand-mark" aria-hidden="true">
 +              <svg viewBox="0 0 512 512" width="40" height="40" aria-hidden="true">
 +                <rect width="512" height="512" rx="112" fill="#0B0C10"></rect>
@@ -84,16 +64,23 @@ index b3303085acf69..2d6622b246ca0 100644
 +                ${this.browseokayAccount_.busy ?
 +                    '正在完成登录认证…' :
 +                    this.browseokayAccount_.error ||
-+                        '同步账号信息与个人设置'}
-+              </div>
++                        '同步书签、历史记录、设置与扩展程序'}
+               </div>
+-              <cr-icon-button class="subpage-arrow"
+-                  aria-label="$i18n{editPerson}"
+-                  aria-describedby="profile-name"
+-                  aria-roledescription="$i18n{subpageArrowRoleDescription}">
+-              </cr-icon-button>
+-            ` : ''}
 +            </div>
 +            <cr-button class="action-button"
 +                ?disabled="${this.browseokayAccount_.busy}"
 +                @click="${this.onBrowseokaySignInClick_}">
 +              登录
 +            </cr-button>
-+          `}
-+        </div>
+           </div>
+-        ` : ''}
++        `}
 +
 +        <cr-link-row id="edit-profile"
 +            label="$i18n{profileNameAndPicture}"
@@ -112,7 +99,7 @@ index b3303085acf69..2d6622b246ca0 100644
  </if>
  
  <if expr="is_chromeos">
-@@ -74,7 +116,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
+@@ -74,7 +100,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
              ` : ''}
            </div>
          ` : ''}
@@ -120,7 +107,7 @@ index b3303085acf69..2d6622b246ca0 100644
  
          <!-- Shared Elements -->
          <cr-link-row id="account-subpage-row" class="cr-row first"
-@@ -104,34 +145,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
+@@ -104,34 +129,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
              role-description="$i18n{subpageArrowRoleDescription}"
              ?hidden="${!this.shouldHideSyncSetupLinkRow_()}">
          </cr-link-row>

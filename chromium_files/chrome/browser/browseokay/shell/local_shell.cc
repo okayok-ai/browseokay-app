@@ -200,6 +200,14 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kAccountAvatarDataPref, std::string());
   registry->RegisterStringPref(kAccountPlanPref, std::string());
   registry->RegisterStringPref(kAccountTokenEncryptedPref, std::string());
+  registry->RegisterBooleanPref(kSyncBookmarksEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncHistoryEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncReadingListEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncSettingsEnabledPref, true);
+  registry->RegisterBooleanPref(kSyncExtensionsEnabledPref, true);
+  registry->RegisterStringPref(kSyncLastSyncedAtPref, std::string());
+  registry->RegisterStringPref(kSyncLastErrorPref, std::string());
+  registry->RegisterStringPref(kSyncCountsJsonPref, "{}");
   registry->RegisterBooleanPref(kUpdateAvailablePref, false);
   registry->RegisterStringPref(kUpdatePromptedVersionPref, std::string());
   registry->RegisterBooleanPref(kOnboardingCompletedPref, false);

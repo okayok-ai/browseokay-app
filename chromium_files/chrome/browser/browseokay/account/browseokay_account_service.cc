@@ -15,6 +15,7 @@
 #include "base/strings/string_util.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
@@ -50,6 +51,10 @@ constexpr char kAccountPageUrlEn[] =
     "https://browseokay.okayok.ai/settings/profile?from=app";
 constexpr char kAccountPageUrlZh[] =
     "https://browseokay.okayok.ai/zh/settings/profile?from=app";
+constexpr char kSyncDashboardUrlEn[] =
+    "https://browseokay.okayok.ai/settings/sync?from=app";
+constexpr char kSyncDashboardUrlZh[] =
+    "https://browseokay.okayok.ai/zh/settings/sync?from=app";
 constexpr char kHandoffApiUrl[] =
     "https://browseokay.okayok.ai/api/auth/desktop-handoff";
 constexpr char kGetSessionUrl[] =
@@ -241,17 +246,25 @@ void BrowseokayAccountService::StartSignIn(Profile* profile) {
   Navigate(&params);
 }
 
-void BrowseokayAccountService::OpenAccountPage(Profile* profile) {
+void BrowseokayAccountService::OpenAccountPage(Profile* profile,
+                                               const std::string& section) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   Profile* target = ResolveTargetProfile(profile);
   if (!target) {
     return;
   }
-  NavigateParams params(
-      target, GURL(IsChineseLocale() ? kAccountPageUrlZh : kAccountPageUrlEn),
-      ui::PAGE_TRANSITION_LINK);
+  const bool is_zh = IsChineseLocale();
+  const char* dest = section == "sync"
+                         ? (is_zh ? kSyncDashboardUrlZh : kSyncDashboardUrlEn)
+                         : (is_zh ? kAccountPageUrlZh : kAccountPageUrlEn);
+  NavigateParams params(target, GURL(dest), ui::PAGE_TRANSITION_LINK);
   params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
   Navigate(&params);
+}
+
+void BrowseokayAccountService::GetBearerToken(
+    base::OnceCallback<void(std::string)> done) {
+  DecryptStoredToken(std::move(done));
 }
 
 void BrowseokayAccountService::HandleAuthCallbackUrl(Profile* profile,
@@ -497,6 +510,7 @@ void BrowseokayAccountService::PersistTokenAndFinishSignIn(
   last_error_.clear();
   NotifyObservers();
   FetchAvatarIfNeeded(profile.get(), avatar_url);
+  BrowseokaySyncService::GetInstance()->OnSignedIn(profile.get());
 }
 
 void BrowseokayAccountService::FetchAvatarIfNeeded(
@@ -596,6 +610,7 @@ void BrowseokayAccountService::DoRefreshWithToken(base::WeakPtr<Profile> profile
   if (token.empty()) {
     return;
   }
+  BrowseokaySyncService::GetInstance()->EnsurePeriodicSync(profile.get());
   FetchSessionWithToken(profile.get(), std::move(token), /*from_handoff=*/false);
 }
 
@@ -646,6 +661,7 @@ void BrowseokayAccountService::ClearStoredAccount(const std::string& error) {
   WriteLocalString(kAccountAvatarDataPref, "");
   WriteLocalString(kAccountPlanPref, "");
   NotifyObservers();
+  BrowseokaySyncService::GetInstance()->OnSignedOut();
 }
 
 }  // namespace browseokay

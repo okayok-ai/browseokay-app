@@ -1,17 +1,18 @@
 diff --git a/chrome/browser/ui/webui/settings/import_data_handler.cc b/chrome/browser/ui/webui/settings/import_data_handler.cc
-index 07ad45a8be20a..aead547edc741 100644
+index 07ad45a8be20a..cf1aeb12e0013 100644
 --- a/chrome/browser/ui/webui/settings/import_data_handler.cc
 +++ b/chrome/browser/ui/webui/settings/import_data_handler.cc
-@@ -20,6 +20,8 @@
+@@ -20,6 +20,9 @@
  #include "base/threading/thread_restrictions.h"
  #include "base/values.h"
  #include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseokay/account/browseokay_account_service.h"
++#include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 +#include "chrome/browser/browseokay/ui/migrate_dialog.h"
  #include "chrome/browser/importer/external_process_importer_host.h"
  #include "chrome/browser/importer/importer_list.h"
  #include "chrome/browser/importer/importer_uma.h"
-@@ -73,9 +75,81 @@ void ImportDataHandler::RegisterMessages() {
+@@ -73,9 +76,149 @@ void ImportDataHandler::RegisterMessages() {
        "importFromBookmarksFile",
        base::BindRepeating(&ImportDataHandler::HandleImportFromBookmarksFile,
                            base::Unretained(this)));
@@ -39,6 +40,24 @@ index 07ad45a8be20a..aead547edc741 100644
 +      "openBrowseokayAccountUrl",
 +      base::BindRepeating(&ImportDataHandler::HandleOpenBrowseokayAccountUrl,
 +                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "getBrowseokaySyncState",
++      base::BindRepeating(&ImportDataHandler::HandleGetBrowseokaySyncState,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "setBrowseokaySyncTypeEnabled",
++      base::BindRepeating(
++          &ImportDataHandler::HandleSetBrowseokaySyncTypeEnabled,
++          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "triggerBrowseokaySyncNow",
++      base::BindRepeating(&ImportDataHandler::HandleTriggerBrowseokaySyncNow,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "clearBrowseokayCloudSyncData",
++      base::BindRepeating(
++          &ImportDataHandler::HandleClearBrowseokayCloudSyncData,
++          base::Unretained(this)));
 +}
 +
 +void ImportDataHandler::HandleOpenBrowseokayMigrate(
@@ -75,8 +94,49 @@ index 07ad45a8be20a..aead547edc741 100644
 +}
 +
 +void ImportDataHandler::HandleOpenBrowseokayAccountUrl(
-+    const base::ListValue&) {
++    const base::ListValue& args) {
++  std::string section = "profile";
++  if (!args.empty() && args[0].is_string() && !args[0].GetString().empty()) {
++    section = args[0].GetString();
++  }
 +  browseokay::BrowseokayAccountService::GetInstance()->OpenAccountPage(
++      Profile::FromWebUI(web_ui()), section);
++}
++
++void ImportDataHandler::HandleGetBrowseokaySyncState(
++    const base::ListValue& args) {
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  auto* sync = browseokay::BrowseokaySyncService::GetInstance();
++  if (!sync_observation_.IsObservingSource(sync)) {
++    sync_observation_.Observe(sync);
++  }
++  sync->EnsurePeriodicSync(Profile::FromWebUI(web_ui()));
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            sync->GetState().ToDict());
++}
++
++void ImportDataHandler::HandleSetBrowseokaySyncTypeEnabled(
++    const base::ListValue& args) {
++  AllowJavascript();
++  if (args.size() < 2 || !args[0].is_string() || !args[1].is_bool()) {
++    return;
++  }
++  browseokay::BrowseokaySyncService::GetInstance()->SetDataTypeEnabled(
++      Profile::FromWebUI(web_ui()), args[0].GetString(), args[1].GetBool());
++}
++
++void ImportDataHandler::HandleTriggerBrowseokaySyncNow(
++    const base::ListValue&) {
++  AllowJavascript();
++  browseokay::BrowseokaySyncService::GetInstance()->SyncNow(
++      Profile::FromWebUI(web_ui()));
++}
++
++void ImportDataHandler::HandleClearBrowseokayCloudSyncData(
++    const base::ListValue&) {
++  AllowJavascript();
++  browseokay::BrowseokaySyncService::GetInstance()->ClearCloudData(
 +      Profile::FromWebUI(web_ui()));
 +}
 +
@@ -86,10 +146,19 @@ index 07ad45a8be20a..aead547edc741 100644
 +    return;
 +  }
 +  FireWebUIListener("browseokay-account-changed", state.ToDict());
++}
++
++void ImportDataHandler::OnSyncStateChanged(
++    const browseokay::SyncState& state) {
++  if (!IsJavascriptAllowed()) {
++    return;
++  }
++  FireWebUIListener("browseokay-sync-changed", state.ToDict());
  }
  
  void ImportDataHandler::OnJavascriptDisallowed() {
 +  account_observation_.Reset();
++  sync_observation_.Reset();
    // Cancels outstanding profile list detections.
    importer_list_.reset();
  

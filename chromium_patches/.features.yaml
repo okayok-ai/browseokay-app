@@ -118,10 +118,16 @@ features:
       - chrome/browser/resources/settings/about_page/about_page.html.ts
       - chrome/browser/resources/settings/about_page/about_page.ts
       - chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
+      - chrome/browser/resources/settings/people_page/account_page.css
+      - chrome/browser/resources/settings/people_page/account_page.html.ts
+      - chrome/browser/resources/settings/people_page/account_page.ts
       - chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
       - chrome/browser/resources/settings/people_page/people_page.css
       - chrome/browser/resources/settings/people_page/people_page.html.ts
       - chrome/browser/resources/settings/people_page/people_page.ts
+      - chrome/browser/resources/settings/people_page/people_page_index.html.ts
+      - chrome/browser/resources/settings/people_page/people_page_index.ts
+      - chrome/browser/resources/settings/route.ts
       - chrome/browser/resources/settings/system_page/system_page.html.ts
       - chrome/common/url_constants.h
 
