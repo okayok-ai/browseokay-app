@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_SERVICE_H_
 #define CHROME_BROWSER_BROWSEOKAY_SPACE_SPACE_SERVICE_H_
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -376,6 +377,7 @@ class SpaceService {
 
   int next_id_ = 1;
   int undo_token_ = 0;
+  uint64_t overview_show_gen_ = 0;
   bool close_prompt_open_ = false;
   std::unordered_set<std::string> closed_loaded_profiles_;
   bool space_order_loaded_ = false;

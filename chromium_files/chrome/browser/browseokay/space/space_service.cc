@@ -1634,16 +1634,19 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
     }
   }
   base::WeakPtr<BrowserWindowInterface> browser_weak = browser->GetWeakPtr();
+  const uint64_t gen = ++overview_show_gen_;
   // Grab a crisp full-window snapshot (tabstrip + toolbar + webpage) BEFORE
   // placing the Spaces overlay over the window so the active card & zoom
   // animation show the real browser frame.
   auto reveal = base::BindOnce(
       [](base::WeakPtr<SpaceService> self,
-         base::WeakPtr<BrowserWindowInterface> bw, const std::string&) {
+         base::WeakPtr<BrowserWindowInterface> bw, uint64_t expected_gen,
+         const std::string&) {
         BrowserWindowInterface* b = bw.get();
-        if (!self || !b) {
+        if (!self || !b || self->overview_show_gen_ != expected_gen) {
           return;
         }
+        ++self->overview_show_gen_;
         if (SpaceOverlayView* ov = self->FindOverlayForBrowser(b)) {
           if (!ov->spaces_manager_visible()) {
             ov->ShowSpacesManager();
@@ -1651,7 +1654,7 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
           }
         }
       },
-      weak_factory_.GetWeakPtr(), browser_weak);
+      weak_factory_.GetWeakPtr(), browser_weak, gen);
 
   if (space) {
     CaptureWindowThumbnail(space->id(), browser, std::move(reveal));
@@ -1660,11 +1663,13 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
         FROM_HERE,
         base::BindOnce(
             [](base::WeakPtr<SpaceService> self,
-               base::WeakPtr<BrowserWindowInterface> bw) {
+               base::WeakPtr<BrowserWindowInterface> bw,
+               uint64_t expected_gen) {
               BrowserWindowInterface* b = bw.get();
-              if (!self || !b) {
+              if (!self || !b || self->overview_show_gen_ != expected_gen) {
                 return;
               }
+              ++self->overview_show_gen_;
               if (SpaceOverlayView* ov = self->FindOverlayForBrowser(b)) {
                 if (!ov->spaces_manager_visible()) {
                   ov->ShowSpacesManager();
@@ -1672,7 +1677,7 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
                 }
               }
             },
-            weak_factory_.GetWeakPtr(), browser_weak),
+            weak_factory_.GetWeakPtr(), browser_weak, gen),
         base::Milliseconds(120));
   } else {
     overlay->ShowSpacesManager();
@@ -1682,6 +1687,7 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
 
 void SpaceService::HideSpacesManager(BrowserWindowInterface* browser,
                                      bool animate) {
+  ++overview_show_gen_;
   if (SpaceOverlayView* overlay = FindOverlayForBrowser(browser)) {
     overlay->HideSpacesManager(animate);
     NotifySpacesChanged();
@@ -1691,8 +1697,7 @@ void SpaceService::HideSpacesManager(BrowserWindowInterface* browser,
 void SpaceService::ToggleSpacesManager(BrowserWindowInterface* browser) {
   if (SpaceOverlayView* overlay = FindOverlayForBrowser(browser)) {
     if (overlay->spaces_manager_visible()) {
-      overlay->HideSpacesManager(/*animate=*/true);
-      NotifySpacesChanged();
+      HideSpacesManager(browser, /*animate=*/true);
     } else {
       // Route through ShowSpacesManager() so clicking the top-right global
       // button always captures a fresh 1280px Viz snapshot before opening.
