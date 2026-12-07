@@ -1,8 +1,23 @@
 diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
-index 6fada0a2b1a1f..e6dd556a9dafa 100644
+index 6fada0a2b1a1f..cc5a3555a1117 100644
 --- a/chrome/app/app-Info.plist
 +++ b/chrome/app/app-Info.plist
-@@ -234,7 +234,7 @@
+@@ -201,6 +201,14 @@
+ 				<string>%DIRECT_LAUNCH_URL_SCHEME%</string>
+ 			</array>
+ 		</dict>
++		<dict>
++			<key>CFBundleURLName</key>
++			<string>Browseokay URL</string>
++			<key>CFBundleURLSchemes</key>
++			<array>
++				<string>browseokay</string>
++			</array>
++		</dict>
+ 	</array>
+ 	<key>LSEnvironment</key>
+ 	<dict>
+@@ -234,7 +242,7 @@
  				<string>public.content</string>
  			</array>
  			<key>UTTypeDescription</key>
@@ -11,7 +26,7 @@ index 6fada0a2b1a1f..e6dd556a9dafa 100644
  			<key>UTTypeIcons</key>
  			<dict>
  				<key>UTTypeIconBadgeName</key>
-@@ -262,7 +262,7 @@
+@@ -262,7 +270,7 @@
  				<string>com.apple.web-internet-location</string>
  			</array>
  			<key>UTTypeDescription</key>
@@ -20,7 +35,7 @@ index 6fada0a2b1a1f..e6dd556a9dafa 100644
  			<key>UTTypeIcons</key>
  			<dict>
  				<key>UTTypeIconBadgeName</key>
-@@ -725,5 +725,15 @@
+@@ -725,5 +733,15 @@
  	<array>
  		<string>_googlecast._tcp</string>
  	</array>

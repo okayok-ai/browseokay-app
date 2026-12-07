@@ -1,0 +1,57 @@
+diff --git a/chrome/browser/resources/settings/people_page/people_page.css b/chrome/browser/resources/settings/people_page/people_page.css
+index e59d758179f52..676ef2cde79c6 100644
+--- a/chrome/browser/resources/settings/people_page/people_page.css
++++ b/chrome/browser/resources/settings/people_page/people_page.css
+@@ -75,6 +75,52 @@ settings-sync-account-control[showing-promo]::part(title) {
+   line-height: 1.625rem;
+ }
+ 
++.browseokay-account-row {
++  align-items: center;
++  border-top: var(--cr-separator-line);
++  gap: 14px;
++  min-height: 68px;
++}
++
++.browseokay-brand-mark,
++.browseokay-avatar {
++  align-items: center;
++  background: #0b0c10;
++  border-radius: 10px;
++  color: #f5f5f0;
++  display: flex;
++  flex-shrink: 0;
++  font-family: Georgia, serif;
++  font-size: 18px;
++  font-weight: 700;
++  height: 38px;
++  justify-content: center;
++  overflow: hidden;
++  width: 38px;
++}
++
++.browseokay-avatar {
++  border-radius: 50%;
++}
++
++.browseokay-avatar-img {
++  height: 100%;
++  object-fit: cover;
++  width: 100%;
++}
++
++.browseokay-account-name {
++  color: var(--cr-primary-text-color);
++  font-size: 13.5px;
++  font-weight: 500;
++}
++
++.browseokay-account-actions {
++  display: flex;
++  flex-shrink: 0;
++  gap: 8px;
++}
++
+ @media (prefers-color-scheme: dark) {
+   #sync-not-allowed {
+     background: var(--google-grey-800);

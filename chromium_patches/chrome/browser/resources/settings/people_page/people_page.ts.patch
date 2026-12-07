@@ -1,18 +1,60 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.ts b/chrome/browser/resources/settings/people_page/people_page.ts
-index 0dcc177daa1ad..472985bfaf310 100644
+index 0dcc177daa1ad..7966268e3b647 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
-@@ -46,6 +46,9 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
+@@ -46,6 +46,10 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
  // <if expr="is_chromeos">
  import {AccountManagerBrowserProxyImpl} from './account_manager_browser_proxy.js';
  // </if>
 +// <if expr="not is_chromeos">
++import type {BrowseokayAccountState} from './import_data_browser_proxy.js';
 +import {ImportDataBrowserProxyImpl} from './import_data_browser_proxy.js';
 +// </if>
  
  import {getCss} from './people_page.css.js';
  import {getHtml} from './people_page.html.js';
-@@ -342,7 +345,11 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -138,6 +142,7 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+       shouldShowGoogleAccount_: {type: Boolean},
+       showImportDataDialog_: {type: Boolean},
+       showSignoutDialog_: {type: Boolean},
++      browseokayAccount_: {type: Object},
+       // </if>
+     };
+   }
+@@ -163,6 +168,16 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+   protected accessor shouldShowGoogleAccount_: boolean = false;
+   protected accessor showImportDataDialog_: boolean = false;
+   protected accessor showSignoutDialog_: boolean = false;
++  protected accessor browseokayAccount_: BrowseokayAccountState = {
++    signedIn: false,
++    busy: false,
++    userId: '',
++    name: '',
++    email: '',
++    avatarUrl: '',
++    plan: '',
++    error: '',
++  };
+   // </if>
+ 
+   private syncBrowserProxy_: SyncBrowserProxy =
+@@ -203,6 +218,15 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+     this.addWebUiListener('sync-settings-saved', () => {
+       this.$.toast.show();
+     });
++
++    ImportDataBrowserProxyImpl.getInstance().getBrowseokayAccount().then(
++        (account: BrowseokayAccountState) => {
++          this.browseokayAccount_ = account;
++        });
++    this.addWebUiListener(
++        'browseokay-account-changed', (account: BrowseokayAccountState) => {
++          this.browseokayAccount_ = account;
++        });
+     // </if>
+   }
+ 
+@@ -342,7 +366,35 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
  
    // <if expr="not is_chromeos">
    protected onImportDataClick_() {
@@ -22,6 +64,30 @@ index 0dcc177daa1ad..472985bfaf310 100644
 +
 +  protected onExportDataClick_() {
 +    ImportDataBrowserProxyImpl.getInstance().openBrowseokayExport();
++  }
++
++  protected onBrowseokaySignInClick_() {
++    ImportDataBrowserProxyImpl.getInstance().signInBrowseokayAccount();
++  }
++
++  protected onBrowseokaySignOutClick_() {
++    ImportDataBrowserProxyImpl.getInstance().signOutBrowseokayAccount();
++  }
++
++  protected onBrowseokayTicketsClick_() {
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
++        'tickets');
++  }
++
++  protected onBrowseokayManageAccountClick_() {
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
++        'profile');
++  }
++
++  protected getBrowseokayInitial_(): string {
++    const src = this.browseokayAccount_.name || this.browseokayAccount_.email ||
++        'B';
++    return src.charAt(0).toUpperCase();
    }
  
    protected onImportDataDialogClose_() {

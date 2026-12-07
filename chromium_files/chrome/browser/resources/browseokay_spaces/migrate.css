@@ -101,19 +101,45 @@ body {
 }
 
 .brand-corner {
+  align-items: center;
   bottom: 24px;
+  display: flex;
+  gap: 10px;
   left: 26px;
-  pointer-events: none;
   position: absolute;
-  z-index: 3;
+  z-index: 4;
+  -webkit-app-region: no-drag;
 }
 
 .brand-logo {
   border-radius: 10px;
   box-shadow: 0 6px 18px rgba(8, 22, 58, .22);
   display: block;
+  flex-shrink: 0;
   height: 40px;
+  pointer-events: none;
   width: 40px;
+}
+
+.account-pill {
+  background: rgba(11, 18, 42, .08);
+  border: 1px solid rgba(11, 18, 42, .14);
+  border-radius: 999px;
+  color: #162447;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 240px;
+  overflow: hidden;
+  padding: 6px 13px;
+  text-overflow: ellipsis;
+  transition: background 140ms ease, border-color 140ms ease;
+  white-space: nowrap;
+}
+
+.account-pill:hover {
+  background: rgba(11, 18, 42, .14);
+  border-color: rgba(11, 18, 42, .24);
 }
 
 .content {

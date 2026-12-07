@@ -37,6 +37,14 @@ inline constexpr char kGlassFrameEnabledPref[] =
 inline constexpr char kOnDeviceAiEnabledPref[] =
     "browseokay.on_device_ai.enabled";
 inline constexpr char kAccountSignedInPref[] = "browseokay.account.signed_in";
+inline constexpr char kAccountUserIdPref[] = "browseokay.account.user_id";
+inline constexpr char kAccountNamePref[] = "browseokay.account.name";
+inline constexpr char kAccountEmailPref[] = "browseokay.account.email";
+inline constexpr char kAccountAvatarUrlPref[] =
+    "browseokay.account.avatar_url";
+inline constexpr char kAccountPlanPref[] = "browseokay.account.plan";
+inline constexpr char kAccountTokenEncryptedPref[] =
+    "browseokay.account.token_encrypted";
 // Set by the startup update check. Default false. LocalUpdateAvailable()
 // only reads this; it does not fetch.
 inline constexpr char kUpdateAvailablePref[] = "browseokay.update.available";

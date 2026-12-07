@@ -193,6 +193,12 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
   // Off, and never starts a model download.
   registry->RegisterBooleanPref(kOnDeviceAiEnabledPref, false);
   registry->RegisterBooleanPref(kAccountSignedInPref, false);
+  registry->RegisterStringPref(kAccountUserIdPref, std::string());
+  registry->RegisterStringPref(kAccountNamePref, std::string());
+  registry->RegisterStringPref(kAccountEmailPref, std::string());
+  registry->RegisterStringPref(kAccountAvatarUrlPref, std::string());
+  registry->RegisterStringPref(kAccountPlanPref, std::string());
+  registry->RegisterStringPref(kAccountTokenEncryptedPref, std::string());
   registry->RegisterBooleanPref(kUpdateAvailablePref, false);
   registry->RegisterStringPref(kUpdatePromptedVersionPref, std::string());
   registry->RegisterBooleanPref(kOnboardingCompletedPref, false);
@@ -341,6 +347,10 @@ std::string RewriteBrowseokayUrl(GURL* url) {
   if (host == "settings") {
     *url = GURL("chrome://settings/system");
     return "settings";
+  }
+  if (host == "auth") {
+    *url = GURL("chrome://settings/people");
+    return "auth";
   }
   if (host == "spaces") {
     *url = GURL("chrome://newtab");

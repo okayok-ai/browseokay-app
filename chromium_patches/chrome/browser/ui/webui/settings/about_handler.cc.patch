@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/about_handler.cc b/chrome/browser/ui/webui/settings/about_handler.cc
-index 2352aa8beeab4..5b861f33666ea 100644
+index 2352aa8beeab4..e3c42bd6d9429 100644
 --- a/chrome/browser/ui/webui/settings/about_handler.cc
 +++ b/chrome/browser/ui/webui/settings/about_handler.cc
 @@ -28,6 +28,9 @@
@@ -21,7 +21,7 @@ index 2352aa8beeab4..5b861f33666ea 100644
 -          web_ui()->GetWebContents());
 -  chrome::OpenFeedbackDialog(browser,
 -                             feedback::kFeedbackSourceMdSettingsAboutPage);
-+  std::string url = "https://browseokay.okayok.ai/settings/tickets?from=app";
++  std::string url = "https://browseokay.okayok.ai/feedback?from=app&os=macos";
 +#if BUILDFLAG(IS_MAC)
 +  const std::string ver = browseokay::GetProductVersionString();
 +  if (!ver.empty()) {

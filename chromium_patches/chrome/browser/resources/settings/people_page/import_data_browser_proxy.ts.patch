@@ -1,18 +1,40 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-index ca628e702953f..2e7bb28e88fed 100644
+index ca628e702953f..4a99c2bb22ca2 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-@@ -50,6 +50,9 @@ export interface ImportDataBrowserProxy {
+@@ -21,6 +21,17 @@ export interface BrowserProfile {
+   autofillFormData: boolean;
+ }
+ 
++export interface BrowseokayAccountState {
++  signedIn: boolean;
++  busy: boolean;
++  userId: string;
++  name: string;
++  email: string;
++  avatarUrl: string;
++  plan: string;
++  error: string;
++}
++
+ /**
+  * These string values must be kept in sync with the C++ ImportDataHandler.
+  */
+@@ -50,6 +61,13 @@ export interface ImportDataBrowserProxy {
     * Prompts the user to choose a bookmarks file to import bookmarks from.
     */
    importFromBookmarksFile(): void;
 +
 +  openBrowseokayMigrate(): void;
 +  openBrowseokayExport(): void;
++  getBrowseokayAccount(): Promise<BrowseokayAccountState>;
++  signInBrowseokayAccount(): void;
++  signOutBrowseokayAccount(): void;
++  openBrowseokayAccountUrl(path: string): void;
  }
  
  export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
-@@ -66,6 +69,14 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
+@@ -66,6 +84,30 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
      chrome.send('importFromBookmarksFile');
    }
  
@@ -22,6 +44,22 @@ index ca628e702953f..2e7bb28e88fed 100644
 +
 +  openBrowseokayExport() {
 +    chrome.send('openBrowseokayExport');
++  }
++
++  getBrowseokayAccount() {
++    return sendWithPromise<BrowseokayAccountState>('getBrowseokayAccount');
++  }
++
++  signInBrowseokayAccount() {
++    chrome.send('signInBrowseokayAccount');
++  }
++
++  signOutBrowseokayAccount() {
++    chrome.send('signOutBrowseokayAccount');
++  }
++
++  openBrowseokayAccountUrl(path: string) {
++    chrome.send('openBrowseokayAccountUrl', [path]);
 +  }
 +
    static getInstance(): ImportDataBrowserProxy {

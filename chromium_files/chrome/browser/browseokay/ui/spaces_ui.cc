@@ -15,6 +15,8 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
+#include "base/scoped_observation.h"
+#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/browseokay/migration/browser_data_migrator.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
@@ -388,7 +390,8 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
   base::WeakPtrFactory<SpacesMessageHandler> weak_factory_{this};
 };
 
-class MigrateMessageHandler : public content::WebUIMessageHandler {
+class MigrateMessageHandler : public content::WebUIMessageHandler,
+                              public BrowseokayAccountService::Observer {
  public:
   MigrateMessageHandler() = default;
   ~MigrateMessageHandler() override = default;
@@ -414,13 +417,46 @@ class MigrateMessageHandler : public content::WebUIMessageHandler {
         "closeMigrateDialog",
         base::BindRepeating(&MigrateMessageHandler::HandleCloseMigrateDialog,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "getAccountState",
+        base::BindRepeating(&MigrateMessageHandler::HandleGetAccountState,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "startAccountSignIn",
+        base::BindRepeating(&MigrateMessageHandler::HandleStartAccountSignIn,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptDisallowed() override {
+    account_observation_.Reset();
     weak_factory_.InvalidateWeakPtrs();
   }
 
+  void OnAccountChanged(const AccountState& state) override {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    CallJavascriptFunction("window.onMigrateAccountState", state.ToDict());
+  }
+
  private:
+  void HandleGetAccountState(const base::ListValue&) {
+    AllowJavascript();
+    auto* service = BrowseokayAccountService::GetInstance();
+    if (!account_observation_.IsObservingSource(service)) {
+      account_observation_.Observe(service);
+    }
+    service->RefreshSession(Profile::FromWebUI(web_ui()));
+    CallJavascriptFunction("window.onMigrateAccountState",
+                           service->GetState().ToDict());
+  }
+
+  void HandleStartAccountSignIn(const base::ListValue&) {
+    Profile* profile = Profile::FromWebUI(web_ui());
+    SetOnboardingCompleted(true);
+    CloseMigrateDialog();
+    BrowseokayAccountService::GetInstance()->StartSignIn(profile);
+  }
   void HandleDiscoverBrowsers(const base::ListValue&) {
     AllowJavascript();
     DiscoverSourceBrowsersAsync(
@@ -551,6 +587,9 @@ class MigrateMessageHandler : public content::WebUIMessageHandler {
     HandleFinishOnboarding(args);
   }
 
+  base::ScopedObservation<BrowseokayAccountService,
+                          BrowseokayAccountService::Observer>
+      account_observation_{this};
   base::WeakPtrFactory<MigrateMessageHandler> weak_factory_{this};
 };
 

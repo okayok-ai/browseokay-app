@@ -1,0 +1,47 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 99db6a609baea..80806026eb71f 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -70,6 +70,7 @@
+ #include "chrome/browser/browser_about_handler.h"
+ #include "chrome/browser/browser_features.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
+ #include "chrome/browser/browsing_data/chrome_browsing_data_model_delegate.h"
+ #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
+ #include "chrome/browser/btm/btm_browser_signin_detector.h"
+@@ -7450,6 +7451,34 @@ bool ChromeContentBrowserClient::HandleExternalProtocol(
+     mojo::PendingRemote<network::mojom::URLLoaderFactory>* out_factory) {
+   CHECK(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
+ 
++#if BUILDFLAG(IS_MAC)
++  if (url.SchemeIs("browseokay") && url.host() == "auth" &&
++      url.path().starts_with("/callback")) {
++    const bool trusted_origin =
++        initiating_origin.has_value() &&
++        ((initiating_origin->scheme() == "https" &&
++          initiating_origin->host() == "browseokay.okayok.ai") ||
++         (initiating_origin->scheme() == "http" &&
++          (initiating_origin->host() == "localhost" ||
++           initiating_origin->host() == "127.0.0.1")));
++    if (!initiator_document || trusted_origin) {
++      content::WebContents* wc = web_contents_getter.Run();
++      Profile* profile =
++          wc ? Profile::FromBrowserContext(wc->GetBrowserContext()) : nullptr;
++      browseokay::BrowseokayAccountService::GetInstance()
++          ->HandleAuthCallbackUrl(profile, url);
++      if (wc) {
++        content::OpenURLParams params(
++            GURL("chrome://settings/people"), content::Referrer(),
++            WindowOpenDisposition::CURRENT_TAB,
++            ui::PAGE_TRANSITION_AUTO_TOPLEVEL, false);
++        wc->OpenURL(params, /*navigation_handle_callback=*/{});
++      }
++      return true;
++    }
++  }
++#endif
++
+ #if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || \
+     BUILDFLAG(IS_WIN)
+   // Handle the google-chrome:// scheme (and chromium://).

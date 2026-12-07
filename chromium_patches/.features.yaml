@@ -18,7 +18,7 @@ features:
 
   packaging:
     description: >-
-      产品版本号 browseokay_product_version（0.1.0.5）同时写入
+      产品版本号 browseokay_product_version（0.1.0.6）同时写入
       CFBundleShortVersionString 和 CFBundleVersion，以及内置 agent 运行时
       （Contents/Helpers/browseokay-agent/node + Contents/Resources/browseokay-agent）
       和 Sparkle.framework（Contents/Frameworks/Sparkle.framework）
@@ -52,6 +52,7 @@ features:
       - chrome/browser/browseokay/**
       - chrome/browser/BUILD.gn
       - chrome/browser/chrome_browser_main.cc
+      - chrome/browser/chrome_content_browser_client.cc
       - chrome/common/chrome_switches.h
       - chrome/browser/sessions/BUILD.gn
       - chrome/browser/sessions/session_restore.cc
@@ -114,6 +115,7 @@ features:
       - chrome/browser/resources/settings/about_page/about_page.ts
       - chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
       - chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
+      - chrome/browser/resources/settings/people_page/people_page.css
       - chrome/browser/resources/settings/people_page/people_page.html.ts
       - chrome/browser/resources/settings/people_page/people_page.ts
       - chrome/browser/resources/settings/system_page/system_page.html.ts

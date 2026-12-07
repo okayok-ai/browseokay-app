@@ -5,6 +5,8 @@ assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
 
 source_set("browseokay") {
   sources = [
+    "account/browseokay_account_service.cc",
+    "account/browseokay_account_service.h",
     "agent/agent_channel_server.cc",
     "agent/agent_channel_server.h",
     "agent/agent_connection.cc",
@@ -80,8 +82,11 @@ source_set("browseokay") {
     "//components/bookmarks/browser",
     "//components/download/public/common:public",
     "//components/history/core/browser",
+    "//components/keyed_service/core",
     "//components/optimization_guide/content/browser",
     "//components/optimization_guide/proto:optimization_guide_proto",
+    "//components/os_crypt/async/browser",
+    "//components/os_crypt/async/common",
     "//components/permissions",
     "//components/sessions",
     "//components/version_info",

@@ -1,11 +1,12 @@
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index dc91372cb07f1..ad7cf976d7162 100644
+index dc91372cb07f1..83c4dd8f19217 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
-@@ -4,6 +4,10 @@
+@@ -4,6 +4,11 @@
  
  #include "chrome/browser/ui/browser_command_controller.h"
  
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/shell/local_shell.h"
 +#include "chrome/browser/browseokay/space/space_service.h"
 +#include "chrome/browser/browseokay/ui/space_overview_view.h"
@@ -13,7 +14,7 @@ index dc91372cb07f1..ad7cf976d7162 100644
  #include <stddef.h>
  
  #include <algorithm>
-@@ -14,6 +18,7 @@
+@@ -14,6 +19,7 @@
  #include "base/debug/debugging_buildflags.h"
  #include "base/debug/profiler.h"
  #include "base/feature_list.h"
@@ -21,7 +22,7 @@ index dc91372cb07f1..ad7cf976d7162 100644
  #include "base/functional/bind.h"
  #include "base/i18n/number_formatting.h"
  #include "base/i18n/rtl.h"
-@@ -535,7 +540,9 @@ bool BrowserCommandController::IsReservedCommandOrKey(
+@@ -535,7 +541,9 @@ bool BrowserCommandController::IsReservedCommandOrKey(
           command_id == IDC_SELECT_NEXT_TAB ||
           command_id == IDC_SELECT_PREVIOUS_TAB ||
           command_id == IDC_CYCLE_TO_NEXT_TAB ||
@@ -32,7 +33,7 @@ index dc91372cb07f1..ad7cf976d7162 100644
  }
  
  void BrowserCommandController::TabStateChanged() {
-@@ -741,6 +748,46 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -741,6 +749,46 @@ void BrowserCommandController::HandleCommandWithDisposition(
      case IDC_NEW_WINDOW:
        NewWindow(browser_);
        break;
@@ -74,12 +75,12 @@ index dc91372cb07f1..ad7cf976d7162 100644
 +      }
 +      break;
 +    case IDC_BROWSEOKAY_SIGN_OUT:
-+      browseokay::SetAccountSignedIn(false);
++      browseokay::BrowseokayAccountService::GetInstance()->SignOut(profile());
 +      break;
      case IDC_NEW_INCOGNITO_WINDOW:
        NewIncognitoWindow(profile());
        break;
-@@ -1755,6 +1802,19 @@ void BrowserCommandController::InitCommandState() {
+@@ -1755,6 +1803,19 @@ void BrowserCommandController::InitCommandState() {
    // Window management commands
    command_updater_->UpdateCommandEnabled(IDC_CLOSE_WINDOW, true);
    command_updater_->UpdateCommandEnabled(IDC_NEW_TAB, true);

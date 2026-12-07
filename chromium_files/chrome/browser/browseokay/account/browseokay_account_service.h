@@ -1,0 +1,109 @@
+// Copyright 2026 Okayok AI
+
+#ifndef CHROME_BROWSER_BROWSEOKAY_ACCOUNT_BROWSEOKAY_ACCOUNT_SERVICE_H_
+#define CHROME_BROWSER_BROWSEOKAY_ACCOUNT_BROWSEOKAY_ACCOUNT_SERVICE_H_
+
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "base/functional/callback_forward.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
+#include "base/observer_list.h"
+#include "base/observer_list_types.h"
+#include "base/values.h"
+
+class GURL;
+class Profile;
+
+namespace network {
+class SimpleURLLoader;
+}
+
+namespace os_crypt_async {
+class Encryptor;
+}
+
+namespace browseokay {
+
+struct AccountState {
+  bool signed_in = false;
+  bool busy = false;
+  std::string user_id;
+  std::string name;
+  std::string email;
+  std::string avatar_url;
+  std::string plan;
+  std::string error;
+
+  base::DictValue ToDict() const;
+};
+
+// Manages the user's Browseokay web account session for the desktop browser.
+// Exchanges one-time browseokay://auth/callback?code=... handoffs with
+// browseokay.okayok.ai, encrypts the Better Auth bearer token via
+// OSCryptAsync, and keeps Settings / Onboarding UIs synchronized.
+class BrowseokayAccountService {
+ public:
+  class Observer : public base::CheckedObserver {
+   public:
+    virtual void OnAccountChanged(const AccountState& state) = 0;
+  };
+
+  static BrowseokayAccountService* GetInstance();
+
+  BrowseokayAccountService(const BrowseokayAccountService&) = delete;
+  BrowseokayAccountService& operator=(const BrowseokayAccountService&) = delete;
+
+  void AddObserver(Observer* observer);
+  void RemoveObserver(Observer* observer);
+
+  AccountState GetState() const;
+
+  void StartSignIn(Profile* profile);
+  void HandleAuthCallbackUrl(Profile* profile, const GURL& url);
+  void RefreshSession(Profile* profile);
+  void SignOut(Profile* profile);
+
+ private:
+  BrowseokayAccountService();
+  ~BrowseokayAccountService();
+  friend class base::NoDestructor<BrowseokayAccountService>;
+
+  void NotifyObservers();
+  void PersistTokenAndFinishSignIn(std::string token,
+                                   std::string user_id,
+                                   std::string name,
+                                   std::string email,
+                                   std::string avatar_url,
+                                   scoped_refptr<os_crypt_async::Encryptor> encryptor);
+  void OnHandoffResponse(Profile* profile,
+                         std::unique_ptr<network::SimpleURLLoader> loader,
+                         std::optional<std::string> body);
+  void FetchSessionWithToken(Profile* profile,
+                             std::string token,
+                             bool from_handoff);
+  void OnSessionResponse(bool from_handoff,
+                         std::string token,
+                         std::unique_ptr<network::SimpleURLLoader> loader,
+                         std::optional<std::string> body);
+  void DecryptStoredToken(
+      base::OnceCallback<void(std::string)> done);
+  void OnEncryptorForDecrypt(
+      base::OnceCallback<void(std::string)> done,
+      scoped_refptr<os_crypt_async::Encryptor> encryptor);
+  void DoRefreshWithToken(Profile* profile, std::string token);
+  void DoSignOutWithToken(Profile* profile, std::string token);
+  void ClearStoredAccount(const std::string& error = std::string());
+
+  bool busy_ = false;
+  std::string last_error_;
+  base::ObserverList<Observer> observers_;
+  base::WeakPtrFactory<BrowseokayAccountService> weak_factory_{this};
+};
+
+}  // namespace browseokay
+
+#endif  // CHROME_BROWSER_BROWSEOKAY_ACCOUNT_BROWSEOKAY_ACCOUNT_SERVICE_H_

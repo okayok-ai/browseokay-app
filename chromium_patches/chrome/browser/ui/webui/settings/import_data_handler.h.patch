@@ -1,14 +1,50 @@
 diff --git a/chrome/browser/ui/webui/settings/import_data_handler.h b/chrome/browser/ui/webui/settings/import_data_handler.h
-index 89cd5efda8587..95b268d5e7ef5 100644
+index 89cd5efda8587..a9afe35f3ead0 100644
 --- a/chrome/browser/ui/webui/settings/import_data_handler.h
 +++ b/chrome/browser/ui/webui/settings/import_data_handler.h
-@@ -53,6 +53,9 @@ class ImportDataHandler : public SettingsPageUIHandler,
+@@ -10,6 +10,8 @@
+ #include <memory>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
+ #include "chrome/browser/importer/importer_progress_observer.h"
+ #include "chrome/browser/ui/webui/settings/settings_page_ui_handler.h"
+ #include "components/user_data_importer/common/importer_data_types.h"
+@@ -23,7 +25,8 @@ namespace settings {
+ // Chrome personal stuff import data overlay UI handler.
+ class ImportDataHandler : public SettingsPageUIHandler,
+                           public importer::ImporterProgressObserver,
+-                          public ui::SelectFileDialog::Listener {
++                          public ui::SelectFileDialog::Listener,
++                          public browseokay::BrowseokayAccountService::Observer {
+  public:
+   ImportDataHandler();
+ 
+@@ -53,6 +56,16 @@ class ImportDataHandler : public SettingsPageUIHandler,
    // dialog to choose the bookmarks HTML file.
    void HandleImportFromBookmarksFile(const base::ListValue& args);
  
 +  void HandleOpenBrowseokayMigrate(const base::ListValue& args);
 +  void HandleOpenBrowseokayExport(const base::ListValue& args);
++  void HandleGetBrowseokayAccount(const base::ListValue& args);
++  void HandleSignInBrowseokayAccount(const base::ListValue& args);
++  void HandleSignOutBrowseokayAccount(const base::ListValue& args);
++  void HandleOpenBrowseokayAccountUrl(const base::ListValue& args);
++
++  // browseokay::BrowseokayAccountService::Observer:
++  void OnAccountChanged(const browseokay::AccountState& state) override;
 +
    void SendBrowserProfileData(const std::string& callback_id);
  
    // importer::ImporterProgressObserver:
+@@ -74,6 +87,9 @@ class ImportDataHandler : public SettingsPageUIHandler,
+   bool import_did_succeed_{false};
+   bool importer_list_loaded_{false};
+ 
++  base::ScopedObservation<browseokay::BrowseokayAccountService,
++                          browseokay::BrowseokayAccountService::Observer>
++      account_observation_{this};
+   scoped_refptr<ui::SelectFileDialog> select_file_dialog_;
+ };
+ 

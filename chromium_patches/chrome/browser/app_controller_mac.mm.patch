@@ -1,16 +1,17 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef957da..3d213c8634893 100644
+index ead883ef957da..fffea09fc5df0 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -76,6 +76,7 @@
+@@ -76,6 +76,8 @@
  #include "chrome/browser/task_manager/task_manager_metrics_recorder.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/space/space_service.h"
  #include "chrome/browser/ui/browser_live_tab_context.h"
  #include "chrome/browser/ui/browser_mac.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
-@@ -1631,6 +1632,17 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+@@ -1631,6 +1633,17 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
          // Browser-level items that open in new windows: allow the user to open
          // a new window even if there's a window-modal dialog.
          case IDC_NEW_WINDOW:
@@ -28,7 +29,7 @@ index ead883ef957da..3d213c8634893 100644
            enable = canOpenNewBrowser;
            break;
          case IDC_TASK_MANAGER_MAIN_MENU:
-@@ -1754,6 +1766,24 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
+@@ -1754,6 +1767,24 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
      case IDC_NEW_WINDOW:
        CreateBrowser(profile->GetOriginalProfile());
        break;
@@ -53,7 +54,7 @@ index ead883ef957da..3d213c8634893 100644
      case IDC_FOCUS_LOCATION:
        chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
                               IDC_FOCUS_LOCATION);
-@@ -1934,6 +1964,17 @@ - (void)initMenuState {
+@@ -1934,6 +1965,17 @@ - (void)initMenuState {
    _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
    _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
@@ -71,3 +72,24 @@ index ead883ef957da..3d213c8634893 100644
    _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_ISOLATED_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_OPEN_FILE, true);
+@@ -2060,6 +2102,20 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
+ - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
+   StartupTabs startupTabs;
+   for (NSURL* url in urls) {
++    if ([[url scheme] caseInsensitiveCompare:@"browseokay"] == NSOrderedSame) {
++      GURL gurl = net::GURLWithNSURL(url);
++      if (gurl.host() == "auth" && gurl.path().starts_with("/callback")) {
++        app_controller_mac::RunInLastProfileSafely(
++            base::BindOnce(^(Profile* profile) {
++              browseokay::BrowseokayAccountService::GetInstance()
++                  ->HandleAuthCallbackUrl(profile, gurl);
++            }),
++            app_controller_mac::kIgnoreProfilePicker);
++        startupTabs.emplace_back(GURL("chrome://settings/people"),
++                                 /*is_untrusted_launch=*/false);
++        continue;
++      }
++    }
+     // Handle the google-chrome:// scheme (and chromium://).
+     // We convert every URL to string here to reuse the shared
+     // StripGoogleChromeScheme logic. While we could check [url scheme] first

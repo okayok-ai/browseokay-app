@@ -1,16 +1,17 @@
 diff --git a/chrome/browser/ui/webui/settings/import_data_handler.cc b/chrome/browser/ui/webui/settings/import_data_handler.cc
-index 07ad45a8be20a..ad106a9798425 100644
+index 07ad45a8be20a..d59e35fa37e2e 100644
 --- a/chrome/browser/ui/webui/settings/import_data_handler.cc
 +++ b/chrome/browser/ui/webui/settings/import_data_handler.cc
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  #include "base/threading/thread_restrictions.h"
  #include "base/values.h"
  #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/ui/migrate_dialog.h"
  #include "chrome/browser/importer/external_process_importer_host.h"
  #include "chrome/browser/importer/importer_list.h"
  #include "chrome/browser/importer/importer_uma.h"
-@@ -73,6 +74,23 @@ void ImportDataHandler::RegisterMessages() {
+@@ -73,9 +75,94 @@ void ImportDataHandler::RegisterMessages() {
        "importFromBookmarksFile",
        base::BindRepeating(&ImportDataHandler::HandleImportFromBookmarksFile,
                            base::Unretained(this)));
@@ -22,6 +23,22 @@ index 07ad45a8be20a..ad106a9798425 100644
 +      "openBrowseokayExport",
 +      base::BindRepeating(&ImportDataHandler::HandleOpenBrowseokayExport,
 +                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "getBrowseokayAccount",
++      base::BindRepeating(&ImportDataHandler::HandleGetBrowseokayAccount,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "signInBrowseokayAccount",
++      base::BindRepeating(&ImportDataHandler::HandleSignInBrowseokayAccount,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "signOutBrowseokayAccount",
++      base::BindRepeating(&ImportDataHandler::HandleSignOutBrowseokayAccount,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "openBrowseokayAccountUrl",
++      base::BindRepeating(&ImportDataHandler::HandleOpenBrowseokayAccountUrl,
++                          base::Unretained(this)));
 +}
 +
 +void ImportDataHandler::HandleOpenBrowseokayMigrate(
@@ -31,6 +48,61 @@ index 07ad45a8be20a..ad106a9798425 100644
 +
 +void ImportDataHandler::HandleOpenBrowseokayExport(const base::ListValue&) {
 +  browseokay::ShowMigrateDialog(Profile::FromWebUI(web_ui()), "export");
++}
++
++void ImportDataHandler::HandleGetBrowseokayAccount(const base::ListValue& args) {
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  auto* service = browseokay::BrowseokayAccountService::GetInstance();
++  if (!account_observation_.IsObservingSource(service)) {
++    account_observation_.Observe(service);
++  }
++  service->RefreshSession(Profile::FromWebUI(web_ui()));
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            service->GetState().ToDict());
++}
++
++void ImportDataHandler::HandleSignInBrowseokayAccount(const base::ListValue&) {
++  AllowJavascript();
++  browseokay::BrowseokayAccountService::GetInstance()->StartSignIn(
++      Profile::FromWebUI(web_ui()));
++}
++
++void ImportDataHandler::HandleSignOutBrowseokayAccount(const base::ListValue&) {
++  AllowJavascript();
++  browseokay::BrowseokayAccountService::GetInstance()->SignOut(
++      Profile::FromWebUI(web_ui()));
++}
++
++void ImportDataHandler::HandleOpenBrowseokayAccountUrl(
++    const base::ListValue& args) {
++  if (args.empty() || !args[0].is_string()) {
++    return;
++  }
++  const std::string& path = args[0].GetString();
++  GURL target("https://browseokay.okayok.ai/settings");
++  if (path == "tickets") {
++    target = GURL("https://browseokay.okayok.ai/settings/tickets?from=app");
++  } else if (path == "profile") {
++    target = GURL("https://browseokay.okayok.ai/settings/profile?from=app");
++  }
++  web_ui()->GetWebContents()->OpenURL(
++      content::OpenURLParams(target, content::Referrer(),
++                             WindowOpenDisposition::NEW_FOREGROUND_TAB,
++                             ui::PAGE_TRANSITION_LINK, false),
++      /*navigation_handle_callback=*/{});
++}
++
++void ImportDataHandler::OnAccountChanged(
++    const browseokay::AccountState& state) {
++  if (!IsJavascriptAllowed()) {
++    return;
++  }
++  FireWebUIListener("browseokay-account-changed", state.ToDict());
  }
  
  void ImportDataHandler::OnJavascriptDisallowed() {
++  account_observation_.Reset();
+   // Cancels outstanding profile list detections.
+   importer_list_.reset();
+ 
