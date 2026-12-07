@@ -6,7 +6,7 @@
  *   browseokay import list
  *   browseokay -h | --help | -v | --version
  *
- * Also invoked via the compatible `browseokay-browser` symlink alias. Both
+ * Also invoked via the compatible `browseokay` symlink alias. Both
  * `nodejs` and `skill` resolve the SDK bundle automatically:
  *   --sdk-path > BROWSEOKAY_SDK_PATH > bundle next to this helper.
  */
@@ -35,11 +35,10 @@ const USAGE = `Usage:
   browseokay import --browser <chrome|edge|brave|arc> [--profile <dir>]
   browseokay help
   browseokay --version
-  (alias: browseokay-browser)
 `;
 
 function printHelp() {
-  process.stdout.write(`browseokay ${HELPER_VERSION} (alias: browseokay-browser)
+  process.stdout.write(`browseokay ${HELPER_VERSION}
 
 ${USAGE}
 Commands:

@@ -24,10 +24,10 @@ import path from "node:path";
 
 /**
  * Candidate bundle locations, relative to the directory that contains
- * `browseokay-browser` / `cli.mjs`.
+ * `browseokay` / `cli.mjs`.
  *
  * App bundle layout (see browseokay-app/scripts/package-app.sh):
- *   Contents/Helpers/browseokay-agent/{node,browseokay-browser,cli.mjs,...}
+ *   Contents/Helpers/browseokay-agent/{node,browseokay,cli.mjs,...}
  *   Contents/Resources/browseokay-agent/index.js
  * Source checkout layouts:
  *   <app>/helper/dist/out/index.js

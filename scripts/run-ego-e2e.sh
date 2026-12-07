@@ -69,7 +69,7 @@ Usage: run-ego-e2e.sh [options] [-- extra chromium flags]
   --app PATH        Browseokay .app bundle or Mach-O binary
                     (default: $BROWSEOKAY_APP, out/Release, out/Dist,
                     /Applications/Browseokay.app)
-  --cli PATH|auto   agent helper CLI (default: repo helper/browseokay-browser;
+  --cli PATH|auto   agent helper CLI (default: repo helper/browseokay;
                     auto = packaged locations inside the app bundle)
   --node PATH       node binary (default: BROWSEOKAY_NODE, then PATH)
   --cases JSON      JSON array of cases/aliases, e.g. '["navigation","keyboard"]'

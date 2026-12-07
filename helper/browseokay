@@ -2,7 +2,7 @@
 # Phase 1 launcher — the Browseokay.app helper entry (JS façade, not libnode).
 #
 # The app ships its own Node runtime next to this script:
-#   Browseokay.app/Contents/Helpers/browseokay-agent/{node,browseokay-browser,cli.mjs,...}
+#   Browseokay.app/Contents/Helpers/browseokay-agent/{node,browseokay,cli.mjs,...}
 # so the shipped helper must never depend on a system-wide `node`. A PATH node is
 # only a development fallback.
 set -euo pipefail
@@ -36,7 +36,7 @@ resolve_node() {
 
 if ! NODE="$(resolve_node)"; then
   cat >&2 <<EOF
-browseokay-browser: no Node.js runtime found.
+browseokay: no Node.js runtime found.
   Expected the bundled runtime at: $ROOT/node
   (Browseokay.app ships it at Contents/Helpers/browseokay-agent/node.)
 For a development checkout, install Node.js on PATH or set BROWSEOKAY_NODE to a Node binary.

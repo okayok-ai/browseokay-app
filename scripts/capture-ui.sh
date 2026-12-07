@@ -733,9 +733,9 @@ run_ui_suite() {
     app_cli="$UI_SUITE_CLI"
   else
     for app_cli in \
-      "$app_bundle/Contents/Resources/browseokay-agent/browseokay-browser" \
-      "$app_bundle/Contents/Helpers/browseokay-agent/browseokay-browser" \
-      "$SCRIPT_DIR/../helper/browseokay-browser"; do
+      "$app_bundle/Contents/Resources/browseokay-agent/browseokay" \
+      "$app_bundle/Contents/Helpers/browseokay-agent/browseokay" \
+      "$SCRIPT_DIR/../helper/browseokay"; do
       [[ -x "$app_cli" ]] && break
     done
   fi

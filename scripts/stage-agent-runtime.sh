@@ -12,10 +12,10 @@
 #
 #     <stage>/Contents/Helpers/browseokay-agent/
 #         node                     official Node.js (LTS preferred; ~117 MB)
-#         browseokay-browser ->    symlinks back to the JS files in Resources
+#         browseokay ->    symlinks back to the JS files in Resources
 #         *.mjs ->                 (see "Codesigning" note)
 #     <stage>/Contents/Resources/browseokay-agent/
-#         browseokay-browser       launcher; resolves ./node next to itself
+#         browseokay       launcher; resolves ./node next to itself
 #         cli.mjs, agent-channel-client.mjs, ego-bindings.mjs, ego-errors.mjs,
 #         sdk-resolver.mjs, user-script.mjs, ...
 #         node ->                  symlink back to the Helpers runtime
@@ -31,8 +31,8 @@
 #   there for real; the JS files are real files in Resources and exposed under
 #   Helpers/ via symlinks (codesign seals symlinks without treating them as
 #   nested code). Both entry points work:
-#     Contents/Helpers/browseokay-agent/browseokay-browser   (symlink)
-#     Contents/Resources/browseokay-agent/browseokay-browser (real file)
+#     Contents/Helpers/browseokay-agent/browseokay   (symlink)
+#     Contents/Resources/browseokay-agent/browseokay (real file)
 #   This is verified by scripts/verify-bundle.sh and by package-app.sh's
 #   codesign --verify --deep --strict step.
 #
@@ -224,7 +224,7 @@ require_file() {
 
 preflight() {
   require_file "$HELPER_DIR/cli.mjs"
-  require_file "$HELPER_DIR/browseokay-browser"
+  require_file "$HELPER_DIR/browseokay"
   require_file "$HELPER_DIR/agent-channel-client.mjs"
   require_file "$HELPER_DIR/ego-bindings.mjs"
   require_file "$HELPER_DIR/ego-errors.mjs"
@@ -289,8 +289,8 @@ stage_helper() {
   copied=()
 
   # Real files in Resources (see the codesigning note in the header).
-  install -m 0755 "$HELPER_DIR/browseokay-browser" "$resources/browseokay-browser"
-  copied+=("browseokay-browser")
+  install -m 0755 "$HELPER_DIR/browseokay" "$resources/browseokay"
+  copied+=("browseokay")
   # Every helper module ships except the in-repo fake channel server, which is
   # test-only (helper/tests/ and fake-agent-channel-server.mjs stay behind).
   for f in "$HELPER_DIR"/*.mjs; do
@@ -307,9 +307,6 @@ stage_helper() {
   for name in ${copied[@]+"${copied[@]}"}; do
     ln -sfn "../../Resources/browseokay-agent/$name" "$helpers/$name"
   done
-  # Short CLI alias `browseokay` alongside `browseokay-browser`.
-  ln -sfn "browseokay-browser" "$resources/browseokay"
-  ln -sfn "../../Resources/browseokay-agent/browseokay-browser" "$helpers/browseokay"
   # And a link back so the launcher also works when invoked from Resources.
   ln -sfn "../../Helpers/browseokay-agent/node" "$resources/node"
 }
@@ -403,8 +400,8 @@ verify_stage() {
   local helpers="$1" resources="$2" mjs tmp launcher version_out skill_out
   log "verifying staged runtime before publishing it"
   [[ -x "$helpers/node" ]] || die "staged node is not executable"
-  [[ -L "$helpers/browseokay-browser" ]] || die "helper launcher symlink missing under Helpers"
-  [[ -x "$resources/browseokay-browser" ]] || die "staged browseokay-browser is not executable"
+  [[ -L "$helpers/browseokay" ]] || die "helper launcher symlink missing under Helpers"
+  [[ -x "$resources/browseokay" ]] || die "staged browseokay is not executable"
   [[ -x "$resources/node" ]] || die "staged node symlink missing under Resources"
   "$helpers/node" --version >/dev/null
   # JS syntax gate (the tests above already exercised the runtime; this catches
@@ -417,40 +414,33 @@ verify_stage() {
   # Run both entry points exactly as an agent would, from a neutral directory
   # and with the dev overrides removed, so resolution must use the payload.
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/browseokay-stage-run.XXXXXX")"
-  for launcher in "$helpers/browseokay-browser" "$resources/browseokay-browser"; do
+  for launcher in "$helpers/browseokay" "$resources/browseokay"; do
     (
       cd "$tmp"
       version_out="$(env -u BROWSEOKAY_SDK_PATH -u BROWSEOKAY_NODE "$launcher" --version)"
       case "$version_out" in
-        browseokay-browser\ *) ;;
+        browseokay\ *) ;;
         *) die "$launcher --version printed '$version_out'" ;;
       esac
       skill_out="$(env -u BROWSEOKAY_SDK_PATH -u BROWSEOKAY_NODE "$launcher" skill 2>&1 | head -n 3)"
       case "$skill_out" in
-        *ego-browser*) ;;
+        *browseokay*) ;;
         *) die "$launcher skill did not resolve the bundled SDK: $skill_out" ;;
       esac
     )
   done
-  [[ -L "$helpers/browseokay" && -L "$resources/browseokay" ]] ||
-    die "staged browseokay alias symlink missing"
   (
     cd "$tmp"
-    local alias_out sym_out
-    alias_out="$(env -u BROWSEOKAY_SDK_PATH -u BROWSEOKAY_NODE "$helpers/browseokay" --version)"
-    case "$alias_out" in
-      browseokay-browser\ *) ;;
-      *) die "$helpers/browseokay --version printed '$alias_out'" ;;
-    esac
-    ln -sfn "$helpers/browseokay-browser" "$tmp/browseokay"
+    local sym_out
+    ln -sfn "$helpers/browseokay" "$tmp/browseokay"
     sym_out="$(env -u BROWSEOKAY_SDK_PATH -u BROWSEOKAY_NODE "$tmp/browseokay" --version)"
     case "$sym_out" in
-      browseokay-browser\ *) ;;
+      browseokay\ *) ;;
       *) die "$tmp/browseokay (symlink) --version printed '$sym_out'" ;;
     esac
   )
   rm -rf "$tmp"
-  log "staged runtime OK (node $("$helpers/node" --version), helper $("$resources/browseokay-browser" --version | cut -d' ' -f2))"
+  log "staged runtime OK (node $("$helpers/node" --version), helper $("$resources/browseokay" --version | cut -d' ' -f2))"
 }
 
 main() {

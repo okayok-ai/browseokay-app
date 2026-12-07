@@ -214,8 +214,8 @@ fi
 if [[ ! -x "$RUNTIME_HELPER/node" ]]; then
   die "agent runtime incomplete after refresh: $RUNTIME_HELPER/node is missing"
 fi
-if [[ ! -f "$RUNTIME_RESOURCES/index.js" || ! -f "$RUNTIME_RESOURCES/browseokay-browser" ]]; then
-  die "agent runtime incomplete after refresh: $RUNTIME_RESOURCES/{index.js,browseokay-browser} missing"
+if [[ ! -f "$RUNTIME_RESOURCES/index.js" || ! -f "$RUNTIME_RESOURCES/browseokay" ]]; then
+  die "agent runtime incomplete after refresh: $RUNTIME_RESOURCES/{index.js,browseokay} missing"
 fi
 
 # --- refresh / inject Sparkle.framework (macOS auto-update) -----------------

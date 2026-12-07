@@ -91,7 +91,7 @@ test("bundled lookup walks the documented candidate order", () => {
 test("app-bundle Resources payload is found next to the helper", () => {
   const root = tempDir();
   try {
-    // Contents/Helpers/browseokay-agent/{browseokay-browser,cli.mjs,...}
+    // Contents/Helpers/browseokay-agent/{browseokay,cli.mjs,...}
     const helperDir = path.join(root, "Contents", "Helpers", "browseokay-agent");
     fs.mkdirSync(helperDir, { recursive: true });
     const payload = touch(

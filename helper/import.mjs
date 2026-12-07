@@ -1,8 +1,8 @@
 /**
- * Browser profile discovery & data import for `browseokay-browser import`.
+ * Browser profile discovery & data import for `browseokay import`.
  * Mirrors ego-browser's CLI surface:
- *   browseokay-browser import list
- *   browseokay-browser import --browser <chrome|edge|brave|arc> [--profile <dir>] [--target-dir <dir>]
+ *   browseokay import list
+ *   browseokay import --browser <chrome|edge|brave|arc> [--profile <dir>] [--target-dir <dir>]
  */
 
 import fs from "node:fs";

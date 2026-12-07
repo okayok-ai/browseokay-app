@@ -9,7 +9,7 @@
 
 import vm from "node:vm";
 
-export const USER_SCRIPT_FILENAME = "browseokay-browser-user-script.js";
+export const USER_SCRIPT_FILENAME = "browseokay-user-script.js";
 export const WRAPPER_LINE_OFFSET = 1;
 
 const VM_DEFAULT_LOADER_WARNING = "USE_MAIN_CONTEXT_DEFAULT_LOADER";

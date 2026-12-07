@@ -134,10 +134,10 @@ vl_resolve_cli() {
   fi
   if [[ -n "$bundle" ]]; then
     for cand in \
-      "$bundle/Contents/Helpers/browseokay-agent/browseokay-browser" \
-      "$bundle/Contents/Resources/browseokay-agent/browseokay-browser" \
-      "$bundle/Contents/Resources/helper/browseokay-browser" \
-      "$bundle/Contents/Helpers/browseokay-browser"; do
+      "$bundle/Contents/Helpers/browseokay-agent/browseokay" \
+      "$bundle/Contents/Resources/browseokay-agent/browseokay" \
+      "$bundle/Contents/Resources/helper/browseokay" \
+      "$bundle/Contents/Helpers/browseokay"; do
       if [[ -x "$cand" ]]; then
         VL_CLI_PATH="$cand"
         printf '%s\n' "$VL_CLI_PATH"
@@ -145,7 +145,7 @@ vl_resolve_cli() {
       fi
     done
   fi
-  cand="$repo_root/helper/browseokay-browser"
+  cand="$repo_root/helper/browseokay"
   [[ -x "$cand" ]] || vl_die "no agent CLI found (pass --cli PATH)"
   VL_CLI_PATH="$cand"
   printf '%s\n' "$VL_CLI_PATH"

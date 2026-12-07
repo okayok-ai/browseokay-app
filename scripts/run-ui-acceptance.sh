@@ -128,9 +128,9 @@ APP_BUNDLE="$VL_APP_BUNDLE"
 
 if [[ -z "$CLI_INPUT" ]]; then
   for cand in \
-    "$APP_BUNDLE/Contents/Resources/browseokay-agent/browseokay-browser" \
-    "$APP_BUNDLE/Contents/Helpers/browseokay-agent/browseokay-browser" \
-    "$ROOT/helper/browseokay-browser"; do
+    "$APP_BUNDLE/Contents/Resources/browseokay-agent/browseokay" \
+    "$APP_BUNDLE/Contents/Helpers/browseokay-agent/browseokay" \
+    "$ROOT/helper/browseokay"; do
     if [[ -x "$cand" ]]; then
       CLI_INPUT="$cand"
       break

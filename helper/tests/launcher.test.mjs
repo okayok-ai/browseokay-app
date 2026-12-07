@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
-const LAUNCHER = path.resolve(TESTS_DIR, "..", "browseokay-browser");
+const LAUNCHER = path.resolve(TESTS_DIR, "..", "browseokay");
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "bk-launcher-"));
@@ -53,7 +53,7 @@ test("launcher prefers the bundled ./node over a PATH node", () => {
     const helperDir = path.join(dir, "browseokay-agent");
     const pathBin = path.join(dir, "pathbin");
     const launcher = writeExecutable(
-      path.join(helperDir, "browseokay-browser"),
+      path.join(helperDir, "browseokay"),
       fs.readFileSync(LAUNCHER, "utf8"),
     );
     writeExecutable(path.join(helperDir, "node"), '#!/bin/sh\necho "bundled-node $@"\n');
@@ -74,7 +74,7 @@ test("launcher falls back to a PATH node for development", () => {
     const helperDir = path.join(dir, "browseokay-agent");
     const pathBin = path.join(dir, "pathbin");
     const launcher = writeExecutable(
-      path.join(helperDir, "browseokay-browser"),
+      path.join(helperDir, "browseokay"),
       fs.readFileSync(LAUNCHER, "utf8"),
     );
     makeFakeNode(path.join(pathBin, "node"), "path-node");
@@ -92,7 +92,7 @@ test("launcher honours BROWSEOKAY_NODE", () => {
   try {
     const helperDir = path.join(dir, "browseokay-agent");
     const launcher = writeExecutable(
-      path.join(helperDir, "browseokay-browser"),
+      path.join(helperDir, "browseokay"),
       fs.readFileSync(LAUNCHER, "utf8"),
     );
     const customNode = makeFakeNode(path.join(dir, "custom-node"), "custom-node");
@@ -114,7 +114,7 @@ test("launcher fails clearly with exit 127 when no node is available", () => {
   try {
     const helperDir = path.join(dir, "browseokay-agent");
     const launcher = writeExecutable(
-      path.join(helperDir, "browseokay-browser"),
+      path.join(helperDir, "browseokay"),
       fs.readFileSync(LAUNCHER, "utf8"),
     );
 

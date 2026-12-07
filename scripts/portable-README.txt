@@ -21,7 +21,7 @@ Browseokay.app 放在同一个目录里（和编译输出 out/Release 的布局�
 ---------------
 - 设置（chrome://settings/system）里打开「允许本机 agent 连接」。
 - 终端直接可用内置 CLI（无需装 Node）：
-  /Applications/Browseokay/Browseokay.app/Contents/Resources/browseokay-agent/browseokay-browser
+  /Applications/Browseokay/Browseokay.app/Contents/Resources/browseokay-agent/browseokay
 
 已知限制
 --------

@@ -9,7 +9,7 @@
 #   * self-containment: every Mach-O dependency and LC_RPATH must stay inside
 #     the bundle (no absolute out/<config> paths, no rpath escaping the app)
 #   * bundled agent runtime: Contents/Helpers/browseokay-agent/node runs,
-#     browseokay-browser works, the ego-browser SDK resolves and `skill` prints
+#     browseokay works, the ego-browser SDK resolves and `skill` prints
 #     the guide, manifest.json matches the node binary
 #   * signature: codesign --verify --deep --strict when signed with a real
 #     identity; hardened runtime bit; node has allow-jit
@@ -361,14 +361,14 @@ fi
 # ---------------------------------------------------------------------------
 section "bundled agent runtime"
 runtime_fail_before="$FAIL"
-for path in "$NODE_BIN" "$RUNTIME_RESOURCES/browseokay-browser" "$RUNTIME_RESOURCES/cli.mjs" \
+for path in "$NODE_BIN" "$RUNTIME_RESOURCES/browseokay" "$RUNTIME_RESOURCES/cli.mjs" \
   "$RUNTIME_RESOURCES/index.js" "$RUNTIME_RESOURCES/agent-skills/ego-browser/SKILL.md" \
   "$RUNTIME_RESOURCES/ego-browser/SKILL.macos.md" "$RUNTIME_RESOURCES/manifest.json"; do
   if [[ -e "$path" ]]; then ok "exists: ${path#"$APP/"}"; else fail "missing: ${path#"$APP/"}"; fi
 done
 # Contents/Helpers only holds the Mach-O runtime plus symlinks to Resources
 # (codesign rejects non-code files in a nested-code location).
-for name in browseokay-browser cli.mjs; do
+for name in browseokay cli.mjs; do
   if [[ -L "$RUNTIME_HELPER/$name" && -e "$RUNTIME_HELPER/$name" ]]; then
     ok "symlink resolves: ${RUNTIME_HELPER#"$APP/"}/$name"
   else
@@ -407,23 +407,23 @@ else
 fi
 
 HELPER_ENV=(env -u BROWSEOKAY_NODE -u BROWSEOKAY_SDK_PATH)
-for LAUNCHER in "$RUNTIME_RESOURCES/browseokay-browser" "$RUNTIME_HELPER/browseokay-browser"; do
+for LAUNCHER in "$RUNTIME_RESOURCES/browseokay" "$RUNTIME_HELPER/browseokay"; do
   [[ -e "$LAUNCHER" ]] || { fail "launcher missing: ${LAUNCHER#"$APP/"}"; continue; }
   if VERSION_OUT="$("${HELPER_ENV[@]}" "$LAUNCHER" --version 2>&1)"; then
     case "$VERSION_OUT" in
-      browseokay-browser\ *) ok "browseokay-browser --version: $VERSION_OUT" ;;
-      *) fail "unexpected browseokay-browser --version output: $VERSION_OUT" ;;
+      browseokay\ *) ok "browseokay --version: $VERSION_OUT" ;;
+      *) fail "unexpected browseokay --version output: $VERSION_OUT" ;;
     esac
   else
-    fail "browseokay-browser --version failed: $VERSION_OUT"
+    fail "browseokay --version failed: $VERSION_OUT"
   fi
   if CLI_OUT="$(cd /tmp && "${HELPER_ENV[@]}" "$LAUNCHER" skill 2>&1 | head -n 3)"; then
     case "$CLI_OUT" in
-      *ego-browser*) ok "browseokay-browser skill resolves the bundled SDK (${LAUNCHER#"$APP/"})" ;;
-      *) fail "browseokay-browser skill did not print the ego-browser guide: $CLI_OUT" ;;
+      *browseokay*) ok "browseokay skill resolves the bundled SDK (${LAUNCHER#"$APP/"})" ;;
+      *) fail "browseokay skill did not print the browseokay guide: $CLI_OUT" ;;
     esac
   else
-    fail "browseokay-browser skill failed"
+    fail "browseokay skill failed"
   fi
 done
 if [[ -x "$NODE_BIN" && -f "$RUNTIME_RESOURCES/cli.mjs" ]]; then
@@ -524,7 +524,7 @@ section "render smoke (real navigation/commit gate)"
 # observable content. FAIL here means "not installable as a browser".
 if [[ "$SKIP_RENDER" == "1" ]]; then
   warn "render smoke skipped (--skip-render); NOT safe for delivery"
-elif [[ ! -x "$MAIN_EXEC" || ! -x "$RUNTIME_RESOURCES/browseokay-browser" || ! -x "$NODE_BIN" ]]; then
+elif [[ ! -x "$MAIN_EXEC" || ! -x "$RUNTIME_RESOURCES/browseokay" || ! -x "$NODE_BIN" ]]; then
   fail "render smoke cannot run: main executable / bundled helper / node missing"
 else
   RWORK="$(mktemp -d "${TMPDIR:-/tmp}/browseokay-render.XXXXXX")"
@@ -706,7 +706,7 @@ SMOKE_JS
         cd /tmp
         BROWSEOKAY_AGENT_SOCK="$RSOCK" RENDER_SMOKE_URL="$RENDER_URL" \
           RENDER_EXTERNAL_URL="$RENDER_EXTERNAL_URL" \
-          "$RUNTIME_RESOURCES/browseokay-browser" nodejs <"$RWORK/smoke.mjs" >"$RWORK/helper.log" 2>&1
+          "$RUNTIME_RESOURCES/browseokay" nodejs <"$RWORK/smoke.mjs" >"$RWORK/helper.log" 2>&1
       ) &
       RENDER_HELPER_PID=$!
       RENDER_WAIT=0
