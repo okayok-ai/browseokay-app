@@ -1,0 +1,41 @@
+diff --git a/chrome/browser/global_keyboard_shortcuts_mac.mm b/chrome/browser/global_keyboard_shortcuts_mac.mm
+index 1bbe4c5fab656..149e7424d938c 100644
+--- a/chrome/browser/global_keyboard_shortcuts_mac.mm
++++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
+@@ -212,6 +212,36 @@ CommandForKeyEventResult CommandForKeyEvent(NSEvent* event) {
+   if (cmdNum != NO_COMMAND)
+     return MainMenuCommand(cmdNum);
+ 
++  // Browseokay: Option+1..9 jumps directly to Space 1..9 in the current
++  // Profile. Match raw hardware keyCode before NSMenuItem equivalents because
++  // GetKeyEquivalentAndModifierMaskFromAccelerator encodes Option+digit using
++  // Option-modified characters (e.g. '¡'), which never matches NSEvent.
++  const NSEventModifierFlags mods = [event modifierFlags];
++  const bool cmd_key = (mods & NSEventModifierFlagCommand) != 0;
++  const bool shift_key = (mods & NSEventModifierFlagShift) != 0;
++  const bool ctrl_key = (mods & NSEventModifierFlagControl) != 0;
++  const bool opt_key = (mods & NSEventModifierFlagOption) != 0;
++  if (!cmd_key && !shift_key && !ctrl_key && opt_key) {
++    struct OptionSpaceKeyMap {
++      unsigned short key_code;
++      int space_index;
++    };
++    static constexpr OptionSpaceKeyMap kOptionSpaceKeys[] = {
++        {kVK_ANSI_1, 0}, {kVK_ANSI_Keypad1, 0}, {kVK_ANSI_2, 1},
++        {kVK_ANSI_Keypad2, 1}, {kVK_ANSI_3, 2}, {kVK_ANSI_Keypad3, 2},
++        {kVK_ANSI_4, 3}, {kVK_ANSI_Keypad4, 3}, {kVK_ANSI_5, 4},
++        {kVK_ANSI_Keypad5, 4}, {kVK_ANSI_6, 5}, {kVK_ANSI_Keypad6, 5},
++        {kVK_ANSI_7, 6}, {kVK_ANSI_Keypad7, 6}, {kVK_ANSI_8, 7},
++        {kVK_ANSI_Keypad8, 7}, {kVK_ANSI_9, 8}, {kVK_ANSI_Keypad9, 8},
++    };
++    const unsigned short key_code = [event keyCode];
++    for (const auto& entry : kOptionSpaceKeys) {
++      if (key_code == entry.key_code) {
++        return ShortcutCommand(IDC_BROWSEOKAY_SELECT_SPACE_0 + entry.space_index);
++      }
++    }
++  }
++
+   // Scan through keycodes and see if it corresponds to one of the non-menu
+   // shortcuts.
+   for (NSMenuItem* menu_item : GetMenuItemsNotPresentInMainMenu()) {
