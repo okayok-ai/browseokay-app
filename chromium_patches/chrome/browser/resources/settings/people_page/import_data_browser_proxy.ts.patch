@@ -1,0 +1,29 @@
+diff --git a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
+index ca628e702953f..2e7bb28e88fed 100644
+--- a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
++++ b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
+@@ -50,6 +50,9 @@ export interface ImportDataBrowserProxy {
+    * Prompts the user to choose a bookmarks file to import bookmarks from.
+    */
+   importFromBookmarksFile(): void;
++
++  openBrowseokayMigrate(): void;
++  openBrowseokayExport(): void;
+ }
+ 
+ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
+@@ -66,6 +69,14 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
+     chrome.send('importFromBookmarksFile');
+   }
+ 
++  openBrowseokayMigrate() {
++    chrome.send('openBrowseokayMigrate');
++  }
++
++  openBrowseokayExport() {
++    chrome.send('openBrowseokayExport');
++  }
++
+   static getInstance(): ImportDataBrowserProxy {
+     return instance || (instance = new ImportDataBrowserProxyImpl());
+   }

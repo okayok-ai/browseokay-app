@@ -29,8 +29,8 @@
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/browseokay/ui/migrate_dialog.h"
 #include "chrome/browser/profiles/profile_manager.h"
-#include "chrome/browser/ui/singleton_tabs.h"
 #include "chrome/common/chrome_switches.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_thread.h"
@@ -677,8 +677,7 @@ void MaybeOpenOnboardingOnUI() {
     return;
   }
   SetOnboardingCompleted(true);
-  ShowSingletonTab(
-      profile, GURL("chrome://browseokay-spaces/migrate.html?onboarding=1"));
+  ShowMigrateDialog(profile, "onboarding");
 }
 
 void StartUpdaterOnUI() {

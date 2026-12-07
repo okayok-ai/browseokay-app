@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/ui/webui/settings/import_data_handler.cc b/chrome/browser/ui/webui/settings/import_data_handler.cc
+index 07ad45a8be20a..ad106a9798425 100644
+--- a/chrome/browser/ui/webui/settings/import_data_handler.cc
++++ b/chrome/browser/ui/webui/settings/import_data_handler.cc
+@@ -20,6 +20,7 @@
+ #include "base/threading/thread_restrictions.h"
+ #include "base/values.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/ui/migrate_dialog.h"
+ #include "chrome/browser/importer/external_process_importer_host.h"
+ #include "chrome/browser/importer/importer_list.h"
+ #include "chrome/browser/importer/importer_uma.h"
+@@ -73,6 +74,23 @@ void ImportDataHandler::RegisterMessages() {
+       "importFromBookmarksFile",
+       base::BindRepeating(&ImportDataHandler::HandleImportFromBookmarksFile,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "openBrowseokayMigrate",
++      base::BindRepeating(&ImportDataHandler::HandleOpenBrowseokayMigrate,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "openBrowseokayExport",
++      base::BindRepeating(&ImportDataHandler::HandleOpenBrowseokayExport,
++                          base::Unretained(this)));
++}
++
++void ImportDataHandler::HandleOpenBrowseokayMigrate(
++    const base::ListValue&) {
++  browseokay::ShowMigrateDialog(Profile::FromWebUI(web_ui()), "import");
++}
++
++void ImportDataHandler::HandleOpenBrowseokayExport(const base::ListValue&) {
++  browseokay::ShowMigrateDialog(Profile::FromWebUI(web_ui()), "export");
+ }
+ 
+ void ImportDataHandler::OnJavascriptDisallowed() {

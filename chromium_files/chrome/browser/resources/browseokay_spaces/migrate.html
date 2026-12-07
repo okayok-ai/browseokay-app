@@ -2,111 +2,155 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Browseokay — 迁移与导出数据</title>
+  <title>Browseokay</title>
   <link rel="stylesheet" href="migrate.css">
 </head>
 <body>
-  <main class="shell">
-    <header class="hero">
-      <div class="hero-badge" id="heroBadge">数据迁移</div>
-      <h1 id="heroTitle">欢迎使用 Browseokay</h1>
-      <p class="hero-sub" id="heroSub">
-        从你常用的浏览器一键迁入登录态（Cookies）、书签与历史记录，打开常用网站即可保持已登录状态。
-      </p>
-      <div class="mode-tabs" id="modeTabs" role="tablist">
-        <button class="tab-btn active" id="tabImport" type="button" role="tab" aria-selected="true">从其他浏览器导入</button>
-        <button class="tab-btn" id="tabExport" type="button" role="tab" aria-selected="false">导出你的数据</button>
-      </div>
-    </header>
+  <svg class="svg-defs" aria-hidden="true">
+    <symbol id="i-close" viewBox="0 0 12 12">
+      <path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 12 12">
+      <path d="M2.5 6.3 4.8 8.6 9.5 3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+    </symbol>
+    <symbol id="i-arrow" viewBox="0 0 18 18">
+      <path d="M3.5 9h10.5M9.8 4.5 14.3 9l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+    </symbol>
+    <symbol id="i-brand" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="118" fill="#0B0C10"></rect>
+      <g transform="translate(56.00,4.48) scale(1.0101)">
+        <circle cx="90" cy="278" r="67" fill="none" stroke="#F5F5F0" stroke-width="46"></circle>
+        <path d="M233 153 V262" stroke="#F5F5F0" stroke-width="46" stroke-linecap="round"></path>
+        <path d="M307 284 L369 345" stroke="#F5F5F0" stroke-width="46" stroke-linecap="round"></path>
+        <path d="M233 262 V345 L373 214" fill="none" stroke="#C8F135" stroke-width="46" stroke-linejoin="round"></path>
+        <circle cx="373" cy="214" r="23" fill="#C8F135"></circle>
+        <circle cx="233" cy="345" r="23" fill="#C8F135"></circle>
+      </g>
+    </symbol>
+    <symbol id="i-chrome" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="20" fill="#fff"></circle>
+      <path d="M24 4a20 20 0 0 1 17.3 10H24a10 10 0 0 0-8.66 5L6.7 14A20 20 0 0 1 24 4Z" fill="#EA4335"></path>
+      <path d="M6.7 14l8.64 5a10 10 0 0 0 0 10L6.7 34A20 20 0 0 1 6.7 14Z" fill="#FBBC05"></path>
+      <path d="M6.7 34l8.64-5A10 10 0 0 0 24 34l8.66 5A20 20 0 0 1 6.7 34Z" fill="#34A853"></path>
+      <path d="M24 14h17.3a20 20 0 0 1-8.64 25L24 34a10 10 0 0 0 0-20Z" fill="#FBBC05"></path>
+      <path d="M24 34l8.66 5A20 20 0 0 1 6.7 34l8.64-5A10 10 0 0 0 24 34Z" fill="#34A853"></path>
+      <circle cx="24" cy="24" r="9.5" fill="#fff"></circle>
+      <circle cx="24" cy="24" r="7.5" fill="#1A73E8"></circle>
+    </symbol>
+    <symbol id="i-chromium" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="20" fill="#fff"></circle>
+      <path d="M24 4a20 20 0 0 1 17.3 10H24a10 10 0 0 0-8.66 5L6.7 14A20 20 0 0 1 24 4Z" fill="#3B78E7"></path>
+      <path d="M6.7 14l8.64 5a10 10 0 0 0 8.66 15l-8.64 8.5A20 20 0 0 1 6.7 14Z" fill="#70A7FA"></path>
+      <path d="M24 14h17.3a20 20 0 0 1-25.94 28.5L24 34a10 10 0 0 0 0-20Z" fill="#A6C8FF"></path>
+      <circle cx="24" cy="24" r="9.5" fill="#fff"></circle>
+      <circle cx="24" cy="24" r="7.5" fill="#1967D2"></circle>
+    </symbol>
+    <symbol id="i-safari" viewBox="0 0 48 48">
+      <rect x="4" y="4" width="40" height="40" rx="10" fill="#1785FB"></rect>
+      <circle cx="24" cy="24" r="14.5" fill="#0B6BE8" stroke="rgba(255,255,255,0.55)" stroke-width="1.4"></circle>
+      <polygon points="24,24 33,15 27.5,27.5" fill="#FF3B30"></polygon>
+      <polygon points="24,24 15,33 20.5,20.5" fill="#fff"></polygon>
+    </symbol>
+    <symbol id="i-arc" viewBox="0 0 48 48">
+      <rect x="4" y="4" width="40" height="40" rx="10" fill="#1E293B"></rect>
+      <path d="M13 33c0-11 22-11 22 0" fill="none" stroke="#F97316" stroke-width="4" stroke-linecap="round"></path>
+      <path d="M17.5 33c0-6.2 13-6.2 13 0" fill="none" stroke="#38BDF8" stroke-width="4" stroke-linecap="round"></path>
+      <circle cx="24" cy="33" r="2.5" fill="#FDE047"></circle>
+    </symbol>
+    <symbol id="i-edge" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="19" fill="#0C59A4"></circle>
+      <path d="M40 28c-3 8-12 13-20 10-7-2.5-10-10-6-17 4-6 14-8 20-3 3 2.5 4.5 6 6 10Z" fill="#18B4A0"></path>
+      <path d="M16 14c7-5 19-3 24 6-5-3-12-2-15 3-3 5 1 11 7 12-7 3-17-1-19-9-1-4 0-9 3-12Z" fill="#46D1FA"></path>
+    </symbol>
+    <symbol id="i-brave" viewBox="0 0 48 48">
+      <path d="M24 6l14 6-2 17-12 13-12-13-2-17 14-6Z" fill="#FB542B"></path>
+      <path d="M24 13l8 4-2 10-6 7-6-7-2-10 8-4Z" fill="#fff"></path>
+    </symbol>
+    <symbol id="i-ego" viewBox="0 0 48 48">
+      <rect x="4" y="4" width="40" height="40" rx="10" fill="#fff"></rect>
+      <circle cx="19" cy="24" r="9.5" fill="#0B2252"></circle>
+      <ellipse cx="29.5" cy="24" rx="3.2" ry="9.5" fill="#1368F0"></ellipse>
+      <ellipse cx="35.5" cy="24" rx="2" ry="9" fill="#399BFF"></ellipse>
+    </symbol>
+    <symbol id="i-globe" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="18" fill="#3B82F6"></circle>
+      <ellipse cx="24" cy="24" rx="8" ry="18" fill="none" stroke="#fff" stroke-width="2"></ellipse>
+      <path d="M7 24h34M10 15h28M10 33h28" fill="none" stroke="#fff" stroke-width="2"></path>
+    </symbol>
+  </svg>
 
-    <section class="panel" id="panelImport">
-      <div class="card">
-        <div class="card-head">
-          <h2>1. 选择源浏览器与个人资料</h2>
-          <button class="ghost-btn" id="refreshBrowsersBtn" type="button">重新扫描</button>
+  <div class="stage">
+    <div class="ambient-glow" aria-hidden="true"></div>
+    <div class="lens-arc" aria-hidden="true"></div>
+    <div class="lens-specular" aria-hidden="true"></div>
+
+    <button class="close-btn" id="closeBtn" type="button" aria-label="关闭">
+      <svg class="close-icon" aria-hidden="true"><use href="#i-close"></use></svg>
+    </button>
+
+    <div class="brand-corner" aria-hidden="true">
+      <svg class="brand-logo"><use href="#i-brand"></use></svg>
+    </div>
+
+    <section class="content">
+      <header class="heading-wrap">
+        <h1 class="heading" id="headingTitle">将数据导入 <span class="brand-word">Browseokay</span></h1>
+        <p class="subtitle" id="headingSub">把书签、Cookie 等数据带进 Browseokay，打开即用。</p>
+      </header>
+
+      <div class="main-body" id="importPane">
+        <div class="glass-card" id="browserCard">
+          <div class="card-loading" id="loadingHint">正在扫描已安装的浏览器…</div>
         </div>
-        <div id="browserList" class="browser-list">
-          <div class="loading-row">正在扫描本机已安装的浏览器…</div>
+
+        <div class="meta-bar">
+          <span class="meta-note" id="metaNote">每个选中的浏览器 Profile 将分别导入</span>
+          <button class="meta-toggle" id="scopeToggleBtn" type="button">数据类型</button>
+        </div>
+
+        <div class="scope-pills hidden" id="scopePills">
+          <button class="scope-pill active" id="pillCookies" type="button" aria-pressed="true">登录态</button>
+          <button class="scope-pill active" id="pillBookmarks" type="button" aria-pressed="true">书签</button>
+          <button class="scope-pill" id="pillHistory" type="button" aria-pressed="false">历史记录</button>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <h2>2. 选择要导入的数据</h2>
-        </div>
-        <div class="check-grid">
-          <label class="check-row">
-            <input type="checkbox" id="chkCookies" checked>
-            <span class="check-body">
-              <span class="check-title">登录态与站点 Cookies</span>
-              <span class="check-desc">迁移常用网站的已登录会话与偏好设置（导入时将触发一次 macOS 钥匙串授权弹窗）</span>
+      <div class="main-body hidden" id="exportPane">
+        <div class="glass-card">
+          <button class="glass-row export-row" id="rowExpBookmarks" type="button" aria-pressed="true">
+            <span class="row-left">
+              <span class="row-title">书签（bookmarks.html）</span>
             </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="chkBookmarks" checked>
-            <span class="check-body">
-              <span class="check-title">书签与收藏夹</span>
-              <span class="check-desc">保留原有文件夹结构并自动去重合并到当前个人资料</span>
+            <span class="checkbox checked"><svg class="chk-icon"><use href="#i-check"></use></svg></span>
+          </button>
+          <button class="glass-row export-row" id="rowExpSettings" type="button" aria-pressed="true">
+            <span class="row-left">
+              <span class="row-title">偏好设置（JSON）</span>
             </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="chkHistory">
-            <span class="check-body">
-              <span class="check-title">近期浏览历史</span>
-              <span class="check-desc">导入最近 2,000 条访问记录以便地址栏快速联想</span>
+            <span class="checkbox checked"><svg class="chk-icon"><use href="#i-check"></use></svg></span>
+          </button>
+          <button class="glass-row export-row" id="rowExpCookies" type="button" aria-pressed="false">
+            <span class="row-left">
+              <span class="row-title">站点 Cookies（含登录态）</span>
             </span>
-          </label>
+            <span class="checkbox"><svg class="chk-icon"><use href="#i-check"></use></svg></span>
+          </button>
         </div>
-        <div class="keychain-tip" id="keychainTip">
-          💡 <strong>为什么会弹出 macOS 钥匙串授权？</strong> Chrome / Arc / Edge / Brave 使用本机 Safe Storage 钥匙串密钥加密站点 Cookies。点击「始终允许」或「允许」后，解密全程在本地内存完成，绝不上传云端。
+        <div class="meta-bar">
+          <span class="meta-note">将导出到本地所选文件夹</span>
         </div>
       </div>
 
-      <div class="result-banner hidden" id="importResult"></div>
+      <div class="status-pill hidden" id="statusPill"></div>
 
-      <div class="actions">
-        <button class="secondary-btn" id="skipBtn" type="button">跳过，稍后再说</button>
-        <button class="primary-btn" id="importBtn" type="button" disabled>一键导入</button>
-      </div>
+      <footer class="cta-wrap">
+        <button class="cta-btn" id="primaryBtn" type="button">
+          <span id="primaryBtnText">导入数据</span>
+          <svg class="cta-arrow" id="primaryBtnArrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
+        </button>
+      </footer>
     </section>
-
-    <section class="panel hidden" id="panelExport">
-      <div class="card">
-        <div class="card-head">
-          <h2>选择要导出的内容</h2>
-        </div>
-        <div class="check-grid">
-          <label class="check-row">
-            <input type="checkbox" id="expBookmarks" checked>
-            <span class="check-body">
-              <span class="check-title">书签（bookmarks.html）</span>
-              <span class="check-desc">标准 Netscape HTML 格式，可直接导入任意主流浏览器</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="expSettings" checked>
-            <span class="check-body">
-              <span class="check-title">Browseokay 偏好设置（browseokay-settings.json）</span>
-              <span class="check-desc">保存本机 Agent 通道、视觉动效与框体开关配置</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="expCookies">
-            <span class="check-body">
-              <span class="check-title">站点 Cookies（cookies.json，含登录凭证请妥善保管）</span>
-              <span class="check-desc">导出当前个人资料的完整 Cookies 用于跨设备或个人备份</span>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <div class="result-banner hidden" id="exportResult"></div>
-
-      <div class="actions">
-        <button class="primary-btn" id="exportBtn" type="button">选择导出目录…</button>
-      </div>
-    </section>
-  </main>
+  </div>
 
   <script type="module" src="migrate.js"></script>
 </body>

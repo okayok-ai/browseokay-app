@@ -106,11 +106,14 @@ features:
       - chrome/browser/extensions/api/settings_private/prefs_util.cc
       - chrome/browser/ui/webui/settings/BUILD.gn
       - chrome/browser/ui/webui/settings/about_handler.cc
+      - chrome/browser/ui/webui/settings/import_data_handler.cc
+      - chrome/browser/ui/webui/settings/import_data_handler.h
       - chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
       - chrome/browser/ui/webui/settings/settings_ui.cc
       - chrome/browser/resources/settings/about_page/about_page.html.ts
       - chrome/browser/resources/settings/about_page/about_page.ts
       - chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
+      - chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
       - chrome/browser/resources/settings/people_page/people_page.html.ts
       - chrome/browser/resources/settings/people_page/people_page.ts
       - chrome/browser/resources/settings/system_page/system_page.html.ts

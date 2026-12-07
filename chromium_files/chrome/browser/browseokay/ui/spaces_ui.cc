@@ -19,6 +19,7 @@
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/browseokay/ui/migrate_dialog.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -409,6 +410,10 @@ class MigrateMessageHandler : public content::WebUIMessageHandler {
         "finishOnboarding",
         base::BindRepeating(&MigrateMessageHandler::HandleFinishOnboarding,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "closeMigrateDialog",
+        base::BindRepeating(&MigrateMessageHandler::HandleCloseMigrateDialog,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptDisallowed() override {
@@ -533,10 +538,17 @@ class MigrateMessageHandler : public content::WebUIMessageHandler {
 
   void HandleFinishOnboarding(const base::ListValue&) {
     SetOnboardingCompleted(true);
+    if (CloseMigrateDialog()) {
+      return;
+    }
     if (content::WebContents* wc = web_ui()->GetWebContents()) {
       wc->GetController().LoadURL(GURL("chrome://newtab"), content::Referrer(),
                                   ui::PAGE_TRANSITION_LINK, std::string());
     }
+  }
+
+  void HandleCloseMigrateDialog(const base::ListValue& args) {
+    HandleFinishOnboarding(args);
   }
 
   base::WeakPtrFactory<MigrateMessageHandler> weak_factory_{this};

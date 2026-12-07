@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/ui/webui/settings/import_data_handler.h b/chrome/browser/ui/webui/settings/import_data_handler.h
+index 89cd5efda8587..95b268d5e7ef5 100644
+--- a/chrome/browser/ui/webui/settings/import_data_handler.h
++++ b/chrome/browser/ui/webui/settings/import_data_handler.h
+@@ -53,6 +53,9 @@ class ImportDataHandler : public SettingsPageUIHandler,
+   // dialog to choose the bookmarks HTML file.
+   void HandleImportFromBookmarksFile(const base::ListValue& args);
+ 
++  void HandleOpenBrowseokayMigrate(const base::ListValue& args);
++  void HandleOpenBrowseokayExport(const base::ListValue& args);
++
+   void SendBrowserProfileData(const std::string& callback_id);
+ 
+   // importer::ImporterProgressObserver:

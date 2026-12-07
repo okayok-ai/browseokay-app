@@ -1,19 +1,27 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.ts b/chrome/browser/resources/settings/people_page/people_page.ts
-index 0dcc177daa1ad..7e7f28b5a7067 100644
+index 0dcc177daa1ad..472985bfaf310 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
-@@ -342,7 +342,13 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -46,6 +46,9 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
+ // <if expr="is_chromeos">
+ import {AccountManagerBrowserProxyImpl} from './account_manager_browser_proxy.js';
+ // </if>
++// <if expr="not is_chromeos">
++import {ImportDataBrowserProxyImpl} from './import_data_browser_proxy.js';
++// </if>
+ 
+ import {getCss} from './people_page.css.js';
+ import {getHtml} from './people_page.html.js';
+@@ -342,7 +345,11 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
  
    // <if expr="not is_chromeos">
    protected onImportDataClick_() {
 -    Router.getInstance().navigateTo(routes.IMPORT_DATA);
-+    OpenWindowProxyImpl.getInstance().openUrl(
-+        'chrome://browseokay-spaces/migrate.html');
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayMigrate();
 +  }
 +
 +  protected onExportDataClick_() {
-+    OpenWindowProxyImpl.getInstance().openUrl(
-+        'chrome://browseokay-spaces/migrate.html#export');
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayExport();
    }
  
    protected onImportDataDialogClose_() {

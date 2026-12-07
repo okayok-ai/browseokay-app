@@ -1,18 +1,16 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.html.ts b/chrome/browser/resources/settings/people_page/people_page.html.ts
-index b3303085acf69..0f4c6529bb70e 100644
+index b3303085acf69..485cfe1efbfaf 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
-@@ -121,7 +121,12 @@ export function getHtml(this: SettingsPeoplePageElement) {
- 
-         <cr-link-row id="importDataDialogTrigger"
-             label="$i18n{importTitle}"
--            @click="${this.onImportDataClick_}">
-+            @click="${this.onImportDataClick_}" external>
-+        </cr-link-row>
-+
-+        <cr-link-row id="exportDataTrigger"
-+            label="$i18n{exportDataTitle}"
-+            @click="${this.onExportDataClick_}" external>
+@@ -124,6 +124,11 @@ export function getHtml(this: SettingsPeoplePageElement) {
+             @click="${this.onImportDataClick_}">
          </cr-link-row>
  
++        <cr-link-row id="exportDataTrigger"
++            label="$i18n{exportDataTitle}"
++            @click="${this.onExportDataClick_}">
++        </cr-link-row>
++
          ${this.isDasherlessProfile_ ? html`
+           <div id="sync-not-allowed" class="cr-row continuation">
+             <cr-icon id="info-icon" icon="cr:info"></cr-icon>

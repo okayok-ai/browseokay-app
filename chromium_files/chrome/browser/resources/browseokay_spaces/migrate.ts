@@ -45,285 +45,393 @@ declare global {
   }
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 const params = new URLSearchParams(window.location.search);
 const isOnboarding = params.get('onboarding') === '1';
+const isExportMode =
+    params.get('mode') === 'export' || window.location.hash === '#export';
 
-const heroBadgeEl = document.getElementById('heroBadge') as HTMLElement;
-const heroTitleEl = document.getElementById('heroTitle') as HTMLElement;
-const heroSubEl = document.getElementById('heroSub') as HTMLElement;
-const modeTabsEl = document.getElementById('modeTabs') as HTMLElement;
-const tabImportBtn = document.getElementById('tabImport') as HTMLButtonElement;
-const tabExportBtn = document.getElementById('tabExport') as HTMLButtonElement;
-const panelImportEl = document.getElementById('panelImport') as HTMLElement;
-const panelExportEl = document.getElementById('panelExport') as HTMLElement;
-const browserListEl = document.getElementById('browserList') as HTMLElement;
-const refreshBtn = document.getElementById('refreshBrowsersBtn') as HTMLButtonElement;
-const chkCookies = document.getElementById('chkCookies') as HTMLInputElement;
-const chkBookmarks = document.getElementById('chkBookmarks') as HTMLInputElement;
-const chkHistory = document.getElementById('chkHistory') as HTMLInputElement;
-const importResultEl = document.getElementById('importResult') as HTMLElement;
-const skipBtn = document.getElementById('skipBtn') as HTMLButtonElement;
-const importBtn = document.getElementById('importBtn') as HTMLButtonElement;
+const closeBtn = document.getElementById('closeBtn') as HTMLButtonElement;
+const headingTitleEl = document.getElementById('headingTitle') as HTMLElement;
+const headingSubEl = document.getElementById('headingSub') as HTMLElement;
+const importPaneEl = document.getElementById('importPane') as HTMLElement;
+const exportPaneEl = document.getElementById('exportPane') as HTMLElement;
+const browserCardEl = document.getElementById('browserCard') as HTMLElement;
+const scopeToggleBtn =
+    document.getElementById('scopeToggleBtn') as HTMLButtonElement;
+const scopePillsEl = document.getElementById('scopePills') as HTMLElement;
+const pillCookies = document.getElementById('pillCookies') as HTMLButtonElement;
+const pillBookmarks =
+    document.getElementById('pillBookmarks') as HTMLButtonElement;
+const pillHistory = document.getElementById('pillHistory') as HTMLButtonElement;
 
-const expBookmarks = document.getElementById('expBookmarks') as HTMLInputElement;
-const expSettings = document.getElementById('expSettings') as HTMLInputElement;
-const expCookies = document.getElementById('expCookies') as HTMLInputElement;
-const exportResultEl = document.getElementById('exportResult') as HTMLElement;
-const exportBtn = document.getElementById('exportBtn') as HTMLButtonElement;
+const rowExpBookmarks =
+    document.getElementById('rowExpBookmarks') as HTMLButtonElement;
+const rowExpSettings =
+    document.getElementById('rowExpSettings') as HTMLButtonElement;
+const rowExpCookies =
+    document.getElementById('rowExpCookies') as HTMLButtonElement;
+
+const statusPillEl = document.getElementById('statusPill') as HTMLElement;
+const primaryBtn = document.getElementById('primaryBtn') as HTMLButtonElement;
+const primaryBtnTextEl =
+    document.getElementById('primaryBtnText') as HTMLElement;
+const primaryBtnArrowEl =
+    document.getElementById('primaryBtnArrow') as HTMLElement;
 
 let browsers: DiscoveredBrowser[] = [];
-let selectedId: string | null = null;
+const selectedIds = new Set<string>();
+let importDone = false;
+
+let wantCookies = true;
+let wantBookmarks = true;
+let wantHistory = false;
+
+let expBookmarks = true;
+let expSettings = true;
+let expCookies = false;
+
+let activeQueue: DiscoveredBrowser[] = [];
+let aggCookies = 0;
+let aggBookmarks = 0;
+let aggHistory = 0;
+let aggDenied = false;
+const aggErrors: string[] = [];
 
 function sendMessage(message: string, args: unknown[] = []) {
   // eslint-disable-next-line no-restricted-properties
   chrome.send(message, args);
 }
 
-function setMode(mode: 'import' | 'export') {
-  const isImp = mode === 'import';
-  tabImportBtn.classList.toggle('active', isImp);
-  tabExportBtn.classList.toggle('active', !isImp);
-  tabImportBtn.setAttribute('aria-selected', String(isImp));
-  tabExportBtn.setAttribute('aria-selected', String(!isImp));
-  panelImportEl.classList.toggle('hidden', !isImp);
-  panelExportEl.classList.toggle('hidden', isImp);
-  heroSubEl.textContent = isImp ?
-      '从你常用的浏览器一键迁入登录态（Cookies）、书签与历史记录，打开常用网站即可保持已登录状态。' :
-      '将当前 Browseokay 个人资料的书签、设置或站点 Cookies 导出到本地目录备份或迁移。';
+function makeSvgUse(symbolId: string, cls: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', `#${symbolId}`);
+  svg.appendChild(use);
+  return svg;
 }
 
-function updateCheckAvailability() {
-  const selected = browsers.find((b) => b.id === selectedId) || null;
-  if (!selected) {
-    importBtn.disabled = true;
+function iconIdForBrowser(id: string): string {
+  const prefix = id.split(':')[0] || '';
+  switch (prefix) {
+    case 'chrome':
+    case 'chrome_canary':
+      return 'i-chrome';
+    case 'chromium':
+      return 'i-chromium';
+    case 'safari':
+      return 'i-safari';
+    case 'arc':
+      return 'i-arc';
+    case 'edge':
+      return 'i-edge';
+    case 'brave':
+      return 'i-brave';
+    case 'ego':
+      return 'i-ego';
+    default:
+      return 'i-globe';
+  }
+}
+
+function shortBrowserLabel(item: DiscoveredBrowser): string {
+  if (item.browserName === 'Google Chrome') {
+    return 'Chrome';
+  }
+  if (item.browserName === 'Google Chrome Canary') {
+    return 'Chrome Canary';
+  }
+  if (item.browserName === 'Microsoft Edge') {
+    return 'Edge';
+  }
+  return item.browserName;
+}
+
+function showStatus(kind: 'ok' | 'warn' | 'err', text: string) {
+  statusPillEl.className = `status-pill ${kind}`;
+  statusPillEl.textContent = text;
+}
+
+function updatePrimaryState() {
+  if (isExportMode) {
+    primaryBtn.disabled = !(expBookmarks || expSettings || expCookies);
     return;
   }
-  chkCookies.disabled = !selected.hasCookies;
-  if (!selected.hasCookies) {
-    chkCookies.checked = false;
-  } else {
-    chkCookies.checked = true;
+  if (importDone) {
+    primaryBtn.disabled = false;
+    return;
   }
-  chkBookmarks.disabled = !selected.hasBookmarks;
-  if (!selected.hasBookmarks) {
-    chkBookmarks.checked = false;
-  }
-  chkHistory.disabled = !selected.hasHistory;
-  if (!selected.hasHistory) {
-    chkHistory.checked = false;
-  }
-  importBtn.disabled =
-      !(chkCookies.checked || chkBookmarks.checked || chkHistory.checked);
+  primaryBtn.disabled =
+      selectedIds.size === 0 || !(wantCookies || wantBookmarks || wantHistory);
 }
 
-function renderBrowserList() {
-  browserListEl.textContent = '';
+function renderBrowsers() {
+  browserCardEl.textContent = '';
   if (browsers.length === 0) {
     const empty = document.createElement('div');
-    empty.className = 'empty-row';
-    empty.textContent = '未检测到其他浏览器的可迁移个人资料。';
-    browserListEl.appendChild(empty);
-    importBtn.disabled = true;
+    empty.className = 'card-empty';
+    empty.textContent = '未检测到可导入的本地浏览器资料';
+    browserCardEl.appendChild(empty);
+    updatePrimaryState();
     return;
-  }
-
-  if (!selectedId || !browsers.some((b) => b.id === selectedId)) {
-    selectedId = browsers[0]!.id;
   }
 
   for (const item of browsers) {
-    const row = document.createElement('label');
-    row.className =
-        'browser-item' + (item.id === selectedId ? ' selected' : '');
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'glass-row';
+    const checked = selectedIds.has(item.id);
+    row.setAttribute('aria-pressed', String(checked));
 
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'sourceBrowser';
-    radio.value = item.id;
-    radio.checked = item.id === selectedId;
-    radio.addEventListener('change', () => {
-      selectedId = item.id;
-      renderBrowserList();
-      updateCheckAvailability();
+    const left = document.createElement('span');
+    left.className = 'row-left';
+
+    const tile = document.createElement('span');
+    tile.className = 'browser-tile';
+    tile.appendChild(makeSvgUse(iconIdForBrowser(item.id), 'browser-icon'));
+
+    const title = document.createElement('span');
+    title.className = 'row-title';
+    title.textContent = shortBrowserLabel(item);
+
+    left.appendChild(tile);
+    left.appendChild(title);
+
+    const right = document.createElement('span');
+    right.className = 'row-right';
+
+    if (item.profileName && item.profileName !== 'Default') {
+      const chip = document.createElement('span');
+      chip.className = 'profile-chip';
+      chip.textContent = item.profileName;
+      right.appendChild(chip);
+    }
+
+    const chk = document.createElement('span');
+    chk.className = checked ? 'checkbox checked' : 'checkbox';
+    chk.appendChild(makeSvgUse('i-check', 'chk-icon'));
+    right.appendChild(chk);
+
+    row.appendChild(left);
+    row.appendChild(right);
+
+    row.addEventListener('click', () => {
+      if (selectedIds.has(item.id)) {
+        selectedIds.delete(item.id);
+      } else {
+        selectedIds.add(item.id);
+      }
+      renderBrowsers();
+      updatePrimaryState();
     });
 
-    const meta = document.createElement('div');
-    meta.className = 'browser-meta';
-
-    const title = document.createElement('div');
-    title.className = 'browser-title';
-    title.textContent = `${item.browserName} (${item.profileName})`;
-
-    const sub = document.createElement('div');
-    sub.className = 'browser-sub';
-    sub.textContent = item.profileDir;
-
-    meta.appendChild(title);
-    meta.appendChild(sub);
-
-    const badges = document.createElement('div');
-    badges.className = 'badges';
-    if (item.hasCookies) {
-      const b = document.createElement('span');
-      b.className = 'badge';
-      b.textContent = '登录态';
-      badges.appendChild(b);
-    }
-    if (item.hasBookmarks) {
-      const b = document.createElement('span');
-      b.className = 'badge';
-      b.textContent = '书签';
-      badges.appendChild(b);
-    }
-    if (item.hasHistory) {
-      const b = document.createElement('span');
-      b.className = 'badge';
-      b.textContent = '历史';
-      badges.appendChild(b);
-    }
-
-    row.appendChild(radio);
-    row.appendChild(meta);
-    row.appendChild(badges);
-    browserListEl.appendChild(row);
+    browserCardEl.appendChild(row);
   }
 
-  updateCheckAvailability();
+  updatePrimaryState();
 }
 
-function showBanner(
-    el: HTMLElement, kind: 'ok' | 'warn' | 'err', text: string) {
-  el.className = `result-banner ${kind}`;
-  el.textContent = text;
-}
+function pumpNextImport() {
+  const next = activeQueue.shift();
+  if (!next) {
+    primaryBtn.disabled = false;
+    primaryBtnArrowEl.classList.remove('hidden');
+    if (aggDenied && aggBookmarks === 0 && aggHistory === 0) {
+      primaryBtnTextEl.textContent = '重新授权并导入';
+      showStatus(
+          'warn',
+          'macOS 钥匙串授权被拒绝，未能读取登录态；可在重新点击后选择「允许」。');
+      return;
+    }
+    importDone = true;
+    primaryBtnTextEl.textContent = isOnboarding ? '开始使用' : '完成';
+    const summary =
+        `已导入 ${aggCookies} 个登录态 Cookie、${aggBookmarks} 条书签` +
+        (aggHistory > 0 ? `、${aggHistory} 条历史记录` : '');
+    if (aggDenied) {
+      showStatus(
+          'warn',
+          `钥匙串未授权（已跳过加密 Cookie）；${summary}。`);
+    } else if (aggErrors.length > 0 && aggCookies === 0 && aggBookmarks === 0) {
+      showStatus('err', aggErrors[0]!);
+    } else {
+      showStatus('ok', summary);
+    }
+    return;
+  }
 
-let importCompletedOnboarding = false;
+  sendMessage('importBrowserData', [{
+    browserName: next.browserName,
+    profileDir: next.profileDir,
+    kind: next.kind,
+    keychainService: next.keychainService,
+    keychainAccount: next.keychainAccount,
+    importCookies: wantCookies && next.hasCookies,
+    importBookmarks: wantBookmarks && next.hasBookmarks,
+    importHistory: wantHistory && next.hasHistory,
+  }]);
+}
 
 window.onBrowsersDiscovered = (list: DiscoveredBrowser[]) => {
   browsers = Array.isArray(list) ? list : [];
-  renderBrowserList();
+  selectedIds.clear();
+  if (browsers.length > 0) {
+    selectedIds.add(browsers[0]!.id);
+  }
+  renderBrowsers();
 };
 
 window.onImportBrowserDataResult = (res: ImportResult) => {
-  importBtn.disabled = false;
-  importBtn.textContent = isOnboarding ? '开始使用 Browseokay' : '再次导入';
-
+  aggCookies += res.cookiesImported || 0;
+  aggBookmarks += res.bookmarksImported || 0;
+  aggHistory += res.historyImported || 0;
   if (res.keychainDenied) {
-    showBanner(
-        importResultEl, 'warn',
-        `钥匙串访问被拒绝，未能解密登录态 Cookies；已为你导入 ${res.bookmarksImported} 条书签、` +
-            `${res.historyImported} 条历史记录。如需要导入登录态，请再次点击「一键导入」并在 macOS 弹窗中选择「允许」。`);
-  } else if (!res.ok) {
-    showBanner(
-        importResultEl, 'err',
-        `导入遇到问题：${res.error || '未知错误'}`);
-  } else {
-    showBanner(
-        importResultEl, 'ok',
-        `导入完成！已导入 ${res.cookiesImported} 个登录态 Cookie、` +
-            `${res.bookmarksImported} 条书签、${res.historyImported} 条历史记录。`);
-    if (isOnboarding) {
-      importCompletedOnboarding = true;
-    }
+    aggDenied = true;
   }
+  if (!res.ok && res.error) {
+    aggErrors.push(res.error);
+  }
+  pumpNextImport();
 };
 
 window.onExportBrowserDataResult = (res: ExportResult) => {
-  exportBtn.disabled = false;
-  exportBtn.textContent = '选择导出目录…';
+  primaryBtn.disabled = false;
+  primaryBtnTextEl.textContent = '导出数据';
+  primaryBtnArrowEl.classList.remove('hidden');
   if (res.cancelled) {
     return;
   }
   if (!res.ok) {
-    showBanner(exportResultEl, 'err', `导出失败：${res.error || '未知错误'}`);
+    showStatus('err', `导出失败：${res.error || '未知错误'}`);
     return;
   }
   const parts: string[] = [];
-  if (res.bookmarksExported >= 0 && expBookmarks.checked) {
-    parts.push(`${res.bookmarksExported} 条书签 (bookmarks.html)`);
+  if (expBookmarks) {
+    parts.push(`${res.bookmarksExported} 条书签`);
   }
   if (res.settingsExported) {
-    parts.push('Browseokay 设置 (browseokay-settings.json)');
+    parts.push('偏好设置');
   }
-  if (expCookies.checked) {
-    parts.push(`${res.cookiesExported} 个 Cookie (cookies.json)`);
+  if (expCookies) {
+    parts.push(`${res.cookiesExported} 个 Cookie`);
   }
-  showBanner(
-      exportResultEl, 'ok',
-      `导出成功到 ${res.outputDir}：${parts.join('、')}`);
+  showStatus('ok', `已导出 ${parts.join('、')} 到 ${res.outputDir}`);
 };
 
-if (isOnboarding) {
-  heroBadgeEl.textContent = '首次使用引导';
-  heroTitleEl.textContent = '欢迎来到 Browseokay';
-  modeTabsEl.classList.add('hidden');
-  importBtn.textContent = '一键导入并开始';
+if (isExportMode) {
+  importPaneEl.classList.add('hidden');
+  exportPaneEl.classList.remove('hidden');
+  headingTitleEl.textContent = '';
+  headingTitleEl.appendChild(document.createTextNode('导出 '));
+  const bw = document.createElement('span');
+  bw.className = 'brand-word';
+  bw.textContent = 'Browseokay';
+  headingTitleEl.appendChild(bw);
+  headingTitleEl.appendChild(document.createTextNode(' 数据'));
+  headingSubEl.textContent =
+      '将当前个人资料的书签、设置或站点 Cookie 导出到指定文件夹备份。';
+  primaryBtnTextEl.textContent = '导出数据';
 } else {
-  heroBadgeEl.textContent = '个人资料数据';
-  heroTitleEl.textContent = '迁移与导出数据';
-  skipBtn.classList.add('hidden');
-  if (window.location.hash === '#export') {
-    setMode('export');
-  }
+  sendMessage('discoverBrowsers', []);
 }
 
-tabImportBtn.addEventListener('click', () => setMode('import'));
-tabExportBtn.addEventListener('click', () => setMode('export'));
-
-refreshBtn.addEventListener('click', () => {
-  browserListEl.textContent = '';
-  const row = document.createElement('div');
-  row.className = 'loading-row';
-  row.textContent = '正在重新扫描…';
-  browserListEl.appendChild(row);
-  sendMessage('discoverBrowsers', []);
+closeBtn.addEventListener('click', () => {
+  sendMessage('closeMigrateDialog', []);
 });
 
-for (const chk of [chkCookies, chkBookmarks, chkHistory]) {
-  chk.addEventListener('change', () => {
-    importBtn.disabled =
-        !(chkCookies.checked || chkBookmarks.checked || chkHistory.checked) ||
-        !selectedId;
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape') {
+    sendMessage('closeMigrateDialog', []);
+  }
+});
+
+scopeToggleBtn.addEventListener('click', () => {
+  scopePillsEl.classList.toggle('hidden');
+});
+
+function bindScopePill(
+    btn: HTMLButtonElement,
+    getter: () => boolean,
+    setter: (v: boolean) => void) {
+  btn.addEventListener('click', () => {
+    const next = !getter();
+    setter(next);
+    btn.classList.toggle('active', next);
+    btn.setAttribute('aria-pressed', String(next));
+    updatePrimaryState();
   });
 }
 
-skipBtn.addEventListener('click', () => {
-  sendMessage('finishOnboarding', []);
+bindScopePill(pillCookies, () => wantCookies, (v) => {
+  wantCookies = v;
+});
+bindScopePill(pillBookmarks, () => wantBookmarks, (v) => {
+  wantBookmarks = v;
+});
+bindScopePill(pillHistory, () => wantHistory, (v) => {
+  wantHistory = v;
 });
 
-importBtn.addEventListener('click', () => {
-  if (importCompletedOnboarding) {
+function bindExportRow(
+    btn: HTMLButtonElement,
+    getter: () => boolean,
+    setter: (v: boolean) => void) {
+  btn.addEventListener('click', () => {
+    const next = !getter();
+    setter(next);
+    btn.setAttribute('aria-pressed', String(next));
+    const chk = btn.querySelector('.checkbox');
+    if (chk) {
+      chk.classList.toggle('checked', next);
+    }
+    updatePrimaryState();
+  });
+}
+
+bindExportRow(rowExpBookmarks, () => expBookmarks, (v) => {
+  expBookmarks = v;
+});
+bindExportRow(rowExpSettings, () => expSettings, (v) => {
+  expSettings = v;
+});
+bindExportRow(rowExpCookies, () => expCookies, (v) => {
+  expCookies = v;
+});
+
+primaryBtn.addEventListener('click', () => {
+  if (isExportMode) {
+    primaryBtn.disabled = true;
+    primaryBtnTextEl.textContent = '正在导出…';
+    primaryBtnArrowEl.classList.add('hidden');
+    statusPillEl.className = 'status-pill hidden';
+    sendMessage('exportBrowserData', [{
+      includeBookmarks: expBookmarks,
+      includeSettings: expSettings,
+      includeCookies: expCookies,
+    }]);
+    return;
+  }
+
+  if (importDone) {
     sendMessage('finishOnboarding', []);
     return;
   }
-  const selected = browsers.find((b) => b.id === selectedId);
-  if (!selected) {
+
+  activeQueue = browsers.filter((b) => selectedIds.has(b.id));
+  if (activeQueue.length === 0) {
     return;
   }
-  importBtn.disabled = true;
-  importBtn.textContent = '正在导入…';
-  importResultEl.className = 'result-banner hidden';
-  sendMessage('importBrowserData', [{
-    browserName: selected.browserName,
-    profileDir: selected.profileDir,
-    kind: selected.kind,
-    keychainService: selected.keychainService,
-    keychainAccount: selected.keychainAccount,
-    importCookies: chkCookies.checked,
-    importBookmarks: chkBookmarks.checked,
-    importHistory: chkHistory.checked,
-  }]);
+  aggCookies = 0;
+  aggBookmarks = 0;
+  aggHistory = 0;
+  aggDenied = false;
+  aggErrors.length = 0;
+  statusPillEl.className = 'status-pill hidden';
+  primaryBtn.disabled = true;
+  primaryBtnTextEl.textContent = '正在导入…';
+  primaryBtnArrowEl.classList.add('hidden');
+  pumpNextImport();
 });
-
-exportBtn.addEventListener('click', () => {
-  exportBtn.disabled = true;
-  exportBtn.textContent = '正在导出…';
-  exportResultEl.className = 'result-banner hidden';
-  sendMessage('exportBrowserData', [{
-    includeBookmarks: expBookmarks.checked,
-    includeSettings: expSettings.checked,
-    includeCookies: expCookies.checked,
-  }]);
-});
-
-sendMessage('discoverBrowsers', []);
