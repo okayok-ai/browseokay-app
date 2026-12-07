@@ -452,56 +452,81 @@ class SpaceOverlayView::SpinningStarView : public views::View {
       return;
     }
 
-    // kRunning: Sapphire disc + faint track + smooth rotating sweep arc +
-    // centered 4-point AI spark.
+    // kRunning: Soft radial glass disc + hairline outer track + smooth
+    // sweep-gradient comet ring + luminous breathing AI Core Orb.
+    const SkPoint center = SkPoint::Make(cx, cy);
+    const SkColor4f disc_colors[3] = {
+        SkColor4f::FromColor(SkColorSetARGB(0x48, 0x3B, 0x82, 0xF6)),
+        SkColor4f::FromColor(SkColorSetARGB(0x22, 0x1D, 0x4E, 0xD8)),
+        SkColor4f::FromColor(SkColorSetARGB(0x08, 0x0F, 0x17, 0x2A)),
+    };
+    const SkScalar disc_pos[3] = {0.f, 0.58f, 1.f};
     cc::PaintFlags disc;
     disc.setAntiAlias(true);
     disc.setStyle(cc::PaintFlags::kFill_Style);
-    disc.setColor(SkColorSetARGB(0x30, 0x3B, 0x82, 0xF6));
+    disc.setShader(cc::PaintShader::MakeRadialGradient(
+        center, 15.f, disc_colors, disc_pos, 3, SkTileMode::kClamp));
     canvas->DrawCircle(gfx::PointF(cx, cy), 15.f, disc);
 
     cc::PaintFlags track;
     track.setAntiAlias(true);
     track.setStyle(cc::PaintFlags::kStroke_Style);
-    track.setStrokeWidth(1.3f);
-    track.setColor(SkColorSetARGB(0x3D, 0x60, 0xA5, 0xFA));
-    canvas->DrawCircle(gfx::PointF(cx, cy), 14.4f, track);
+    track.setStrokeWidth(1.2f);
+    track.setColor(SkColorSetARGB(0x30, 0x93, 0xC5, 0xFD));
+    canvas->DrawCircle(gfx::PointF(cx, cy), 13.2f, track);
 
-    const float head_deg =
-        anim_enabled ? static_cast<float>(std::fmod(t * 250.0, 360.0)) : 280.f;
-    const SkRect arc_rect = SkRect::MakeXYWH(cx - 14.4f, cy - 14.4f, 28.8f, 28.8f);
-    constexpr int kSteps = 14;
-    constexpr float kSweep = 135.f;
-    cc::PaintFlags arc;
-    arc.setAntiAlias(true);
-    arc.setStyle(cc::PaintFlags::kStroke_Style);
-    arc.setStrokeWidth(2.2f);
-    arc.setStrokeCap(cc::PaintFlags::kRound_Cap);
-    for (int i = 0; i < kSteps; ++i) {
-      const float frac = static_cast<float>(i + 1) / kSteps;
-      const float a0 = head_deg - kSweep + (kSweep * i / kSteps);
-      const float sweep = kSweep / kSteps + 1.5f;
-      arc.setColor(SkColorSetARGB(
-          static_cast<U8CPU>(std::lround(25.f + 225.f * frac * frac)), 0x93,
-          0xC5, 0xFD));
-      canvas->sk_canvas()->drawArc(arc_rect, a0, sweep, arc);
-    }
+    const float rot_deg =
+        anim_enabled ? static_cast<float>(std::fmod(t * 240.0, 360.0)) : 260.f;
+    const SkMatrix rot = SkMatrix::RotateDeg(rot_deg, center);
+    const SkColor4f sweep_colors[6] = {
+        SkColor4f::FromColor(SK_ColorTRANSPARENT),
+        SkColor4f::FromColor(SK_ColorTRANSPARENT),
+        SkColor4f::FromColor(SkColorSetARGB(0x66, 0x38, 0xBD, 0xF8)),
+        SkColor4f::FromColor(SkColorSetARGB(0xD8, 0x60, 0xA5, 0xFA)),
+        SkColor4f::FromColor(SkColorSetARGB(0xFF, 0xF0, 0xF9, 0xFF)),
+        SkColor4f::FromColor(SK_ColorTRANSPARENT),
+    };
+    const SkScalar sweep_pos[6] = {0.f, 0.50f, 0.72f, 0.90f, 0.98f, 1.f};
+    cc::PaintFlags comet_ring;
+    comet_ring.setAntiAlias(true);
+    comet_ring.setStyle(cc::PaintFlags::kStroke_Style);
+    comet_ring.setStrokeWidth(2.1f);
+    comet_ring.setShader(cc::PaintShader::MakeSweepGradient(
+        cx, cy, sweep_colors, sweep_pos, 6, SkTileMode::kClamp, 0.f, 360.f,
+        SkGradient::Interpolation(), 0, &rot));
+    canvas->DrawCircle(gfx::PointF(cx, cy), 13.2f, comet_ring);
 
-    // Crisp 4-point AI spark in center.
-    constexpr float kTip = 6.2f;
-    constexpr float kWaist = 1.65f;
-    SkPathBuilder spark;
-    spark.moveTo(cx, cy - kTip);
-    spark.quadTo(cx + kWaist * 0.45f, cy - kWaist * 0.45f, cx + kTip, cy);
-    spark.quadTo(cx + kWaist * 0.45f, cy + kWaist * 0.45f, cx, cy + kTip);
-    spark.quadTo(cx - kWaist * 0.45f, cy + kWaist * 0.45f, cx - kTip, cy);
-    spark.quadTo(cx - kWaist * 0.45f, cy - kWaist * 0.45f, cx, cy - kTip);
-    spark.close();
-    cc::PaintFlags spark_fill;
-    spark_fill.setAntiAlias(true);
-    spark_fill.setStyle(cc::PaintFlags::kFill_Style);
-    spark_fill.setColor(SK_ColorWHITE);
-    canvas->DrawPath(spark.detach(), spark_fill);
+    // Luminous breathing AI core orb.
+    const float orb_pulse =
+        anim_enabled ? static_cast<float>(0.5 + 0.5 * std::sin(t * 3.2)) : 0.7f;
+    const float glow_r = 8.5f + 1.5f * orb_pulse;
+    const SkColor4f glow_colors[3] = {
+        SkColor4f::FromColor(SkColorSetARGB(0x68, 0x38, 0xBD, 0xF8)),
+        SkColor4f::FromColor(SkColorSetARGB(0x28, 0x60, 0xA5, 0xFA)),
+        SkColor4f::FromColor(SK_ColorTRANSPARENT),
+    };
+    const SkScalar glow_pos[3] = {0.f, 0.45f, 1.f};
+    cc::PaintFlags inner_glow;
+    inner_glow.setAntiAlias(true);
+    inner_glow.setStyle(cc::PaintFlags::kFill_Style);
+    inner_glow.setShader(cc::PaintShader::MakeRadialGradient(
+        center, glow_r, glow_colors, glow_pos, 3, SkTileMode::kClamp));
+    canvas->DrawCircle(gfx::PointF(cx, cy), glow_r, inner_glow);
+
+    const float core_r = 4.2f + 0.6f * orb_pulse;
+    const SkColor4f core_colors[3] = {
+        SkColor4f::FromColor(SkColorSetRGB(0xFF, 0xFF, 0xFF)),
+        SkColor4f::FromColor(SkColorSetRGB(0xBA, 0xE6, 0xFD)),
+        SkColor4f::FromColor(SkColorSetRGB(0x3B, 0x82, 0xF6)),
+    };
+    const SkScalar core_pos[3] = {0.f, 0.55f, 1.f};
+    cc::PaintFlags core_orb;
+    core_orb.setAntiAlias(true);
+    core_orb.setStyle(cc::PaintFlags::kFill_Style);
+    core_orb.setShader(cc::PaintShader::MakeRadialGradient(
+        SkPoint::Make(cx - 1.2f, cy - 1.2f), core_r * 1.35f, core_colors,
+        core_pos, 3, SkTileMode::kClamp));
+    canvas->DrawCircle(gfx::PointF(cx, cy), core_r, core_orb);
   }
 
  private:
@@ -632,11 +657,11 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
 
       cc::PaintFlags base_mod;
       base_mod.setBlendMode(SkBlendMode::kSrcIn);
-      base_mod.setColor(SkColorSetARGB(0x32, 0xE2, 0xEE, 0xFF));
+      base_mod.setColor(SkColorSetARGB(0x24, 0x94, 0xB8, 0xF0));
       sk->drawRect(full, base_mod);
 
       // Primary diagonal flowing shimmer wave.
-      const float wave_u = static_cast<float>(std::fmod(t * 0.22, 1.0));
+      const float wave_u = static_cast<float>(std::fmod(t * 0.34, 1.0));
       const float span = w + h;
       const float wave_offset = (wave_u * 2.2f - 0.6f) * span;
       const SkPoint wave_pts[2] = {
@@ -645,7 +670,7 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
       };
       const SkColor4f wave_colors[3] = {
           SkColor4f::FromColor(SK_ColorTRANSPARENT),
-          SkColor4f::FromColor(SkColorSetARGB(0x84, 0xF0, 0xF8, 0xFF)),
+          SkColor4f::FromColor(SkColorSetARGB(0xB8, 0x25, 0x63, 0xEB)),
           SkColor4f::FromColor(SK_ColorTRANSPARENT),
       };
       const SkScalar wave_pos[3] = {0.f, 0.5f, 1.f};
@@ -655,8 +680,8 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
           wave_pts, wave_colors, wave_pos, 3, SkTileMode::kClamp));
       sk->drawRect(full, wave_mod);
 
-      // Secondary counter-flowing soft cyan shimmer wave.
-      const float wave2_u = static_cast<float>(std::fmod(t * 0.15 + 0.5, 1.0));
+      // Secondary counter-flowing bright cyan shimmer wave.
+      const float wave2_u = static_cast<float>(std::fmod(t * 0.23 + 0.5, 1.0));
       const float wave2_x = (1.3f - wave2_u * 1.6f) * w;
       const SkPoint w2_pts[2] = {
           SkPoint::Make(wave2_x - 200.f, h),
@@ -664,7 +689,7 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
       };
       const SkColor4f w2_colors[3] = {
           SkColor4f::FromColor(SK_ColorTRANSPARENT),
-          SkColor4f::FromColor(SkColorSetARGB(0x64, 0x8A, 0xC6, 0xFF)),
+          SkColor4f::FromColor(SkColorSetARGB(0x96, 0x06, 0xB6, 0xD4)),
           SkColor4f::FromColor(SK_ColorTRANSPARENT),
       };
       cc::PaintFlags wave2_mod;
@@ -698,7 +723,7 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
       sk->restore();
     }
 
-    // --- Layer 2: Wide, even, full-screen atmospheric gradient ---------------
+    // --- Layer 2: Wide, even, fluid full-screen atmospheric gradient --------
     if (show_glass) {
       const float cx = w * 0.5f;
       const float cy = h * 0.5f;
@@ -707,17 +732,17 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
             static_cast<U8CPU>(std::lround(a * breathe * 255.f)), r, g, b));
       };
 
-      // Pass 1: Full-viewport vertical atmospheric transition (top -> center ->
-      // bottom) connecting chrome toolbar seamlessly across the whole page.
-      const SkPoint vert_pts[2] = {SkPoint::Make(0.f, 0.f),
-                                   SkPoint::Make(0.f, h)};
+      // Pass 1: Light, swaying full-viewport vertical atmospheric veil.
+      const float sway_x = w * 0.18f * static_cast<float>(std::sin(t * 0.85));
+      const SkPoint vert_pts[2] = {SkPoint::Make(cx + sway_x, 0.f),
+                                   SkPoint::Make(cx - sway_x, h)};
       const SkColor4f vert_colors[6] = {
-          c_alpha(0.24f, 0x58, 0xA4, 0xFC),
-          c_alpha(0.14f, 0x72, 0xB4, 0xFD),
-          c_alpha(0.06f, 0x92, 0xC6, 0xFE),
-          c_alpha(0.05f, 0x92, 0xC6, 0xFE),
-          c_alpha(0.10f, 0x6E, 0xB0, 0xFC),
-          c_alpha(0.17f, 0x52, 0x9C, 0xFA),
+          c_alpha(0.16f, 0x58, 0xA4, 0xFC),
+          c_alpha(0.09f, 0x72, 0xB4, 0xFD),
+          c_alpha(0.035f, 0x92, 0xC6, 0xFE),
+          c_alpha(0.03f, 0x92, 0xC6, 0xFE),
+          c_alpha(0.06f, 0x6E, 0xB0, 0xFC),
+          c_alpha(0.11f, 0x52, 0x9C, 0xFA),
       };
       const SkScalar vert_pos[6] = {0.f, 0.18f, 0.42f, 0.68f, 0.88f, 1.f};
       cc::PaintFlags vert_fill;
@@ -727,22 +752,21 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
           vert_pts, vert_colors, vert_pos, 6, SkTileMode::kClamp));
       canvas->DrawRect(gfx::RectF(0.f, 0.f, w, h), vert_fill);
 
-      // Pass 2: Full-viewport elliptical radial falloff from center outward so
-      // luminosity spreads smoothly across the entire screen rather than hugging
-      // a narrow perimeter band.
+      // Pass 2: Full-viewport elliptical radial falloff kept airy so flowing
+      // aurora waves stand out vividly across the whole page.
       const float base_r = 100.f;
       SkMatrix centered_ellip;
       centered_ellip.setTranslate(cx, cy);
       centered_ellip.preScale((w * 0.62f) / base_r, (h * 0.62f) / base_r);
       centered_ellip.preTranslate(-cx, -cy);
       const SkColor4f rad_colors[7] = {
+          c_alpha(0.01f, 0x68, 0xB2, 0xFD),
           c_alpha(0.02f, 0x68, 0xB2, 0xFD),
-          c_alpha(0.03f, 0x68, 0xB2, 0xFD),
-          c_alpha(0.07f, 0x62, 0xAC, 0xFC),
-          c_alpha(0.13f, 0x5A, 0xA4, 0xFB),
-          c_alpha(0.21f, 0x52, 0x9E, 0xFA),
-          c_alpha(0.28f, 0x4E, 0x9A, 0xF9),
-          c_alpha(0.34f, 0x4A, 0x98, 0xF8),
+          c_alpha(0.05f, 0x62, 0xAC, 0xFC),
+          c_alpha(0.09f, 0x5A, 0xA4, 0xFB),
+          c_alpha(0.14f, 0x52, 0x9E, 0xFA),
+          c_alpha(0.19f, 0x4E, 0x9A, 0xF9),
+          c_alpha(0.23f, 0x4A, 0x98, 0xF8),
       };
       const SkScalar rad_pos[7] = {0.f, 0.30f, 0.52f, 0.72f, 0.86f, 0.95f, 1.f};
       cc::PaintFlags radial_veil;
@@ -753,69 +777,114 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
           SkTileMode::kClamp, SkGradient::Interpolation(), 0, &centered_ellip));
       canvas->DrawRect(gfx::RectF(0.f, 0.f, w, h), radial_veil);
 
-      // Pass 3: Two huge, slowly-drifting full-screen ambient aurora lobes.
+      // Pass 3: Three contrasting cool-spectrum flowing full-screen aurora
+      // lobes with brisk ~5-7s Lissajous orbits.
       const float max_dim = std::max(w, h);
       const SkScalar lobe_pos[6] = {0.f, 0.22f, 0.44f, 0.66f, 0.85f, 1.f};
 
       const SkPoint lobe1_c = SkPoint::Make(
-          cx + w * 0.34f * static_cast<float>(std::cos(t * 0.42)),
-          cy + h * 0.30f * static_cast<float>(std::sin(t * 0.34)));
+          cx + w * 0.42f * static_cast<float>(std::cos(t * 1.15)),
+          cy + h * 0.38f * static_cast<float>(std::sin(t * 0.92)));
       const SkColor4f lobe1_colors[6] = {
-          c_alpha(0.16f, 0x4E, 0x9E, 0xFF),
-          c_alpha(0.12f, 0x58, 0xA6, 0xFF),
-          c_alpha(0.08f, 0x6A, 0xB4, 0xFF),
-          c_alpha(0.04f, 0x7E, 0xC2, 0xFF),
-          c_alpha(0.015f, 0x92, 0xCE, 0xFF),
+          c_alpha(0.26f, 0x25, 0x63, 0xEB),
+          c_alpha(0.19f, 0x3B, 0x82, 0xF6),
+          c_alpha(0.12f, 0x4F, 0x94, 0xFA),
+          c_alpha(0.06f, 0x68, 0xAE, 0xFC),
+          c_alpha(0.02f, 0x88, 0xC4, 0xFE),
           SkColor4f::FromColor(SK_ColorTRANSPARENT),
       };
       cc::PaintFlags lobe1;
       lobe1.setAntiAlias(true);
       lobe1.setStyle(cc::PaintFlags::kFill_Style);
       lobe1.setShader(cc::PaintShader::MakeRadialGradient(
-          lobe1_c, max_dim * 0.72f, lobe1_colors, lobe_pos, 6,
+          lobe1_c, max_dim * 0.50f, lobe1_colors, lobe_pos, 6,
           SkTileMode::kClamp));
       canvas->DrawRect(gfx::RectF(0.f, 0.f, w, h), lobe1);
 
       const SkPoint lobe2_c = SkPoint::Make(
-          cx - w * 0.32f * static_cast<float>(std::sin(t * 0.36)),
-          cy - h * 0.28f * static_cast<float>(std::cos(t * 0.40)));
+          cx - w * 0.40f * static_cast<float>(std::sin(t * 0.96)),
+          cy + h * 0.36f * static_cast<float>(std::cos(t * 1.32)));
       const SkColor4f lobe2_colors[6] = {
-          c_alpha(0.13f, 0x7A, 0xC8, 0xFF),
-          c_alpha(0.10f, 0x84, 0xCE, 0xFF),
-          c_alpha(0.06f, 0x92, 0xD6, 0xFF),
-          c_alpha(0.03f, 0xA2, 0xDF, 0xFF),
-          c_alpha(0.01f, 0xB4, 0xE8, 0xFF),
+          c_alpha(0.24f, 0x06, 0xB6, 0xD4),
+          c_alpha(0.17f, 0x38, 0xBD, 0xF8),
+          c_alpha(0.10f, 0x5C, 0xCE, 0xFA),
+          c_alpha(0.05f, 0x7D, 0xDD, 0xFC),
+          c_alpha(0.015f, 0xA5, 0xE8, 0xFE),
           SkColor4f::FromColor(SK_ColorTRANSPARENT),
       };
       cc::PaintFlags lobe2;
       lobe2.setAntiAlias(true);
       lobe2.setStyle(cc::PaintFlags::kFill_Style);
       lobe2.setShader(cc::PaintShader::MakeRadialGradient(
-          lobe2_c, max_dim * 0.64f, lobe2_colors, lobe_pos, 6,
+          lobe2_c, max_dim * 0.46f, lobe2_colors, lobe_pos, 6,
           SkTileMode::kClamp));
       canvas->DrawRect(gfx::RectF(0.f, 0.f, w, h), lobe2);
 
-      // Pass 4: Ultra-soft subtle outer depth halo (wide blur, gentle alpha).
-      const float angle1 = static_cast<float>(std::fmod(t * 36.0, 360.0));
+      const SkPoint lobe3_c = SkPoint::Make(
+          cx + w * 0.36f * static_cast<float>(std::cos(t * 0.82 + 2.2)),
+          cy - h * 0.34f * static_cast<float>(std::sin(t * 1.08 + 1.1)));
+      const SkColor4f lobe3_colors[6] = {
+          c_alpha(0.18f, 0x63, 0x66, 0xF1),
+          c_alpha(0.13f, 0x81, 0x8C, 0xF8),
+          c_alpha(0.08f, 0x90, 0xA0, 0xFB),
+          c_alpha(0.04f, 0xA8, 0xB8, 0xFD),
+          c_alpha(0.01f, 0xC4, 0xD2, 0xFE),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      cc::PaintFlags lobe3;
+      lobe3.setAntiAlias(true);
+      lobe3.setStyle(cc::PaintFlags::kFill_Style);
+      lobe3.setShader(cc::PaintShader::MakeRadialGradient(
+          lobe3_c, max_dim * 0.44f, lobe3_colors, lobe_pos, 6,
+          SkTileMode::kClamp));
+      canvas->DrawRect(gfx::RectF(0.f, 0.f, w, h), lobe3);
+
+      // Pass 3b: Full-screen diagonal liquid light sheen wave sweeping smoothly
+      // from top-left to bottom-right.
+      const float sheen_u = static_cast<float>(std::fmod(t * 0.31, 1.0));
+      const float diag_span = w + h;
+      const float band_half = 0.24f * diag_span;
+      const float center_pos = (sheen_u * 1.8f - 0.4f) * diag_span;
+      const SkPoint sheen_pts[2] = {
+          SkPoint::Make(center_pos - band_half, -band_half * 0.35f),
+          SkPoint::Make(center_pos + band_half, h + band_half * 0.35f),
+      };
+      const SkColor4f sheen_colors[5] = {
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+          c_alpha(0.13f, 0x38, 0xBD, 0xF8),
+          c_alpha(0.19f, 0x7D, 0xD3, 0xFC),
+          c_alpha(0.11f, 0x63, 0x66, 0xF1),
+          SkColor4f::FromColor(SK_ColorTRANSPARENT),
+      };
+      const SkScalar sheen_pos[5] = {0.f, 0.26f, 0.50f, 0.74f, 1.f};
+      cc::PaintFlags sheen_wave;
+      sheen_wave.setAntiAlias(true);
+      sheen_wave.setStyle(cc::PaintFlags::kFill_Style);
+      sheen_wave.setShader(cc::PaintShader::MakeLinearGradient(
+          sheen_pts, sheen_colors, sheen_pos, 5, SkTileMode::kClamp));
+      canvas->DrawRect(gfx::RectF(0.f, 0.f, w, h), sheen_wave);
+
+      // Pass 4: Smoothly orbiting wide soft halo with clear light/dark contrast.
+      const float angle1 = static_cast<float>(std::fmod(t * 78.0, 360.0));
       const SkMatrix rot1 = SkMatrix::RotateDeg(angle1, {cx, cy});
       const SkColor4f halo_colors[6] = {
-          c_alpha(0.14f, 0x4A, 0x96, 0xF8),
-          c_alpha(0.24f, 0x6E, 0xBC, 0xFF),
-          c_alpha(0.16f, 0x52, 0x9E, 0xFA),
-          c_alpha(0.22f, 0x86, 0xCC, 0xFF),
-          c_alpha(0.14f, 0x46, 0x90, 0xF6),
-          c_alpha(0.14f, 0x4A, 0x96, 0xF8),
+          c_alpha(0.04f, 0x3B, 0x82, 0xF6),
+          c_alpha(0.26f, 0x38, 0xBD, 0xF8),
+          c_alpha(0.05f, 0x25, 0x63, 0xEB),
+          c_alpha(0.24f, 0x60, 0xA5, 0xFA),
+          c_alpha(0.04f, 0x4F, 0x46, 0xE5),
+          c_alpha(0.04f, 0x3B, 0x82, 0xF6),
       };
-      const SkScalar halo_pos[6] = {0.f, 0.20f, 0.42f, 0.65f, 0.85f, 1.f};
+      const SkScalar halo_pos[6] = {0.f, 0.20f, 0.44f, 0.68f, 0.88f, 1.f};
       cc::PaintFlags soft_halo;
       soft_halo.setAntiAlias(true);
       soft_halo.setStyle(cc::PaintFlags::kStroke_Style);
-      soft_halo.setStrokeWidth(24.f);
+      soft_halo.setStrokeWidth(28.f);
       soft_halo.setShader(cc::PaintShader::MakeSweepGradient(
           cx, cy, halo_colors, halo_pos, 6, SkTileMode::kClamp, 0.f, 360.f,
           SkGradient::Interpolation(), 0, &rot1));
       soft_halo.setImageFilter(sk_make_sp<cc::BlurPaintFilter>(
-          48.f, 48.f, SkTileMode::kClamp, nullptr));
+          36.f, 36.f, SkTileMode::kClamp, nullptr));
       canvas->DrawRoundRect(gfx::RectF(0.f, 0.f, w, h), 14.f, soft_halo);
     }
 
