@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/import_data_handler.cc b/chrome/browser/ui/webui/settings/import_data_handler.cc
-index 07ad45a8be20a..d59e35fa37e2e 100644
+index 07ad45a8be20a..aead547edc741 100644
 --- a/chrome/browser/ui/webui/settings/import_data_handler.cc
 +++ b/chrome/browser/ui/webui/settings/import_data_handler.cc
 @@ -20,6 +20,8 @@
@@ -11,7 +11,7 @@ index 07ad45a8be20a..d59e35fa37e2e 100644
  #include "chrome/browser/importer/external_process_importer_host.h"
  #include "chrome/browser/importer/importer_list.h"
  #include "chrome/browser/importer/importer_uma.h"
-@@ -73,9 +75,94 @@ void ImportDataHandler::RegisterMessages() {
+@@ -73,9 +75,81 @@ void ImportDataHandler::RegisterMessages() {
        "importFromBookmarksFile",
        base::BindRepeating(&ImportDataHandler::HandleImportFromBookmarksFile,
                            base::Unretained(this)));
@@ -75,22 +75,9 @@ index 07ad45a8be20a..d59e35fa37e2e 100644
 +}
 +
 +void ImportDataHandler::HandleOpenBrowseokayAccountUrl(
-+    const base::ListValue& args) {
-+  if (args.empty() || !args[0].is_string()) {
-+    return;
-+  }
-+  const std::string& path = args[0].GetString();
-+  GURL target("https://browseokay.okayok.ai/settings");
-+  if (path == "tickets") {
-+    target = GURL("https://browseokay.okayok.ai/settings/tickets?from=app");
-+  } else if (path == "profile") {
-+    target = GURL("https://browseokay.okayok.ai/settings/profile?from=app");
-+  }
-+  web_ui()->GetWebContents()->OpenURL(
-+      content::OpenURLParams(target, content::Referrer(),
-+                             WindowOpenDisposition::NEW_FOREGROUND_TAB,
-+                             ui::PAGE_TRANSITION_LINK, false),
-+      /*navigation_handle_callback=*/{});
++    const base::ListValue&) {
++  browseokay::BrowseokayAccountService::GetInstance()->OpenAccountPage(
++      Profile::FromWebUI(web_ui()));
 +}
 +
 +void ImportDataHandler::OnAccountChanged(

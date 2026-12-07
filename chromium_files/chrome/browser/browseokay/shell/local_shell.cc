@@ -197,6 +197,7 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kAccountNamePref, std::string());
   registry->RegisterStringPref(kAccountEmailPref, std::string());
   registry->RegisterStringPref(kAccountAvatarUrlPref, std::string());
+  registry->RegisterStringPref(kAccountAvatarDataPref, std::string());
   registry->RegisterStringPref(kAccountPlanPref, std::string());
   registry->RegisterStringPref(kAccountTokenEncryptedPref, std::string());
   registry->RegisterBooleanPref(kUpdateAvailablePref, false);

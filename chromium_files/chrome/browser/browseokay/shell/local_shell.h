@@ -42,6 +42,8 @@ inline constexpr char kAccountNamePref[] = "browseokay.account.name";
 inline constexpr char kAccountEmailPref[] = "browseokay.account.email";
 inline constexpr char kAccountAvatarUrlPref[] =
     "browseokay.account.avatar_url";
+inline constexpr char kAccountAvatarDataPref[] =
+    "browseokay.account.avatar_data";
 inline constexpr char kAccountPlanPref[] = "browseokay.account.plan";
 inline constexpr char kAccountTokenEncryptedPref[] =
     "browseokay.account.token_encrypted";

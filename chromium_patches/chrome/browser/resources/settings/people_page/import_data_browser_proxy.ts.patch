@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-index ca628e702953f..4a99c2bb22ca2 100644
+index ca628e702953f..3e3eb68db0eee 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-@@ -21,6 +21,17 @@ export interface BrowserProfile {
+@@ -21,6 +21,18 @@ export interface BrowserProfile {
    autofillFormData: boolean;
  }
  
@@ -13,6 +13,7 @@ index ca628e702953f..4a99c2bb22ca2 100644
 +  name: string;
 +  email: string;
 +  avatarUrl: string;
++  avatarData: string;
 +  plan: string;
 +  error: string;
 +}
@@ -20,7 +21,7 @@ index ca628e702953f..4a99c2bb22ca2 100644
  /**
   * These string values must be kept in sync with the C++ ImportDataHandler.
   */
-@@ -50,6 +61,13 @@ export interface ImportDataBrowserProxy {
+@@ -50,6 +62,13 @@ export interface ImportDataBrowserProxy {
     * Prompts the user to choose a bookmarks file to import bookmarks from.
     */
    importFromBookmarksFile(): void;
@@ -34,7 +35,7 @@ index ca628e702953f..4a99c2bb22ca2 100644
  }
  
  export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
-@@ -66,6 +84,30 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
+@@ -66,6 +85,30 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
      chrome.send('importFromBookmarksFile');
    }
  

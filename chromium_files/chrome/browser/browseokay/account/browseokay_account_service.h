@@ -18,6 +18,10 @@
 class GURL;
 class Profile;
 
+namespace gfx {
+class Image;
+}
+
 namespace network {
 class SimpleURLLoader;
 }
@@ -35,6 +39,7 @@ struct AccountState {
   std::string name;
   std::string email;
   std::string avatar_url;
+  std::string avatar_data;
   std::string plan;
   std::string error;
 
@@ -61,8 +66,10 @@ class BrowseokayAccountService {
   void RemoveObserver(Observer* observer);
 
   AccountState GetState() const;
+  gfx::Image GetAvatarImage() const;
 
   void StartSignIn(Profile* profile);
+  void OpenAccountPage(Profile* profile);
   void HandleAuthCallbackUrl(Profile* profile, const GURL& url);
   void RefreshSession(Profile* profile);
   void SignOut(Profile* profile);
@@ -73,22 +80,29 @@ class BrowseokayAccountService {
   friend class base::NoDestructor<BrowseokayAccountService>;
 
   void NotifyObservers();
-  void PersistTokenAndFinishSignIn(std::string token,
-                                   std::string user_id,
-                                   std::string name,
-                                   std::string email,
-                                   std::string avatar_url,
-                                   scoped_refptr<os_crypt_async::Encryptor> encryptor);
+  void PersistTokenAndFinishSignIn(
+      base::WeakPtr<Profile> profile,
+      std::string token,
+      std::string user_id,
+      std::string name,
+      std::string email,
+      std::string avatar_url,
+      scoped_refptr<os_crypt_async::Encryptor> encryptor);
   void OnHandoffResponse(base::WeakPtr<Profile> profile,
                          std::unique_ptr<network::SimpleURLLoader> loader,
                          std::optional<std::string> body);
   void FetchSessionWithToken(Profile* profile,
                              std::string token,
                              bool from_handoff);
-  void OnSessionResponse(bool from_handoff,
+  void OnSessionResponse(base::WeakPtr<Profile> profile,
+                         bool from_handoff,
                          std::string token,
                          std::unique_ptr<network::SimpleURLLoader> loader,
                          std::optional<std::string> body);
+  void FetchAvatarIfNeeded(Profile* profile, const std::string& avatar_url);
+  void OnAvatarDownloaded(std::string expected_url,
+                          std::unique_ptr<network::SimpleURLLoader> loader,
+                          std::optional<std::string> body);
   void DecryptStoredToken(
       base::OnceCallback<void(std::string)> done);
   void OnEncryptorForDecrypt(

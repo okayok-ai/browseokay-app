@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index 56dbd77d05f2d..9ea79e2fc7def 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -280,6 +280,7 @@ if (toolkit_views) {
+       ":profile_menu_coordinator",
+       "//chrome/app/vector_icons",
+       "//chrome/browser:browser_process",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/enterprise",
+       "//chrome/browser/profiles:profile",
+       "//chrome/browser/profiles/batch_upload",
+@@ -418,6 +419,7 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/app:generated_resources",
+       "//chrome/app/vector_icons",
+       "//chrome/browser:browser_process",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/enterprise",
+       "//chrome/browser/profiles",
+       "//chrome/browser/profiles:profile",

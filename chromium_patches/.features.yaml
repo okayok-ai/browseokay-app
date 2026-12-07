@@ -99,12 +99,16 @@ features:
 
   settings:
     description: >-
-      设置页精简与改造（隐藏「Chrome 中的 AI」，「您与 Google」改名「个人资料」并挂接导入/导出入口，
-      拆分「系统」与「Agent 任务」卡片，注册「允许本机 agent 连接」与 5 个视觉/动效开关，
+      设置页精简与账号集成（隐藏「Chrome 中的 AI」，「您与 Google」改名「我与 Browseokay」
+      并按 Chrome 原生风格对齐账号行、缓存真实头像并清理 Google 服务冗余项，
+      同步右上角工具栏 Profile 菜单、拆分「系统」与「Agent 任务」卡片，
       「帮助与关于」反馈/文档/隐私政策指向 Browseokay 官方地址）
     files:
       - chrome/browser/prefs/browser_prefs.cc
       - chrome/browser/extensions/api/settings_private/prefs_util.cc
+      - chrome/browser/ui/views/profiles/BUILD.gn
+      - chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
+      - chrome/browser/ui/views/profiles/profile_menu_view.cc
       - chrome/browser/ui/webui/settings/BUILD.gn
       - chrome/browser/ui/webui/settings/about_handler.cc
       - chrome/browser/ui/webui/settings/import_data_handler.cc
