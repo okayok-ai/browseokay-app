@@ -112,6 +112,12 @@ class Space {
   bool is_pinned() const { return pinned_; }
   void SetPinned(bool pinned);
 
+  // Explicit side-by-side / detached OS window within its Profile.
+  // Detached windows stay visible when switching stage Spaces and open/close
+  // independently from the main single-window stage.
+  bool is_detached() const { return detached_; }
+  void SetDetached(bool detached);
+
   SpaceDevToolsClient& devtools_client();
   const SpaceDevToolsClient& devtools_client() const;
 
@@ -178,6 +184,7 @@ class Space {
   std::string profile_name_;
   bool close_confirmed_ = false;
   bool pinned_ = false;
+  bool detached_ = false;
   bool pending_removal_ = false;
   std::string task_error_;
   bool user_in_control_ = false;

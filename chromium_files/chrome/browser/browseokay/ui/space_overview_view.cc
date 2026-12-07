@@ -28,6 +28,7 @@
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/space_window_mac.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -136,7 +137,14 @@ class GlobalSpacesButton : public views::Button {
       hover_t = 1.0;
     }
     const int active_tasks =
-        SpaceService::GetInstance()->ActiveAgentTaskCount();
+        (browser_ && browser_->GetProfile())
+            ? SpaceService::GetInstance()->ActiveAgentTaskCountForProfile(
+                  browser_->GetProfile()
+                      ->GetOriginalProfile()
+                      ->GetPath()
+                      .BaseName()
+                      .AsUTF8Unsafe())
+            : SpaceService::GetInstance()->ActiveAgentTaskCount();
 
     // One flat disc with smooth animated hover/press fill & subtle rim.
     const SkColor disc_color =
@@ -236,9 +244,17 @@ class GlobalSpacesButton : public views::Button {
     const bool on_stage =
         !browser_ || !browser_->GetWindow() ||
         IsSpaceWindowActiveOnStage(browser_->GetWindow()->GetNativeWindow());
+    const int active_tasks =
+        (browser_ && browser_->GetProfile())
+            ? SpaceService::GetInstance()->ActiveAgentTaskCountForProfile(
+                  browser_->GetProfile()
+                      ->GetOriginalProfile()
+                      ->GetPath()
+                      .BaseName()
+                      .AsUTF8Unsafe())
+            : SpaceService::GetInstance()->ActiveAgentTaskCount();
     const bool spin =
-        on_stage && TaskRingSpinEnabled() &&
-        SpaceService::GetInstance()->ActiveAgentTaskCount() > 0;
+        on_stage && TaskRingSpinEnabled() && active_tasks > 0;
     if (spin && !anim_timer_.IsRunning()) {
       anim_start_ = base::TimeTicks::Now();
       anim_timer_.Start(FROM_HERE, base::Milliseconds(25),

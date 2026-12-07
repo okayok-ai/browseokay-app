@@ -68,6 +68,9 @@ class SpaceOverlayView : public views::View,
   void ShowSpacesManager();
   void HideSpacesManager(bool animate = true);
   bool spaces_manager_visible() const { return show_spaces_manager_; }
+  void FocusSpacesWebContents();
+  void NotifyOverviewShown();
+  void DispatchOverviewCommand(const std::string& command, int arg);
 
   // 顶栏 app-region 命中。仅在网格可见且页面已上报区域时给出结果。
   std::optional<bool> HeaderDragAtScreenPoint(

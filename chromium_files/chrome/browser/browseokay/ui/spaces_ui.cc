@@ -22,6 +22,7 @@
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/migrate_dialog.h"
+#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -85,29 +86,39 @@ std::string CleanProfileName(const std::string& raw) {
   return "Default";
 }
 
-base::ListValue BuildProfilesList() {
-  base::ListValue list;
-  if (!g_browser_process || !g_browser_process->profile_manager()) {
-    return list;
+struct ProfileMetaInfo {
+  std::string id = "Default";
+  std::string name = "Default";
+  int color_index = 0;
+};
+
+ProfileMetaInfo ResolveProfileMeta(Profile* profile) {
+  ProfileMetaInfo meta;
+  if (!profile) {
+    return meta;
   }
-  ProfileManager* manager = g_browser_process->profile_manager();
-  ProfileAttributesStorage& storage = manager->GetProfileAttributesStorage();
-  const base::FilePath last_used = manager->GetLastUsedProfileDir();
+  Profile* orig = profile->GetOriginalProfile();
+  meta.id = orig->GetPath().BaseName().AsUTF8Unsafe();
+  meta.name = meta.id;
+  if (!g_browser_process || !g_browser_process->profile_manager()) {
+    return meta;
+  }
+  ProfileAttributesStorage& storage =
+      g_browser_process->profile_manager()->GetProfileAttributesStorage();
   int idx = 0;
   for (ProfileAttributesEntry* entry :
        storage.GetAllProfilesAttributesSortedByNameWithCheck()) {
     if (!entry) {
       continue;
     }
-    base::DictValue item;
-    item.Set("id", entry->GetPath().BaseName().AsUTF8Unsafe());
-    item.Set("name", CleanProfileName(base::UTF16ToUTF8(entry->GetName())));
-    item.Set("isDefault", entry->GetPath() == last_used);
-    item.Set("colorIndex", idx % 6);
-    list.Append(std::move(item));
+    if (entry->GetPath() == orig->GetPath()) {
+      meta.name = CleanProfileName(base::UTF16ToUTF8(entry->GetName()));
+      meta.color_index = idx % 6;
+      break;
+    }
     ++idx;
   }
-  return list;
+  return meta;
 }
 
 class SpacesMessageHandler : public content::WebUIMessageHandler {
@@ -161,12 +172,12 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
         base::BindRepeating(&SpacesMessageHandler::HandleReorderSpaces,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
-        "switchSpaceProfile",
-        base::BindRepeating(&SpacesMessageHandler::HandleSwitchSpaceProfile,
+        "toggleDetachedSpace",
+        base::BindRepeating(&SpacesMessageHandler::HandleToggleDetachedSpace,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
-        "createAccount",
-        base::BindRepeating(&SpacesMessageHandler::HandleCreateAccount,
+        "focusProfileWindow",
+        base::BindRepeating(&SpacesMessageHandler::HandleFocusProfileWindow,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
         "closeSpaces",
@@ -216,9 +227,13 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
     SpaceService* service = SpaceService::GetInstance();
     BrowserWindowInterface* browser = GetBrowser();
     Space* current = browser ? service->EnsureBrowserIsSpace(browser) : nullptr;
+    Profile* profile =
+        browser ? browser->GetProfile() : Profile::FromWebUI(web_ui());
+    const ProfileMetaInfo profile_meta = ResolveProfileMeta(profile);
 
     base::ListValue list;
-    for (const SpaceCardSnapshot& card : service->SpaceCardSnapshots()) {
+    for (const SpaceCardSnapshot& card :
+         service->SpaceCardSnapshotsForProfile(profile_meta.id)) {
       base::DictValue entry;
       entry.Set("id", card.id);
       entry.Set("name", card.name.empty() ? "Space" : card.name);
@@ -227,6 +242,7 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
       entry.Set("userInControl", card.user_in_control);
       entry.Set("agentTaskState", card.agent_task_state);
       entry.Set("pinned", card.pinned);
+      entry.Set("detached", card.detached);
       entry.Set("windowOpen", card.window_open);
       entry.Set("profileId", card.profile_id);
       entry.Set("profileName", CleanProfileName(card.profile_name));
@@ -248,6 +264,16 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
         entry.Set("thumbnail", thumb);
       }
       list.Append(std::move(entry));
+    }
+
+    base::ListValue other_running;
+    for (const OtherProfileRunningSummary& other :
+         service->OtherProfilesRunningAgents(profile_meta.id)) {
+      base::DictValue od;
+      od.Set("profileId", other.profile_id);
+      od.Set("profileName", CleanProfileName(other.profile_name));
+      od.Set("runningCount", other.running_count);
+      other_running.Append(std::move(od));
     }
 
     base::ListValue current_tabs;
@@ -275,8 +301,11 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
 
     base::DictValue state;
     state.Set("spaces", std::move(list));
-    state.Set("profiles", BuildProfilesList());
     state.Set("currentSpaceId", current ? current->id() : 0);
+    state.Set("currentProfileId", profile_meta.id);
+    state.Set("currentProfileName", profile_meta.name);
+    state.Set("currentProfileColorIndex", profile_meta.color_index);
+    state.Set("otherProfilesRunning", std::move(other_running));
     state.Set("currentTabs", std::move(current_tabs));
     state.Set("undoCount", undo.count);
     state.Set("undoLabel", undo.label);
@@ -289,8 +318,13 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
       return;
     }
     SpaceService* service = SpaceService::GetInstance();
+    BrowserWindowInterface* browser = GetBrowser();
+    Profile* profile =
+        browser ? browser->GetProfile() : Profile::FromWebUI(web_ui());
+    const ProfileMetaInfo profile_meta = ResolveProfileMeta(profile);
     size_t captured = 0;
-    for (const SpaceCardSnapshot& card : service->SpaceCardSnapshots()) {
+    for (const SpaceCardSnapshot& card :
+         service->SpaceCardSnapshotsForProfile(profile_meta.id)) {
       if (!card.window_open || captured >= 16) {
         continue;
       }
@@ -320,6 +354,14 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
     RequestThumbnails();
     thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
                        &SpacesMessageHandler::RequestThumbnails);
+    if (BrowserWindowInterface* browser = GetBrowser()) {
+      if (SpaceOverlayView* overlay =
+              SpaceService::GetInstance()->FindOverlayForBrowser(browser);
+          overlay && overlay->spaces_manager_visible()) {
+        overlay->FocusSpacesWebContents();
+        overlay->NotifyOverviewShown();
+      }
+    }
   }
 
   void HandlePrepareNewSpace(const base::ListValue& args) {
@@ -386,26 +428,18 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
     }
   }
 
-  void HandleSwitchSpaceProfile(const base::ListValue& args) {
-    if (args.size() < 2) {
-      return;
-    }
+  void HandleToggleDetachedSpace(const base::ListValue& args) {
     const int space_id = IntArg(args, 0);
-    const std::string profile_id = StringArg(args, 1);
-    if (space_id <= 0 || profile_id.empty()) {
-      return;
+    if (space_id > 0) {
+      SpaceService::GetInstance()->ToggleSpaceDetached(GetBrowser(), space_id);
     }
-    SpaceService::GetInstance()->SwitchSpaceProfile(
-        GetBrowser(), space_id, profile_id, /*reopen_overview=*/true);
   }
 
-  void HandleCreateAccount(const base::ListValue& args) {
-    const int space_id = IntArg(args, 0);
-    const std::string name = StringArg(args, 1);
-    SpaceService::GetInstance()->CreateAccountAndApply(
-        GetBrowser(),
-        space_id > 0 ? std::optional<int>(space_id) : std::nullopt, name,
-        /*reopen_overview=*/true);
+  void HandleFocusProfileWindow(const base::ListValue& args) {
+    const std::string profile_id = StringArg(args, 0);
+    if (!profile_id.empty()) {
+      SpaceService::GetInstance()->FocusProfileWindow(profile_id);
+    }
   }
 
   void HandleReorderSpaces(const base::ListValue& args) {

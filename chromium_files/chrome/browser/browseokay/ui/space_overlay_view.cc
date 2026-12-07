@@ -12,6 +12,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "base/values.h"
 #include "cc/paint/paint_canvas.h"
 #include "cc/paint/paint_filter.h"
 #include "cc/paint/paint_flags.h"
@@ -30,8 +31,10 @@
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/grit/generated_resources.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_delegate.h"
+#include "content/public/browser/web_ui.h"
 #include "content/public/common/referrer.h"
 #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
 #include "ui/gfx/draggable_region.h"
@@ -48,6 +51,7 @@
 #include "ui/compositor/layer.h"
 #include "ui/compositor/scoped_layer_animation_settings.h"
 #include "ui/events/event.h"
+#include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font.h"
 #include "ui/gfx/font_list.h"
@@ -1612,8 +1616,19 @@ class SpaceOverlayView::SpacesPageDelegate : public content::WebContentsDelegate
     }
   }
 
+  bool HandleKeyboardEvent(
+      content::WebContents* source,
+      const input::NativeWebKeyboardEvent& event) override {
+    if (!owner_ || !owner_->spaces_view_) {
+      return false;
+    }
+    return unhandled_keyboard_event_handler_.HandleKeyboardEvent(
+        event, owner_->spaces_view_->GetFocusManager());
+  }
+
  private:
   raw_ptr<SpaceOverlayView> owner_;
+  views::UnhandledKeyboardEventHandler unhandled_keyboard_event_handler_;
 };
 
 SpaceOverlayView::SpaceOverlayView(int space_id,
@@ -1772,8 +1787,59 @@ void SpaceOverlayView::ShowSpacesManager() {
     anim.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
     spaces_view_->layer()->SetOpacity(1.f);
   }
-  spaces_view_->RequestFocus();
+  FocusSpacesWebContents();
+  NotifyOverviewShown();
   SyncKeyboardLock();
+  // Re-assert focus after the layer fade-in / Cocoa window activation tick
+  // settles so arrow keys & 1-9 work immediately from the very first keypress.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<SpaceOverlayView> self) {
+            if (self && self->show_spaces_manager_) {
+              self->FocusSpacesWebContents();
+            }
+          },
+          weak_factory_.GetWeakPtr()),
+      base::Milliseconds(50));
+}
+
+void SpaceOverlayView::FocusSpacesWebContents() {
+  if (!show_spaces_manager_ || !spaces_view_) {
+    return;
+  }
+  spaces_view_->RequestFocus();
+  if (spaces_contents_) {
+    spaces_contents_->Focus();
+    if (content::RenderWidgetHostView* rwhv =
+            spaces_contents_->GetRenderWidgetHostView()) {
+      rwhv->Focus();
+    }
+  }
+}
+
+void SpaceOverlayView::NotifyOverviewShown() {
+  if (!show_spaces_manager_ || !spaces_contents_ ||
+      spaces_contents_->GetLastCommittedURL().host() !=
+          "browseokay-spaces") {
+    return;
+  }
+  if (content::WebUI* web_ui = spaces_contents_->GetWebUI()) {
+    web_ui->CallJavascriptFunctionUnsafe("window.onSpacesOverviewShown");
+  }
+}
+
+void SpaceOverlayView::DispatchOverviewCommand(const std::string& command,
+                                               int arg) {
+  if (!show_spaces_manager_ || !spaces_contents_ ||
+      spaces_contents_->GetLastCommittedURL().host() !=
+          "browseokay-spaces") {
+    return;
+  }
+  if (content::WebUI* web_ui = spaces_contents_->GetWebUI()) {
+    web_ui->CallJavascriptFunctionUnsafe(
+        "window.handleSpacesCommand", base::Value(command), base::Value(arg));
+  }
 }
 
 void SpaceOverlayView::HideSpacesManager(bool animate) {

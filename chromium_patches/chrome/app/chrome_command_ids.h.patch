@@ -1,8 +1,8 @@
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index cec69090c1de7..ee10b04fe6483 100644
+index cec69090c1de7..08ef3c058cc17 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -52,7 +52,19 @@
+@@ -52,7 +52,28 @@
  #define IDC_NEW_WINDOW                  34000
  #define IDC_NEW_INCOGNITO_WINDOW        34001
  #define IDC_NEW_ISOLATED_WINDOW         34002
@@ -19,6 +19,15 @@ index cec69090c1de7..ee10b04fe6483 100644
 +#define IDC_BROWSEOKAY_SIGN_OUT         34013
 +#define IDC_BROWSEOKAY_NEXT_SPACE       34064
 +#define IDC_BROWSEOKAY_PREV_SPACE       34065
++#define IDC_BROWSEOKAY_SELECT_SPACE_0   34085
++#define IDC_BROWSEOKAY_SELECT_SPACE_1   34086
++#define IDC_BROWSEOKAY_SELECT_SPACE_2   34087
++#define IDC_BROWSEOKAY_SELECT_SPACE_3   34088
++#define IDC_BROWSEOKAY_SELECT_SPACE_4   34089
++#define IDC_BROWSEOKAY_SELECT_SPACE_5   34090
++#define IDC_BROWSEOKAY_SELECT_SPACE_6   34091
++#define IDC_BROWSEOKAY_SELECT_SPACE_7   34092
++#define IDC_BROWSEOKAY_SELECT_SPACE_8   34093
  #define IDC_NEW_TAB                     34014
  #define IDC_CLOSE_TAB                   34015
  #define IDC_SELECT_NEXT_TAB             34016

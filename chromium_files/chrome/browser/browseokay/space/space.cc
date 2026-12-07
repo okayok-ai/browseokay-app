@@ -81,6 +81,10 @@ void Space::SetPinned(bool pinned) {
   pinned_ = pinned;
 }
 
+void Space::SetDetached(bool detached) {
+  detached_ = detached;
+}
+
 void Space::SetTaskError(std::string message) {
   task_error_ = std::move(message);
 }
@@ -100,6 +104,9 @@ void Space::AttachBrowser(BrowserWindowInterface* browser) {
   }
   browser_closed_subscription_ = {};
   browser_ = browser;
+  if (!browser_) {
+    detached_ = false;
+  }
   if (browser_) {
     browser_closed_subscription_ = browser_->RegisterBrowserDidClose(
         base::BindRepeating(&Space::OnBrowserDidClose, base::Unretained(this)));

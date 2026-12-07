@@ -68,6 +68,12 @@ struct SpaceTabSnapshot {
   bool active = false;
 };
 
+struct OtherProfileRunningSummary {
+  std::string profile_id;
+  std::string profile_name;
+  int running_count = 0;
+};
+
 // One row in the Space overview. Copied so the card list does not hold
 // Space pointers across a dialog or a window close.
 struct SpaceCardSnapshot {
@@ -84,6 +90,7 @@ struct SpaceCardSnapshot {
   bool user_in_control = false;
   std::string agent_task_state;
   bool pinned = false;
+  bool detached = false;
   bool window_open = false;
   std::string profile_id;
   std::string profile_name;
@@ -168,6 +175,13 @@ class SpaceService {
                        int target_space_id);
   // forward: next space (⌥⇥). false: previous space (⌥⇧⇥).
   void CycleSpace(BrowserWindowInterface* current, bool forward = true);
+  // ⌥1–9: jump directly to visible Space |index| (0-based) in |current|'s
+  // Profile.
+  void SelectSpaceByIndex(BrowserWindowInterface* current, int index);
+  // Toggle explicit side-by-side detached window mode for |space_id|.
+  void ToggleSpaceDetached(BrowserWindowInterface* host_browser, int space_id);
+  // Raise an active/open browser window belonging to |profile_id|.
+  void FocusProfileWindow(const std::string& profile_id);
   BrowserWindowInterface* EnsureSpaceWindow(Space* space, bool activate);
 
   Space* FindSpace(int id);
@@ -175,6 +189,10 @@ class SpaceService {
   Space* FindSpaceByBrowser(BrowserWindowInterface* browser);
 
   std::vector<SpaceCardSnapshot> SpaceCardSnapshots() const;
+  std::vector<SpaceCardSnapshot> SpaceCardSnapshotsForProfile(
+      const std::string& profile_id);
+  std::vector<OtherProfileRunningSummary> OtherProfilesRunningAgents(
+      const std::string& exclude_profile_id) const;
 
   // Show and activate the Space window for an overview card.
   void ShowSpace(int id);
@@ -190,11 +208,15 @@ class SpaceService {
   // Count of currently active (running / need-action) agent task spaces, shown
   // on the top-right Spaces circular badge (1, 2, ...).
   int ActiveAgentTaskCount() const;
+  int ActiveAgentTaskCountForProfile(const std::string& profile_id) const;
 
   void ShowSpacesManager(BrowserWindowInterface* browser);
   void HideSpacesManager(BrowserWindowInterface* browser, bool animate = true);
   void ToggleSpacesManager(BrowserWindowInterface* browser);
   bool IsSpacesManagerOpen(BrowserWindowInterface* browser) const;
+  void DispatchOverviewCommand(BrowserWindowInterface* browser,
+                               const std::string& command,
+                               int arg);
   SpaceOverlayView* FindOverlayForBrowser(BrowserWindowInterface* browser) const;
   void OnOverlayDestroyed(SpaceOverlayView* overlay);
 
@@ -320,6 +342,12 @@ class SpaceService {
   void AppendSpaceToOrder(int id);
   void EraseSpaceFromOrder(int id);
   std::vector<int> OrderedVisibleSpaceIds() const;
+  std::vector<int> OrderedVisibleSpaceIdsForProfile(
+      const std::string& profile_id) const;
+  void AdoptOpenBrowsersForProfile(const std::string& profile_id);
+  gfx::Rect StageBoundsForProfile(const std::string& profile_id) const;
+  void SetStageBoundsForProfile(const std::string& profile_id,
+                                const gfx::Rect& bounds);
   void RememberClosedSpace(const Space& space);
   void RemoveClosedRecord(const Space& space);
   Profile* ProfileForSpace(const Space& space);
@@ -347,7 +375,7 @@ class SpaceService {
   int prepared_new_space_id_ = 0;
   bool commit_new_space_pending_ = false;
   raw_ptr<BrowserWindowInterface> prepared_new_space_from_ = nullptr;
-  gfx::Rect active_stage_bounds_;
+  std::map<std::string, gfx::Rect> active_stage_bounds_by_profile_;
   std::vector<int> space_order_;
   std::vector<ClosedSpaceSnapshot> last_closed_spaces_;
   std::map<int, std::unique_ptr<Space>> spaces_;

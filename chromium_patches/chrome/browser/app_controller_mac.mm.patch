@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef957da..e667630bb93da 100644
+index ead883ef957da..513d3a28538c1 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -76,6 +76,8 @@
@@ -11,7 +11,7 @@ index ead883ef957da..e667630bb93da 100644
  #include "chrome/browser/ui/browser_live_tab_context.h"
  #include "chrome/browser/ui/browser_mac.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
-@@ -1631,6 +1633,17 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+@@ -1631,6 +1633,26 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
          // Browser-level items that open in new windows: allow the user to open
          // a new window even if there's a window-modal dialog.
          case IDC_NEW_WINDOW:
@@ -20,6 +20,15 @@ index ead883ef957da..e667630bb93da 100644
 +        case IDC_BROWSEOKAY_CYCLE_SPACE:
 +        case IDC_BROWSEOKAY_NEXT_SPACE:
 +        case IDC_BROWSEOKAY_PREV_SPACE:
++        case IDC_BROWSEOKAY_SELECT_SPACE_0:
++        case IDC_BROWSEOKAY_SELECT_SPACE_1:
++        case IDC_BROWSEOKAY_SELECT_SPACE_2:
++        case IDC_BROWSEOKAY_SELECT_SPACE_3:
++        case IDC_BROWSEOKAY_SELECT_SPACE_4:
++        case IDC_BROWSEOKAY_SELECT_SPACE_5:
++        case IDC_BROWSEOKAY_SELECT_SPACE_6:
++        case IDC_BROWSEOKAY_SELECT_SPACE_7:
++        case IDC_BROWSEOKAY_SELECT_SPACE_8:
 +        case IDC_BROWSEOKAY_NAME_SPACE:
 +        case IDC_BROWSEOKAY_CLOSE_ALL_SPACES:
 +        case IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES:
@@ -29,7 +38,7 @@ index ead883ef957da..e667630bb93da 100644
            enable = canOpenNewBrowser;
            break;
          case IDC_TASK_MANAGER_MAIN_MENU:
-@@ -1754,6 +1767,24 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
+@@ -1754,6 +1776,33 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
      case IDC_NEW_WINDOW:
        CreateBrowser(profile->GetOriginalProfile());
        break;
@@ -41,6 +50,15 @@ index ead883ef957da..e667630bb93da 100644
 +    case IDC_BROWSEOKAY_CYCLE_SPACE:
 +    case IDC_BROWSEOKAY_NEXT_SPACE:
 +    case IDC_BROWSEOKAY_PREV_SPACE:
++    case IDC_BROWSEOKAY_SELECT_SPACE_0:
++    case IDC_BROWSEOKAY_SELECT_SPACE_1:
++    case IDC_BROWSEOKAY_SELECT_SPACE_2:
++    case IDC_BROWSEOKAY_SELECT_SPACE_3:
++    case IDC_BROWSEOKAY_SELECT_SPACE_4:
++    case IDC_BROWSEOKAY_SELECT_SPACE_5:
++    case IDC_BROWSEOKAY_SELECT_SPACE_6:
++    case IDC_BROWSEOKAY_SELECT_SPACE_7:
++    case IDC_BROWSEOKAY_SELECT_SPACE_8:
 +    case IDC_BROWSEOKAY_NAME_SPACE:
 +    case IDC_BROWSEOKAY_CLOSE_ALL_SPACES:
 +    case IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES:
@@ -54,7 +72,7 @@ index ead883ef957da..e667630bb93da 100644
      case IDC_FOCUS_LOCATION:
        chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
                               IDC_FOCUS_LOCATION);
-@@ -1934,6 +1965,17 @@ - (void)initMenuState {
+@@ -1934,6 +1983,26 @@ - (void)initMenuState {
    _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
    _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
@@ -63,6 +81,15 @@ index ead883ef957da..e667630bb93da 100644
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_CYCLE_SPACE, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_NEXT_SPACE, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_PREV_SPACE, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_0, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_1, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_2, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_3, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_4, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_5, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_6, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_7, true);
++  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_SELECT_SPACE_8, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_NAME_SPACE, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_SPACES, true);
 +  _menuState->UpdateCommandEnabled(IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES, true);
@@ -72,7 +99,7 @@ index ead883ef957da..e667630bb93da 100644
    _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_ISOLATED_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_OPEN_FILE, true);
-@@ -2060,6 +2102,20 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
+@@ -2060,6 +2129,20 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
  - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
    StartupTabs startupTabs;
    for (NSURL* url in urls) {

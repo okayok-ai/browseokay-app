@@ -8,6 +8,7 @@ interface SpaceEntry {
   userInControl: boolean;
   agentTaskState: string;
   pinned: boolean;
+  detached?: boolean;
   windowOpen: boolean;
   profileId: string;
   profileName: string;
@@ -18,11 +19,10 @@ interface SpaceEntry {
   tabs?: CurrentTabEntry[];
 }
 
-interface ProfileEntry {
-  id: string;
-  name: string;
-  isDefault: boolean;
-  colorIndex: number;
+interface OtherProfileRunningEntry {
+  profileId: string;
+  profileName: string;
+  runningCount: number;
 }
 
 interface CurrentTabEntry {
@@ -34,8 +34,11 @@ interface CurrentTabEntry {
 
 interface SpacesState {
   spaces: SpaceEntry[];
-  profiles: ProfileEntry[];
   currentSpaceId: number;
+  currentProfileId?: string;
+  currentProfileName?: string;
+  currentProfileColorIndex?: number;
+  otherProfilesRunning?: OtherProfileRunningEntry[];
   currentTabs?: CurrentTabEntry[];
   undoCount?: number;
   undoLabel?: string;
@@ -46,6 +49,8 @@ declare global {
   interface Window {
     setSpacesState?: (state: SpacesState) => void;
     setSpaceThumbnail?: (spaceId: number, dataUrl: string) => void;
+    onSpacesOverviewShown?: () => void;
+    handleSpacesCommand?: (command: string, arg: number) => void;
   }
 
   // 编译期已有 chrome_send.d.ts。这里再声明一份，IDE 打开本副本时也能解析
@@ -69,20 +74,17 @@ const stageEl = document.getElementById('stage') as HTMLElement;
 const backdropEl = document.getElementById('backdropLayer') as HTMLElement;
 const canvasEl = document.querySelector<HTMLElement>('.canvas');
 const gridEl = document.getElementById('grid') as HTMLElement;
+const profilePill = document.getElementById('profilePill') as HTMLElement;
+const profilePillDot =
+    document.getElementById('profilePillDot') as HTMLElement;
+const profilePillName =
+    document.getElementById('profilePillName') as HTMLElement;
+const otherRunningPill =
+    document.getElementById('otherRunningPill') as HTMLButtonElement;
 const countEl = document.getElementById('spaceCount') as HTMLElement;
 const cleanWrap = document.getElementById('cleanWrap') as HTMLElement;
 const cleanBtn = document.getElementById('cleanBtn') as HTMLButtonElement;
 const cleanLabel = document.getElementById('cleanLabel');
-const accountPopover = document.getElementById('accountPopover') as HTMLElement;
-const accountListEl = document.getElementById('accountList') as HTMLElement;
-const accountCreateRow =
-    document.getElementById('accountCreateRow') as HTMLElement;
-const accountAddBtn =
-    document.getElementById('accountAddBtn') as HTMLButtonElement;
-const accountCreateForm =
-    document.getElementById('accountCreateForm') as HTMLFormElement;
-const accountNameInput =
-    document.getElementById('accountNameInput') as HTMLInputElement;
 const zoomLayer = document.getElementById('zoomLayer') as HTMLElement;
 const spaceSearchInput =
     document.getElementById('spaceSearchInput') as HTMLInputElement;
@@ -93,8 +95,6 @@ const emptyFilterStateEl =
     document.getElementById('emptyFilterState') as HTMLElement;
 const emptyResetBtn =
     document.getElementById('emptyResetBtn') as HTMLButtonElement;
-const newProfileBtn =
-    document.getElementById('newProfileBtn') as HTMLButtonElement;
 const cardContextMenu =
     document.getElementById('cardContextMenu') as HTMLElement;
 const tabsPopover =
@@ -113,7 +113,7 @@ const DRAG_THRESHOLD_PX = 7;
 const TAB_DRAG_THRESHOLD_PX = 6;
 const UNDO_TOAST_MS = 5000;
 const activeFlipAnims = new WeakMap<HTMLElement, Animation>();
-let latestState: SpacesState = {spaces: [], profiles: [], currentSpaceId: 0};
+let latestState: SpacesState = {spaces: [], currentSpaceId: 0};
 let pendingDragState: SpacesState | null = null;
 let zooming = false;
 let isDragging = false;
@@ -122,9 +122,9 @@ let suppressClickUntil = 0;
 let leaveTimer = 0;
 let leaveStarted = 0;
 let leaveFlip: Map<string, DOMRect> | null = null;
-let popoverTargetSpaceId = 0;
-let popoverCurrentProfileId = '';
 let tabsPopoverSpaceId = 0;
+let focusedSpaceId = 0;
+let keyboardNavActive = false;
 let searchQuery = '';
 let activeFilter = 'all';
 let filterChipsSignature = '';
@@ -146,85 +146,6 @@ function createIcon(symbolId: string): SVGSVGElement {
   return svg;
 }
 
-function closeAccountPopover(): void {
-  accountPopover.classList.remove('open');
-  accountPopover.setAttribute('aria-hidden', 'true');
-  accountCreateRow.classList.remove('editing');
-  accountNameInput.value = '';
-}
-
-function openAccountPopover(
-    anchor: HTMLElement, spaceId: number, currentProfileId: string): void {
-  popoverTargetSpaceId = spaceId;
-  popoverCurrentProfileId = currentProfileId;
-  accountCreateRow.classList.remove('editing');
-  accountNameInput.value = '';
-
-  accountListEl.textContent = '';
-  const profiles = latestState.profiles || [];
-  for (const profile of profiles) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'account-item';
-
-    const dot = document.createElement('span');
-    dot.className = 'account-dot';
-    dot.style.background =
-        ACCOUNT_COLORS[profile.colorIndex % ACCOUNT_COLORS.length] || '#2f7df0';
-    btn.appendChild(dot);
-
-    const name = document.createElement('span');
-    name.className = 'account-item-name';
-    name.textContent = profile.name || profile.id;
-    btn.appendChild(name);
-
-    if (spaceId > 0 && profile.id === currentProfileId) {
-      const check = createIcon('i-check');
-      check.classList.add('account-check');
-      btn.appendChild(check);
-    }
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeAccountPopover();
-      if (popoverTargetSpaceId > 0) {
-        if (profile.id !== popoverCurrentProfileId) {
-          send('switchSpaceProfile', [popoverTargetSpaceId, profile.id]);
-        }
-      } else {
-        const newBtn = gridEl.querySelector<HTMLElement>('.new-space-btn');
-        send('prepareNewSpace', [profile.id]);
-        if (newBtn) {
-          zoomCardAndRun(newBtn, () => send('commitNewSpace'), 240);
-        } else {
-          send('commitNewSpace');
-        }
-      }
-    });
-    accountListEl.appendChild(btn);
-  }
-
-  accountPopover.classList.add('open');
-  accountPopover.setAttribute('aria-hidden', 'false');
-
-  const rect = anchor.getBoundingClientRect();
-  const popW = accountPopover.offsetWidth || 224;
-  const popH = accountPopover.offsetHeight || 160;
-  let left = rect.right - popW;
-  let top = rect.bottom + 8;
-  if (left < 12) {
-    left = 12;
-  }
-  if (left + popW > window.innerWidth - 12) {
-    left = window.innerWidth - popW - 12;
-  }
-  if (top + popH > window.innerHeight - 16) {
-    top = Math.max(12, rect.top - popH - 8);
-  }
-  accountPopover.style.left = `${Math.round(left)}px`;
-  accountPopover.style.top = `${Math.round(top)}px`;
-}
-
 function syncWindowAspect(): void {
   const vw = Math.max(320, window.innerWidth);
   const vh = Math.max(240, window.innerHeight);
@@ -244,7 +165,8 @@ function zoomCardAndRun(
     return;
   }
   zooming = true;
-  closeAccountPopover();
+  closeTabsPopover();
+  hideContextMenu();
 
   const rect = cardThumb.getBoundingClientRect();
   const vw = Math.max(1, window.innerWidth);
@@ -518,7 +440,6 @@ function moveSpaceToFront(spaceId: number): void {
 
 function openCardContextMenu(
     card: HTMLElement, space: SpaceEntry, x: number, y: number): void {
-  closeAccountPopover();
   closeTabsPopover();
   hideContextMenu();
 
@@ -571,6 +492,11 @@ function openCardContextMenu(
   items.push({
     label: '复制空间',
     action: () => send('duplicateSpace', [space.id]),
+  });
+
+  items.push({
+    label: space.detached ? '收回主舞台' : '在独立窗口并排打开',
+    action: () => send('toggleDetachedSpace', [space.id]),
   });
 
   const allSpaces = latestState.spaces || [];
@@ -680,7 +606,6 @@ function openTabsPopover(anchor: HTMLElement, space: SpaceEntry): void {
     closeTabsPopover();
     return;
   }
-  closeAccountPopover();
   hideContextMenu();
   closeTabsPopover();
 
@@ -827,7 +752,10 @@ function syncSpaceCard(
 
   card.classList.toggle('reorderable', sectionCount > 1);
   card.classList.toggle('current', isCurrent);
+  card.classList.toggle(
+      'kbd-focused', keyboardNavActive && space.id === focusedSpaceId);
   card.classList.toggle('pinned', space.pinned);
+  card.classList.toggle('detached', Boolean(space.detached));
   card.classList.toggle('agent-running', agentActive);
   card.classList.toggle('cleanable', cleanable);
 
@@ -895,12 +823,9 @@ function syncSpaceCard(
     }
   }
 
-  const profileName = card.querySelector<HTMLElement>('.card-profile-name');
-  if (profileName) {
-    const nextProfile = space.profileName || 'Default';
-    if (profileName.textContent !== nextProfile) {
-      profileName.textContent = nextProfile;
-    }
+  const detachedBadge = card.querySelector<HTMLElement>('.detached-badge');
+  if (detachedBadge) {
+    detachedBadge.hidden = !space.detached;
   }
 
   const subtitleEl = card.querySelector<HTMLElement>('.card-subtitle');
@@ -1052,22 +977,14 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   });
   titleGroup.appendChild(nameEl);
 
-  const profileBtn = document.createElement('button');
-  profileBtn.type = 'button';
-  profileBtn.className = 'card-profile-btn';
-  profileBtn.title = '切换此空间的账号（Profile）';
-  const profileName = document.createElement('span');
-  profileName.className = 'card-profile-name';
-  profileName.textContent = space.profileName || 'Default';
-  profileBtn.appendChild(profileName);
-  profileBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const cur = currentSpace();
-    openAccountPopover(profileBtn, cur.id, cur.profileId);
-  });
+  const detachedBadge = document.createElement('span');
+  detachedBadge.className = 'detached-badge';
+  detachedBadge.textContent = '并排';
+  detachedBadge.title = '独立并排窗口（右键可收回主舞台）';
+  detachedBadge.hidden = !space.detached;
 
   meta.appendChild(titleGroup);
-  meta.appendChild(profileBtn);
+  meta.appendChild(detachedBadge);
   card.appendChild(meta);
 
   const subtitleEl = document.createElement('div');
@@ -1081,37 +998,27 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   return card;
 }
 
-function buildNewSpaceCard(profileId = ''): HTMLElement {
+function buildNewSpaceCard(): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'new-space-card';
-  wrap.dataset['key'] = profileId ? `new:${profileId}` : 'new';
+  wrap.dataset['key'] = 'new';
 
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'new-space-btn';
-  btn.title = '新建空间';
+  btn.title = '在当前资料新建空间';
   btn.appendChild(createIcon('i-plus'));
   btn.addEventListener('click', () => {
     // Two-phase zero-flash creation: create & pre-warm the new Space window
     // directly behind the current window at t = 0 while the "+" card zooms,
     // then promote it atomically on landing!
-    send('prepareNewSpace', [profileId]);
+    send('prepareNewSpace', ['']);
     zoomCardAndRun(btn, () => {
       send('commitNewSpace');
     }, 240);
   });
 
-  const pickAcct = document.createElement('button');
-  pickAcct.type = 'button';
-  pickAcct.className = 'new-space-account-btn';
-  pickAcct.textContent = '切换账号新建';
-  pickAcct.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openAccountPopover(pickAcct, 0, '');
-  });
-
   wrap.appendChild(btn);
-  wrap.appendChild(pickAcct);
   return wrap;
 }
 
@@ -1487,8 +1394,8 @@ function installDragToReorder(): void {
       }
       s.active = true;
       isDragging = true;
-      closeAccountPopover();
       closeTabsPopover();
+      hideContextMenu();
       const startRect = s.card.getBoundingClientRect();
       s.grabOffsetX = s.startX - startRect.left;
       s.grabOffsetY = s.startY - startRect.top;
@@ -1567,7 +1474,7 @@ function installDragToReorder(): void {
       return;
     }
     if (target.closest(
-            '.card-circle-btn, .clean-close-btn, .tab-count-badge, .card-profile-btn, .card-name, [contenteditable="true"]')) {
+            '.card-circle-btn, .clean-close-btn, .tab-count-badge, .card-name, [contenteditable="true"]')) {
       return;
     }
 
@@ -1798,14 +1705,42 @@ function installPopoverTabDrag(): void {
 
 installPopoverTabDrag();
 
+function syncHeaderProfileInfo(state: SpacesState): void {
+  const name = (state.currentProfileName || '').trim();
+  if (name) {
+    profilePill.hidden = false;
+    profilePillName.textContent = name;
+    const cIdx = state.currentProfileColorIndex || 0;
+    profilePillDot.style.background =
+        ACCOUNT_COLORS[cIdx % ACCOUNT_COLORS.length] || '#2f7df0';
+  } else {
+    profilePill.hidden = true;
+  }
+
+  const others = state.otherProfilesRunning || [];
+  if (others.length === 0) {
+    otherRunningPill.hidden = true;
+    otherRunningPill.dataset['profileId'] = '';
+    return;
+  }
+  const totalRunning = others.reduce((sum, o) => sum + (o.runningCount || 0), 0);
+  const target = others[0]!;
+  otherRunningPill.hidden = false;
+  otherRunningPill.dataset['profileId'] = target.profileId;
+  otherRunningPill.textContent = others.length === 1
+      ? `${target.profileName} · ${totalRunning} 运行中 ↗`
+      : `其他资料 · ${totalRunning} 运行中 ↗`;
+  otherRunningPill.title = '点击切换到正在运行任务的资料窗口';
+}
+
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
   const spaces = state.spaces || [];
-  const profiles = state.profiles || [];
   liveSpaceById.clear();
   for (const s of spaces) {
     liveSpaceById.set(s.id, s);
   }
+  syncHeaderProfileInfo(state);
   syncFilterBar(spaces);
   const visibleSpaces = spaces.filter(matchesSpaceFilter);
   countEl.textContent = isFiltered()
@@ -1841,13 +1776,6 @@ function paintSpaces(
     }
   }
 
-  const existingSections = new Map<string, HTMLElement>();
-  for (const sec of gridEl.querySelectorAll<HTMLElement>('.profile-section')) {
-    const key = sec.dataset['sectionProfile'];
-    if (key !== undefined) {
-      existingSections.set(key, sec);
-    }
-  }
   const existingCards = new Map<string, HTMLElement>();
   for (const card of gridEl.querySelectorAll<HTMLElement>('.card')) {
     const id = card.dataset['id'];
@@ -1855,176 +1783,36 @@ function paintSpaces(
       existingCards.set(id, card);
     }
   }
-  const existingNewCards = new Map<string, HTMLElement>();
-  for (const nc of gridEl.querySelectorAll<HTMLElement>('.new-space-card')) {
-    const key = nc.dataset['key'];
-    if (key) {
-      existingNewCards.set(key, nc);
-    }
-  }
-
-  const distinctPids = new Set(spaces.map((s) => s.profileId).filter(Boolean));
-  const useProfileSections = profiles.length > 1 || distinctPids.size > 1;
-
-  interface SectionModel {
-    key: string;
-    profileId: string;
-    name: string;
-    colorIndex: number;
-    spaces: SpaceEntry[];
-    showHeader: boolean;
-    showNewCard: boolean;
-  }
-  const sections: SectionModel[] = [];
-
-  if (!useProfileSections) {
-    sections.push({
-      key: '__flat__',
-      profileId: '',
-      name: '',
-      colorIndex: 0,
-      spaces: visibleSpaces,
-      showHeader: false,
-      showNewCard: !isFiltered(),
-    });
-  } else {
-    const orderedProfiles: ProfileEntry[] = [...profiles];
-    const knownIds = new Set(orderedProfiles.map((p) => p.id));
-    for (const s of spaces) {
-      if (s.profileId && !knownIds.has(s.profileId)) {
-        knownIds.add(s.profileId);
-        orderedProfiles.push({
-          id: s.profileId,
-          name: s.profileName || s.profileId,
-          isDefault: false,
-          colorIndex: orderedProfiles.length,
-        });
-      }
-    }
-    for (const p of orderedProfiles) {
-      const secSpaces = visibleSpaces.filter((s) => s.profileId === p.id);
-      if (isFiltered() && secSpaces.length === 0) {
-        continue;
-      }
-      sections.push({
-        key: p.id,
-        profileId: p.id,
-        name: p.name || p.id,
-        colorIndex: p.colorIndex,
-        spaces: secSpaces,
-        showHeader: true,
-        showNewCard: !isFiltered(),
-      });
-    }
-  }
+  const existingNewCard =
+      gridEl.querySelector<HTMLElement>('.new-space-card[data-key="new"]');
 
   const keepCardIds = new Set<string>();
-  const keepNewKeys = new Set<string>();
-  const keepSectionKeys = new Set<string>();
-  const desiredSectionNodes: HTMLElement[] = [];
-
-  for (const sec of sections) {
-    keepSectionKeys.add(sec.key);
-    let secEl = existingSections.get(sec.key);
-    if (!secEl) {
-      secEl = document.createElement('section');
-      secEl.className = 'profile-section';
-      secEl.dataset['sectionProfile'] = sec.key;
-
-      const header = document.createElement('div');
-      header.className = 'profile-section-header';
-      const dot = document.createElement('span');
-      dot.className = 'profile-section-dot';
-      const nameEl = document.createElement('span');
-      nameEl.className = 'profile-section-name';
-      const metaEl = document.createElement('span');
-      metaEl.className = 'profile-section-meta';
-      header.appendChild(dot);
-      header.appendChild(nameEl);
-      header.appendChild(metaEl);
-
-      const innerGrid = document.createElement('div');
-      innerGrid.className = 'grid';
-
-      secEl.appendChild(header);
-      secEl.appendChild(innerGrid);
-    }
-
-    const headerEl =
-        secEl.querySelector<HTMLElement>('.profile-section-header');
-    if (headerEl) {
-      headerEl.hidden = !sec.showHeader;
-      if (sec.showHeader) {
-        const dotEl =
-            headerEl.querySelector<HTMLElement>('.profile-section-dot');
-        if (dotEl) {
-          dotEl.style.background =
-              ACCOUNT_COLORS[sec.colorIndex % ACCOUNT_COLORS.length] || '#2f7df0';
-        }
-        const nameEl =
-            headerEl.querySelector<HTMLElement>('.profile-section-name');
-        if (nameEl && nameEl.textContent !== sec.name) {
-          nameEl.textContent = sec.name;
-        }
-        const metaEl =
-            headerEl.querySelector<HTMLElement>('.profile-section-meta');
-        const metaText = `${sec.spaces.length} 个空间 · 独立数据环境`;
-        if (metaEl && metaEl.textContent !== metaText) {
-          metaEl.textContent = metaText;
-        }
+  const desiredChildren: HTMLElement[] = [];
+  for (const space of visibleSpaces) {
+    const idKey = String(space.id);
+    keepCardIds.add(idKey);
+    let card = existingCards.get(idKey);
+    if (card) {
+      card.classList.remove('leaving');
+      syncSpaceCard(card, space, state, visibleSpaces.length);
+    } else {
+      card = buildSpaceCard(space, state);
+      if (visibleSpaces.length <= 1) {
+        card.classList.remove('reorderable');
       }
     }
-
-    const innerGrid = secEl.querySelector<HTMLElement>('.grid')!;
-    const desiredChildren: HTMLElement[] = [];
-    for (const space of sec.spaces) {
-      const idKey = String(space.id);
-      keepCardIds.add(idKey);
-      let card = existingCards.get(idKey);
-      if (card) {
-        card.classList.remove('leaving');
-        syncSpaceCard(card, space, state, sec.spaces.length);
-      } else {
-        card = buildSpaceCard(space, state);
-        if (sec.spaces.length <= 1) {
-          card.classList.remove('reorderable');
-        }
-      }
-      desiredChildren.push(card);
-    }
-    if (sec.showNewCard) {
-      const newKey = sec.profileId ? `new:${sec.profileId}` : 'new';
-      keepNewKeys.add(newKey);
-      let newCard = existingNewCards.get(newKey);
-      if (!newCard) {
-        newCard = buildNewSpaceCard(sec.profileId);
-      }
-      desiredChildren.push(newCard);
-    }
-
-    for (let i = 0; i < desiredChildren.length; i += 1) {
-      const desired = desiredChildren[i]!;
-      const curAt = innerGrid.children[i] as HTMLElement | undefined;
-      if (curAt !== desired) {
-        innerGrid.insertBefore(desired, curAt || null);
-      }
-    }
-    desiredSectionNodes.push(secEl);
+    desiredChildren.push(card);
+  }
+  if (!isFiltered()) {
+    const newCard = existingNewCard || buildNewSpaceCard();
+    desiredChildren.push(newCard);
+  } else if (existingNewCard) {
+    existingNewCard.remove();
   }
 
   for (const [idKey, card] of existingCards) {
     if (!keepCardIds.has(idKey)) {
       card.remove();
-    }
-  }
-  for (const [newKey, nc] of existingNewCards) {
-    if (!keepNewKeys.has(newKey)) {
-      nc.remove();
-    }
-  }
-  for (const [secKey, secEl] of existingSections) {
-    if (!keepSectionKeys.has(secKey)) {
-      secEl.remove();
     }
   }
 
@@ -2034,8 +1822,8 @@ function paintSpaces(
 
   // Reconcile DOM order without detaching already-in-place nodes so CSS
   // animations (agent-running aurora, crossfade) never reset or flicker.
-  for (let i = 0; i < desiredSectionNodes.length; i += 1) {
-    const desired = desiredSectionNodes[i]!;
+  for (let i = 0; i < desiredChildren.length; i += 1) {
+    const desired = desiredChildren[i]!;
     const currentAtIndex = gridEl.children[i] as HTMLElement | undefined;
     if (currentAtIndex !== desired) {
       gridEl.insertBefore(desired, currentAtIndex || null);
@@ -2165,28 +1953,25 @@ cleanBtn.addEventListener('click', () => {
   send('closeSpaces', [false]);
 });
 
-accountAddBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  accountCreateRow.classList.add('editing');
-  accountNameInput.focus();
+document.addEventListener('pointerdown', () => {
+  if (keyboardNavActive) {
+    keyboardNavActive = false;
+    for (const c of gridEl.querySelectorAll<HTMLElement>('.card.kbd-focused')) {
+      c.classList.remove('kbd-focused');
+    }
+  }
 });
 
-accountCreateForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const name = accountNameInput.value.trim();
-  if (!name) {
-    return;
+otherRunningPill.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pid = otherRunningPill.dataset['profileId'] || '';
+  if (pid) {
+    send('focusProfileWindow', [pid]);
   }
-  const targetId = popoverTargetSpaceId;
-  closeAccountPopover();
-  send('createAccount', [targetId, name]);
 });
 
 document.addEventListener('click', (e) => {
   const target = e.target as HTMLElement | null;
-  if (!target?.closest('#accountPopover')) {
-    closeAccountPopover();
-  }
   if (!target?.closest('#cardContextMenu')) {
     hideContextMenu();
   }
@@ -2218,7 +2003,7 @@ spaceSearchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         firstThumb.click();
       } else {
-        firstThumb.focus();
+        setKeyboardFocusThumb(firstThumb, true);
       }
     }
   }
@@ -2237,13 +2022,6 @@ emptyResetBtn.addEventListener('click', () => {
   activeFilter = 'all';
   filterChipsSignature = '';
   paintSpaces(latestState, null);
-});
-
-newProfileBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  openAccountPopover(newProfileBtn, 0, '');
-  accountCreateRow.classList.add('editing');
-  accountNameInput.focus();
 });
 
 undoToastBtn.addEventListener('click', () => {
@@ -2269,6 +2047,49 @@ document.getElementById('cycleSpaceBtn')?.addEventListener('click', () => {
   send('cycleSpace');
 });
 
+function setKeyboardFocusThumb(thumb: HTMLElement, showRing: boolean): void {
+  const card = thumb.closest<HTMLElement>('.card');
+  const nextId = Number(card?.dataset['id'] || 0);
+  focusedSpaceId = nextId;
+  keyboardNavActive = showRing;
+  for (const prev of gridEl.querySelectorAll<HTMLElement>('.card.kbd-focused')) {
+    if (prev !== card) {
+      prev.classList.remove('kbd-focused');
+    }
+  }
+  if (card) {
+    card.classList.toggle('kbd-focused', showRing);
+  }
+  thumb.focus({preventScroll: false});
+  thumb.scrollIntoView({block: 'nearest'});
+}
+
+function triggerCreateNewSpace(): void {
+  const newBtn = gridEl.querySelector<HTMLElement>('.new-space-btn');
+  send('prepareNewSpace', ['']);
+  if (newBtn) {
+    zoomCardAndRun(newBtn, () => send('commitNewSpace'), 240);
+  } else {
+    send('commitNewSpace');
+  }
+}
+
+function selectSpaceAtIndex(index: number): void {
+  if (index < 0) {
+    return;
+  }
+  const thumbs =
+      Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
+  const targetThumb = thumbs[index];
+  if (targetThumb) {
+    const curId = Number(
+        targetThumb.closest<HTMLElement>('.card')?.dataset['id'] || 0);
+    if (curId > 0) {
+      openSpaceWithZoom(targetThumb, curId);
+    }
+  }
+}
+
 function moveThumbFocus(key: string): void {
   const thumbs = Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
   if (thumbs.length === 0) {
@@ -2276,25 +2097,26 @@ function moveThumbFocus(key: string): void {
   }
   const active = document.activeElement as HTMLElement | null;
   let idx = active ? thumbs.indexOf(active) : -1;
+  if (idx < 0 && focusedSpaceId > 0) {
+    const byFocused = gridEl.querySelector<HTMLElement>(
+        `.card[data-id="${focusedSpaceId}"] .thumb`);
+    idx = byFocused ? thumbs.indexOf(byFocused) : -1;
+  }
   if (idx < 0) {
     const currentThumb =
         gridEl.querySelector<HTMLElement>('.card.current .thumb');
     idx = currentThumb ? thumbs.indexOf(currentThumb) : -1;
-    const fallback = idx >= 0 ? thumbs[idx]! : thumbs[0]!;
-    fallback.focus();
-    fallback.scrollIntoView({block: 'nearest'});
+  }
+  if (idx < 0) {
+    setKeyboardFocusThumb(thumbs[0]!, true);
     return;
   }
   if (key === 'ArrowLeft') {
-    const next = thumbs[Math.max(0, idx - 1)]!;
-    next.focus();
-    next.scrollIntoView({block: 'nearest'});
+    setKeyboardFocusThumb(thumbs[Math.max(0, idx - 1)]!, true);
     return;
   }
   if (key === 'ArrowRight') {
-    const next = thumbs[Math.min(thumbs.length - 1, idx + 1)]!;
-    next.focus();
-    next.scrollIntoView({block: 'nearest'});
+    setKeyboardFocusThumb(thumbs[Math.min(thumbs.length - 1, idx + 1)]!, true);
     return;
   }
   const curRect = thumbs[idx]!.getBoundingClientRect();
@@ -2321,8 +2143,34 @@ function moveThumbFocus(key: string): void {
     }
   }
   if (best) {
-    best.focus();
-    best.scrollIntoView({block: 'nearest'});
+    setKeyboardFocusThumb(best, true);
+  } else if (keyboardNavActive) {
+    setKeyboardFocusThumb(thumbs[idx]!, true);
+  }
+}
+
+function handleSpacesCommand(command: string, arg: number): void {
+  if (command === 'selectIndex') {
+    selectSpaceAtIndex(arg);
+  } else if (command === 'focusSearch') {
+    spaceSearchInput.focus();
+    spaceSearchInput.select();
+  } else if (command === 'newSpace') {
+    triggerCreateNewSpace();
+  }
+}
+
+function onSpacesOverviewShown(): void {
+  keyboardNavActive = false;
+  focusedSpaceId = latestState.currentSpaceId || 0;
+  for (const prev of gridEl.querySelectorAll<HTMLElement>('.card.kbd-focused')) {
+    prev.classList.remove('kbd-focused');
+  }
+  const startThumb =
+      gridEl.querySelector<HTMLElement>('.card.current .thumb') ||
+      gridEl.querySelector<HTMLElement>('.card .thumb');
+  if (startThumb) {
+    setKeyboardFocusThumb(startThumb, false);
   }
 }
 
@@ -2337,14 +2185,22 @@ document.addEventListener('keydown', (event) => {
   if (active?.isContentEditable || active?.tagName === 'INPUT') {
     return;
   }
-  if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
+  if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    spaceSearchInput.focus();
+    spaceSearchInput.select();
+    return;
+  }
+  if (((event.metaKey || event.ctrlKey || event.altKey) &&
+       !event.shiftKey && /^[1-9]$/.test(event.key)) ||
+      (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+       /^[1-9]$/.test(event.key))) {
     const index = Number(event.key) - 1;
     const thumbs =
         Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));
-    const targetThumb = thumbs[index];
-    if (targetThumb) {
+    if (thumbs[index]) {
       event.preventDefault();
-      targetThumb.click();
+      selectSpaceAtIndex(index);
     }
     return;
   }
@@ -2355,6 +2211,21 @@ document.addEventListener('keydown', (event) => {
     moveThumbFocus(event.key);
     return;
   }
+  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey &&
+      !event.altKey && !active?.closest('button, a')) {
+    const targetThumb =
+        gridEl.querySelector<HTMLElement>('.card.kbd-focused .thumb') ||
+        (focusedSpaceId > 0
+             ? gridEl.querySelector<HTMLElement>(
+                   `.card[data-id="${focusedSpaceId}"] .thumb`)
+             : null) ||
+        gridEl.querySelector<HTMLElement>('.card.current .thumb');
+    if (targetThumb) {
+      event.preventDefault();
+      targetThumb.click();
+    }
+    return;
+  }
   if (event.key === 'Escape') {
     if (tabsPopover.classList.contains('open')) {
       closeTabsPopover();
@@ -2362,10 +2233,6 @@ document.addEventListener('keydown', (event) => {
     }
     if (cardContextMenu.classList.contains('open')) {
       hideContextMenu();
-      return;
-    }
-    if (accountPopover.classList.contains('open')) {
-      closeAccountPopover();
       return;
     }
     if (isFiltered()) {
@@ -2386,21 +2253,19 @@ document.addEventListener('keydown', (event) => {
   } else if (event.altKey && event.code === 'KeyS') {
     event.preventDefault();
     send('cycleSpace');
-  } else if ((event.metaKey || event.ctrlKey) &&
-             event.key.toLowerCase() === 'n') {
+  } else if (((event.metaKey || event.ctrlKey) &&
+              event.key.toLowerCase() === 'n') ||
+             (!event.metaKey && !event.ctrlKey && !event.altKey &&
+              event.key.toLowerCase() === 'n')) {
     event.preventDefault();
-    const newBtn = gridEl.querySelector<HTMLElement>('.new-space-btn');
-    send('prepareNewSpace', ['']);
-    if (newBtn) {
-      zoomCardAndRun(newBtn, () => send('commitNewSpace'), 240);
-    } else {
-      send('commitNewSpace');
-    }
+    triggerCreateNewSpace();
   }
 });
 
 window.setSpacesState = render;
 window.setSpaceThumbnail = updateThumbnail;
+window.onSpacesOverviewShown = onSpacesOverviewShown;
+window.handleSpacesCommand = handleSpacesCommand;
 
 if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', () => send('spacesReady'));

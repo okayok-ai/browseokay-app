@@ -52,20 +52,31 @@ void EnsureKeyMonitorInstalled() {
     const bool has_cmd = (mods & NSEventModifierFlagCommand) != 0;
     const bool has_opt = (mods & NSEventModifierFlagOption) != 0;
     const bool has_ctrl = (mods & NSEventModifierFlagControl) != 0;
+    const bool has_shift = (mods & NSEventModifierFlagShift) != 0;
     // Allow essential macOS app/window shortcuts: Cmd+Q, Cmd+W, Cmd+H, Cmd+M.
-    if (has_cmd && !has_ctrl &&
+    if (has_cmd && !has_ctrl && !has_opt && !has_shift &&
         ([chars isEqualToString:@"q"] || [chars isEqualToString:@"w"] ||
          [chars isEqualToString:@"h"] || [chars isEqualToString:@"m"])) {
       return event;
     }
-    // Allow Option+S (Spaces manager toggle, keyCode 1 = kVK_ANSI_S).
-    if (has_opt && !has_cmd && !has_ctrl &&
+    // Allow Cmd+Shift+S (Spaces manager toggle, keyCode 1 = kVK_ANSI_S).
+    if (has_cmd && has_shift && !has_ctrl && !has_opt &&
         ([event keyCode] == 1 || [chars isEqualToString:@"s"])) {
       return event;
     }
     // Allow Option+Tab / Option+Shift+Tab (switch between Spaces).
     if (has_opt && !has_cmd && !has_ctrl && [event keyCode] == 48) {
       return event;
+    }
+    // Allow Option+1..9 (direct Space jump, ANSI 1..9 & keypad 1..9).
+    if (has_opt && !has_cmd && !has_ctrl && !has_shift) {
+      const unsigned short kc = [event keyCode];
+      if (kc == 18 || kc == 19 || kc == 20 || kc == 21 || kc == 23 ||
+          kc == 22 || kc == 26 || kc == 28 || kc == 25 || kc == 83 ||
+          kc == 84 || kc == 85 || kc == 86 || kc == 87 || kc == 88 ||
+          kc == 89 || kc == 91 || kc == 92) {
+        return event;
+      }
     }
     if ([event type] == NSEventTypeKeyDown && ![event isARepeat] &&
         it->second) {
