@@ -2,9 +2,10 @@
 
 #include "chrome/browser/browseokay/space/space_service.h"
 
-#include <utility>
-
+#include <algorithm>
 #include <cmath>
+#include <unordered_set>
+#include <utility>
 
 #include "base/base64.h"
 #include "base/environment.h"
@@ -230,15 +231,36 @@ Space* SpaceService::FindSpaceByBrowser(BrowserWindowInterface* browser) {
   return nullptr;
 }
 
-std::vector<SpaceCardSnapshot> SpaceService::SpaceCardSnapshots() const {
-  const_cast<SpaceService*>(this)->EnsureClosedSpacesLoaded();
-  std::vector<SpaceCardSnapshot> cards;
-  cards.reserve(spaces_.size());
-  for (const auto& [id, space] : spaces_) {
-    if (!space) {
-      continue;
+std::vector<int> SpaceService::OrderedVisibleSpaceIds() const {
+  auto* self = const_cast<SpaceService*>(this);
+  self->EnsureClosedSpacesLoaded();
+  self->EnsureSpaceOrderLoaded();
+  std::vector<int> ids;
+  ids.reserve(spaces_.size());
+  std::unordered_set<int> seen;
+  for (int id : space_order_) {
+    const Space* space = FindSpace(id);
+    if (space && (space->browser() || space->is_pinned()) &&
+        seen.insert(id).second) {
+      ids.push_back(id);
     }
-    if (!space->browser() && !space->is_pinned()) {
+  }
+  for (const auto& [id, space] : spaces_) {
+    if (space && (space->browser() || space->is_pinned()) &&
+        seen.insert(id).second) {
+      ids.push_back(id);
+    }
+  }
+  return ids;
+}
+
+std::vector<SpaceCardSnapshot> SpaceService::SpaceCardSnapshots() const {
+  std::vector<SpaceCardSnapshot> cards;
+  const std::vector<int> ids = OrderedVisibleSpaceIds();
+  cards.reserve(ids.size());
+  for (int id : ids) {
+    const Space* space = FindSpace(id);
+    if (!space) {
       continue;
     }
     SpaceCardSnapshot card;
@@ -1314,6 +1336,7 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
     DeletePrivateDownloadDirectory(*space);
     RemoveClosedRecord(*space);
     spaces_.erase(id);
+    EraseSpaceFromOrder(id);
   }
   NotifySpacesChanged();
 
@@ -1410,6 +1433,7 @@ Space* SpaceService::RegisterSpace(int id,
   if (id >= next_id_) {
     next_id_ = id + 1;
   }
+  AppendSpaceToOrder(id);
   PersistSpace(*raw);
   if (browser && browser->GetProfile()) {
     AssignPrivateDownloadDirectory(*raw, browser->GetProfile()->GetPath());
@@ -1936,6 +1960,7 @@ base::Value SpaceService::CloseTaskSpace(
   if (after) {
     DeletePrivateDownloadDirectory(*after);
     spaces_.erase(id);
+    EraseSpaceFromOrder(id);
   }
   return base::Value(msg);
 }
@@ -2268,6 +2293,7 @@ base::Value SpaceService::DeleteSpaces(const base::DictValue& options) {
       DeletePrivateDownloadDirectory(*still);
       RemoveClosedRecord(*still);
       spaces_.erase(id);
+      EraseSpaceFromOrder(id);
     }
     deleted.Append(id);
   }
@@ -2378,6 +2404,94 @@ bool SpaceService::RenameSpace(int id, const std::string& name) {
   return true;
 }
 
+void SpaceService::EnsureSpaceOrderLoaded() {
+  if (space_order_loaded_) {
+    return;
+  }
+  if (!g_browser_process || !g_browser_process->local_state()) {
+    return;
+  }
+  PrefService* local_state = g_browser_process->local_state();
+  if (!local_state->FindPreference(kSpaceOrderPref)) {
+    return;
+  }
+  space_order_loaded_ = true;
+  space_order_.clear();
+  std::unordered_set<int> seen;
+  for (const base::Value& item : local_state->GetList(kSpaceOrderPref)) {
+    if (item.is_int()) {
+      const int id = item.GetInt();
+      if (id > 0 && seen.insert(id).second) {
+        space_order_.push_back(id);
+      }
+    }
+  }
+}
+
+void SpaceService::PersistSpaceOrder() {
+  if (!g_browser_process || !g_browser_process->local_state()) {
+    return;
+  }
+  PrefService* local_state = g_browser_process->local_state();
+  if (!local_state->FindPreference(kSpaceOrderPref)) {
+    return;
+  }
+  base::ListValue list;
+  for (int id : space_order_) {
+    list.Append(id);
+  }
+  local_state->SetList(kSpaceOrderPref, std::move(list));
+}
+
+void SpaceService::AppendSpaceToOrder(int id) {
+  if (id <= 0) {
+    return;
+  }
+  EnsureSpaceOrderLoaded();
+  if (std::ranges::find(space_order_, id) != space_order_.end()) {
+    return;
+  }
+  space_order_.push_back(id);
+  PersistSpaceOrder();
+}
+
+void SpaceService::EraseSpaceFromOrder(int id) {
+  EnsureSpaceOrderLoaded();
+  if (std::erase(space_order_, id) > 0) {
+    PersistSpaceOrder();
+  }
+}
+
+bool SpaceService::ReorderSpaces(const std::vector<int>& ordered_ids) {
+  EnsureClosedSpacesLoaded();
+  EnsureSpaceOrderLoaded();
+  std::vector<int> next_order;
+  next_order.reserve(spaces_.size());
+  std::unordered_set<int> seen;
+  for (int id : ordered_ids) {
+    if (id > 0 && FindSpace(id) && seen.insert(id).second) {
+      next_order.push_back(id);
+    }
+  }
+  for (int id : space_order_) {
+    if (id > 0 && FindSpace(id) && seen.insert(id).second) {
+      next_order.push_back(id);
+    }
+  }
+  for (const auto& [id, space] : spaces_) {
+    if (id > 0 && space && seen.insert(id).second) {
+      next_order.push_back(id);
+    }
+  }
+  if (next_order == space_order_) {
+    return false;
+  }
+  space_order_ = std::move(next_order);
+  PersistSpaceOrder();
+  NotifySpacesChanged();
+  return true;
+}
+
 void SpaceService::CloseSpaces(bool task_only,
                                BrowserWindowInterface* keep_open) {
   EnsureClosedSpacesLoaded();
@@ -2425,12 +2539,7 @@ void SpaceService::CycleSpace(BrowserWindowInterface* current, bool forward) {
   if (current) {
     EnsureBrowserIsSpace(current);
   }
-  std::vector<int> ids;
-  for (const auto& [id, space] : spaces_) {
-    if (space && (space->browser() || space->is_pinned())) {
-      ids.push_back(id);
-    }
-  }
+  std::vector<int> ids = OrderedVisibleSpaceIds();
   if (ids.empty()) {
     return;
   }

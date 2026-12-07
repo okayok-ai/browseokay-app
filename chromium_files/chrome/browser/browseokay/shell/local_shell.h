@@ -67,6 +67,7 @@ inline constexpr char kUpdatePromptedVersionPref[] =
 inline constexpr char kOnboardingCompletedPref[] =
     "browseokay.onboarding.completed";
 inline constexpr char kClosedSpacesPref[] = "browseokay.closed_spaces";
+inline constexpr char kSpaceOrderPref[] = "browseokay.space_order";
 
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry);
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry);

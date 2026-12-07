@@ -55,6 +55,7 @@ const ACCOUNT_COLORS = [
 
 const stageEl = document.getElementById('stage') as HTMLElement;
 const backdropEl = document.getElementById('backdropLayer') as HTMLElement;
+const canvasEl = document.querySelector<HTMLElement>('.canvas');
 const gridEl = document.getElementById('grid') as HTMLElement;
 const countEl = document.getElementById('spaceCount') as HTMLElement;
 const cleanWrap = document.getElementById('cleanWrap') as HTMLElement;
@@ -74,8 +75,13 @@ const zoomLayer = document.getElementById('zoomLayer') as HTMLElement;
 
 const thumbnails = new Map<number, string>();
 const LEAVE_MS = 260;
+const DRAG_THRESHOLD_PX = 7;
+const activeFlipAnims = new WeakMap<HTMLElement, Animation>();
 let latestState: SpacesState = {spaces: [], profiles: [], currentSpaceId: 0};
+let pendingDragState: SpacesState | null = null;
 let zooming = false;
+let isDragging = false;
+let suppressClickUntil = 0;
 let leaveTimer = 0;
 let leaveStarted = 0;
 let leaveFlip: Map<string, DOMRect> | null = null;
@@ -256,6 +262,7 @@ function applyThumbnailToCard(card: HTMLElement, dataUrl: string): void {
   const img = document.createElement('img');
   img.className = 'thumb-img';
   img.alt = '';
+  img.draggable = false;
   img.src = dataUrl;
   thumb.prepend(img);
 }
@@ -329,6 +336,9 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   const card = document.createElement('div');
   card.className = 'card';
   card.dataset['id'] = String(space.id);
+  if ((state.spaces || []).length > 1) {
+    card.classList.add('reorderable');
+  }
   if (isCurrent) {
     card.classList.add('current');
   }
@@ -346,6 +356,9 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   thumb.type = 'button';
   thumb.className = 'thumb';
   thumb.addEventListener('click', () => {
+    if (isDragging || Date.now() < suppressClickUntil) {
+      return;
+    }
     // Pre-warm the target Space window directly behind the current window at
     // t = 0 so it finishes Retina compositing during the 190ms zoom animation!
     if (!isCurrent) {
@@ -366,6 +379,7 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
     const img = document.createElement('img');
     img.className = 'thumb-img';
     img.alt = '';
+    img.draggable = false;
     img.src = cachedThumb;
     thumb.appendChild(img);
   } else {
@@ -577,14 +591,461 @@ function playFlip(prev: Map<string, DOMRect>): void {
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
       continue;
     }
-    node.animate(
+    activeFlipAnims.get(node)?.cancel();
+    const anim = node.animate(
         [
           {transform: `translate(${dx}px, ${dy}px)`},
           {transform: 'translate(0, 0)'},
         ],
-        {duration: 320, easing: 'cubic-bezier(.22, 1, .36, 1)'});
+        {duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)'});
+    activeFlipAnims.set(node, anim);
   }
 }
+
+function currentCardOrderIds(): number[] {
+  const ids: number[] = [];
+  for (const card of gridEl.querySelectorAll<HTMLElement>('.card')) {
+    const id = Number(card.dataset['id'] || 0);
+    if (id > 0) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function sameIdOrder(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function commitLocalAndRemoteOrder(newIds: number[]): void {
+  const byId = new Map<number, SpaceEntry>();
+  for (const s of latestState.spaces || []) {
+    byId.set(s.id, s);
+  }
+  const reordered: SpaceEntry[] = [];
+  for (const id of newIds) {
+    const s = byId.get(id);
+    if (s) {
+      reordered.push(s);
+      byId.delete(id);
+    }
+  }
+  for (const s of byId.values()) {
+    reordered.push(s);
+  }
+  latestState = {...latestState, spaces: reordered};
+  send('reorderSpaces', [newIds]);
+}
+
+function installDragToReorder(): void {
+  interface DragSession {
+    pointerId: number;
+    card: HTMLElement;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastClientY: number;
+    active: boolean;
+    ghost: HTMLElement | null;
+    grabOffsetX: number;
+    grabOffsetY: number;
+    ghostWidth: number;
+    ghostHeight: number;
+    ghostX: number;
+    ghostY: number;
+    tiltDeg: number;
+    originalIds: number[];
+    autoScrollRaf: number;
+    finishing: boolean;
+  }
+
+  let session: DragSession | null = null;
+
+  const stopAutoScroll = (s: DragSession) => {
+    if (s.autoScrollRaf) {
+      cancelAnimationFrame(s.autoScrollRaf);
+      s.autoScrollRaf = 0;
+    }
+  };
+
+  const renderGhostTransform = (s: DragSession, x: number, y: number, tilt: number) => {
+    if (!s.ghost) {
+      return;
+    }
+    s.ghostX = x;
+    s.ghostY = y;
+    s.tiltDeg = tilt;
+    s.ghost.style.transform =
+        `translate3d(${x}px, ${y}px, 0) scale(1.045) rotate(${tilt.toFixed(2)}deg)`;
+  };
+
+  const restoreOriginalOrderWithFlip = (originalIds: number[]) => {
+    const cards = Array.from(gridEl.querySelectorAll<HTMLElement>('.card'));
+    const byId = new Map<number, HTMLElement>();
+    const before = new Map<string, DOMRect>();
+    for (const c of cards) {
+      const id = Number(c.dataset['id'] || 0);
+      if (id > 0) {
+        byId.set(id, c);
+        if (!c.classList.contains('drag-placeholder')) {
+          before.set(String(id), c.getBoundingClientRect());
+        }
+      }
+    }
+    const newSpaceCard = gridEl.querySelector<HTMLElement>('.new-space-card');
+    for (const id of originalIds) {
+      const node = byId.get(id);
+      if (node) {
+        if (newSpaceCard) {
+          gridEl.insertBefore(node, newSpaceCard);
+        } else {
+          gridEl.appendChild(node);
+        }
+      }
+    }
+    playFlip(before);
+  };
+
+  const trySwapAtPoint = (s: DragSession) => {
+    const ghostCx = s.ghostX + s.ghostWidth * 0.5;
+    const ghostCy = s.ghostY + s.ghostHeight * 0.5;
+    const gridRect = gridEl.getBoundingClientRect();
+    const gx = ghostCx - gridRect.left;
+    const gy = ghostCy - gridRect.top;
+
+    const siblings = Array.from(
+        gridEl.querySelectorAll<HTMLElement>('.card:not(.drag-placeholder)'));
+    let hitTarget: HTMLElement | null = null;
+    for (const cand of siblings) {
+      const left = cand.offsetLeft;
+      const top = cand.offsetTop;
+      const w = cand.offsetWidth;
+      const h = cand.offsetHeight;
+      if (gx >= left + w * 0.1 && gx <= left + w * 0.9 &&
+          gy >= top + h * 0.1 && gy <= top + h * 0.9) {
+        hitTarget = cand;
+        break;
+      }
+    }
+    if (!hitTarget) {
+      return;
+    }
+
+    const before = new Map<string, DOMRect>();
+    for (const node of siblings) {
+      const key = layoutKey(node);
+      if (key) {
+        before.set(key, node.getBoundingClientRect());
+      }
+    }
+    const phBefore = s.card.getBoundingClientRect();
+    before.set(layoutKey(s.card), phBefore);
+
+    const isPlaceholderBeforeTarget =
+        (s.card.compareDocumentPosition(hitTarget) &
+         Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    if (isPlaceholderBeforeTarget) {
+      hitTarget.after(s.card);
+    } else {
+      hitTarget.before(s.card);
+    }
+
+    for (const node of siblings) {
+      const key = layoutKey(node);
+      const prevRect = before.get(key);
+      if (!prevRect) {
+        continue;
+      }
+      const nextRect = node.getBoundingClientRect();
+      const dx = prevRect.left - nextRect.left;
+      const dy = prevRect.top - nextRect.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+        continue;
+      }
+      activeFlipAnims.get(node)?.cancel();
+      const anim = node.animate(
+          [
+            {transform: `translate(${dx}px, ${dy}px)`},
+            {transform: 'translate(0, 0)'},
+          ],
+          {duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)'});
+      activeFlipAnims.set(node, anim);
+    }
+  };
+
+  const pumpAutoScroll = () => {
+    const s = session;
+    if (!s || !s.active || s.finishing || !canvasEl) {
+      if (s) {
+        s.autoScrollRaf = 0;
+      }
+      return;
+    }
+    const cRect = canvasEl.getBoundingClientRect();
+    let dy = 0;
+    const edge = 56;
+    if (s.lastClientY < cRect.top + edge) {
+      dy = -Math.ceil(((cRect.top + edge - s.lastClientY) / edge) * 14);
+    } else if (s.lastClientY > cRect.bottom - edge) {
+      dy = Math.ceil(((s.lastClientY - (cRect.bottom - edge)) / edge) * 14);
+    }
+    if (dy !== 0) {
+      const prevScroll = canvasEl.scrollTop;
+      canvasEl.scrollTop += dy;
+      if (canvasEl.scrollTop !== prevScroll) {
+        trySwapAtPoint(s);
+      }
+    }
+    s.autoScrollRaf = requestAnimationFrame(pumpAutoScroll);
+  };
+
+  const cleanupListeners = () => {
+    window.removeEventListener('pointermove', onPointerMove, true);
+    window.removeEventListener('pointerup', onPointerUp, true);
+    window.removeEventListener('pointercancel', onPointerCancel, true);
+    window.removeEventListener('keydown', onDragKeyDown, true);
+  };
+
+  const endDrag = (commit: boolean) => {
+    const s = session;
+    if (!s || s.finishing) {
+      return;
+    }
+    cleanupListeners();
+    stopAutoScroll(s);
+
+    if (!s.active) {
+      session = null;
+      return;
+    }
+
+    s.finishing = true;
+    suppressClickUntil = Date.now() + 280;
+
+    if (!commit) {
+      restoreOriginalOrderWithFlip(s.originalIds);
+    }
+
+    const destRect = s.card.getBoundingClientRect();
+    const newIds = currentCardOrderIds();
+    const orderChanged = commit && !sameIdOrder(newIds, s.originalIds);
+
+    let finalized = false;
+    const finalize = () => {
+      if (finalized) {
+        return;
+      }
+      finalized = true;
+      s.ghost?.remove();
+      s.card.classList.remove('drag-placeholder');
+      document.body.classList.remove('dragging-space');
+      try {
+        if (s.card.hasPointerCapture(s.pointerId)) {
+          s.card.releasePointerCapture(s.pointerId);
+        }
+      } catch {
+        // Ignore if capture already lost.
+      }
+      isDragging = false;
+      session = null;
+
+      if (orderChanged) {
+        commitLocalAndRemoteOrder(newIds);
+      }
+      if (pendingDragState) {
+        const nextState = pendingDragState;
+        pendingDragState = null;
+        if (!orderChanged) {
+          render(nextState);
+        }
+      }
+    };
+
+    if (s.ghost) {
+      const anim = s.ghost.animate(
+          [
+            {
+              transform: `translate3d(${s.ghostX}px, ${s.ghostY}px, 0) scale(1.045) rotate(${s.tiltDeg.toFixed(2)}deg)`,
+            },
+            {
+              transform: `translate3d(${destRect.left}px, ${destRect.top}px, 0) scale(1) rotate(0deg)`,
+            },
+          ],
+          {
+            duration: 180,
+            easing: 'cubic-bezier(.22, 1, .36, 1)',
+            fill: 'forwards',
+          });
+      anim.addEventListener('finish', finalize, {once: true});
+      window.setTimeout(finalize, 210);
+    } else {
+      finalize();
+    }
+  };
+
+  const onPointerMove = (e: PointerEvent) => {
+    const s = session;
+    if (!s || e.pointerId !== s.pointerId || s.finishing) {
+      return;
+    }
+    const dxStart = e.clientX - s.startX;
+    const dyStart = e.clientY - s.startY;
+    if (!s.active) {
+      if (Math.hypot(dxStart, dyStart) < DRAG_THRESHOLD_PX) {
+        return;
+      }
+      s.active = true;
+      isDragging = true;
+      closeAccountPopover();
+      const startRect = s.card.getBoundingClientRect();
+      s.grabOffsetX = s.startX - startRect.left;
+      s.grabOffsetY = s.startY - startRect.top;
+      s.ghostWidth = startRect.width;
+      s.ghostHeight = startRect.height;
+
+      const ghost = s.card.cloneNode(true) as HTMLElement;
+      ghost.classList.remove('current', 'reorderable', 'leaving');
+      ghost.classList.add('drag-ghost');
+      ghost.style.width = `${startRect.width}px`;
+      ghost.style.height = `${startRect.height}px`;
+      document.body.appendChild(ghost);
+      s.ghost = ghost;
+
+      s.card.classList.add('drag-placeholder');
+      document.body.classList.add('dragging-space');
+      try {
+        s.card.setPointerCapture(s.pointerId);
+      } catch {
+        // Synthetic test events may omit active pointer capture.
+      }
+      if (!s.autoScrollRaf) {
+        s.autoScrollRaf = requestAnimationFrame(pumpAutoScroll);
+      }
+    }
+
+    e.preventDefault();
+    const vx = e.clientX - s.lastX;
+    s.lastX = e.clientX;
+    s.lastClientY = e.clientY;
+    const targetTilt = Math.max(-2.2, Math.min(2.2, vx * 0.22));
+    const nextTilt = s.tiltDeg * 0.65 + targetTilt * 0.35;
+    renderGhostTransform(
+        s, e.clientX - s.grabOffsetX, e.clientY - s.grabOffsetY, nextTilt);
+    trySwapAtPoint(s);
+  };
+
+  const onPointerUp = (e: PointerEvent) => {
+    if (!session || e.pointerId !== session.pointerId) {
+      return;
+    }
+    endDrag(true);
+  };
+
+  const onPointerCancel = (e: PointerEvent) => {
+    if (!session || e.pointerId !== session.pointerId) {
+      return;
+    }
+    endDrag(false);
+  };
+
+  const onDragKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && session) {
+      e.preventDefault();
+      e.stopPropagation();
+      endDrag(false);
+    }
+  };
+
+  gridEl.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (e.button !== 0 || zooming || leaveTimer || isDragging || session ||
+        stageEl.classList.contains('clean-preview') ||
+        (latestState.spaces || []).length <= 1) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (!target) {
+      return;
+    }
+    const card = target.closest<HTMLElement>('.card');
+    if (!card || card.classList.contains('leaving')) {
+      return;
+    }
+    if (target.closest(
+            '.card-circle-btn, .clean-close-btn, .card-profile-btn, .card-name, [contenteditable="true"]')) {
+      return;
+    }
+
+    session = {
+      pointerId: e.pointerId,
+      card,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastClientY: e.clientY,
+      active: false,
+      ghost: null,
+      grabOffsetX: 0,
+      grabOffsetY: 0,
+      ghostWidth: 0,
+      ghostHeight: 0,
+      ghostX: 0,
+      ghostY: 0,
+      tiltDeg: 0,
+      originalIds: currentCardOrderIds(),
+      autoScrollRaf: 0,
+      finishing: false,
+    };
+
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerCancel, true);
+    window.addEventListener('keydown', onDragKeyDown, true);
+  });
+
+  // Keyboard Alt+ArrowLeft / Alt+ArrowRight reordering when a Space card is focused.
+  gridEl.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') ||
+        isDragging || zooming || leaveTimer) {
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.isContentEditable || active?.tagName === 'INPUT') {
+      return;
+    }
+    const card = active?.closest<HTMLElement>('.card');
+    if (!card) {
+      return;
+    }
+    const cards = Array.from(gridEl.querySelectorAll<HTMLElement>('.card'));
+    const idx = cards.indexOf(card);
+    const nextIdx = e.key === 'ArrowLeft' ? idx - 1 : idx + 1;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= cards.length) {
+      return;
+    }
+    e.preventDefault();
+    const before = captureLayout();
+    const partner = cards[nextIdx]!;
+    if (e.key === 'ArrowLeft') {
+      partner.before(card);
+    } else {
+      partner.after(card);
+    }
+    playFlip(before);
+    const focusThumb = card.querySelector<HTMLElement>('.thumb');
+    focusThumb?.focus();
+    commitLocalAndRemoteOrder(currentCardOrderIds());
+  });
+}
+
+installDragToReorder();
 
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
@@ -674,6 +1135,10 @@ function requestCloseSpace(card: HTMLElement, spaceId: number): void {
 }
 
 function render(state: SpacesState): void {
+  if (isDragging) {
+    pendingDragState = state;
+    return;
+  }
   latestState = state;
   if (zooming || leaveTimer) {
     return;

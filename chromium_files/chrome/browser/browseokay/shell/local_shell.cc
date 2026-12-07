@@ -211,6 +211,7 @@ void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kUpdateAvailablePref, false);
   registry->RegisterStringPref(kUpdatePromptedVersionPref, std::string());
   registry->RegisterBooleanPref(kOnboardingCompletedPref, false);
+  registry->RegisterListPref(kSpaceOrderPref);
 }
 
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {

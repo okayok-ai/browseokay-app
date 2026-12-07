@@ -115,6 +115,7 @@ class SpaceService {
   // Overview card / context menu entry point. Persists the pin bit.
   void SetPinned(int space_id, bool pinned);
   bool RenameSpace(int id, const std::string& name);
+  bool ReorderSpaces(const std::vector<int>& ordered_ids);
   // task_only false: close non-task, non-pinned windows. |keep_open| (the
   // window the user clicked from) stays; other visible windows do not.
   // task_only true: stop active tasks and close task windows, skip pinned.
@@ -269,6 +270,11 @@ class SpaceService {
                        BrowserWindowInterface* browser);
 
   void EnsureClosedSpacesLoaded();
+  void EnsureSpaceOrderLoaded();
+  void PersistSpaceOrder();
+  void AppendSpaceToOrder(int id);
+  void EraseSpaceFromOrder(int id);
+  std::vector<int> OrderedVisibleSpaceIds() const;
   void RememberClosedSpace(const Space& space);
   void RemoveClosedRecord(const Space& space);
   Profile* ProfileForSpace(const Space& space);
@@ -291,10 +297,12 @@ class SpaceService {
   int next_id_ = 1;
   bool close_prompt_open_ = false;
   bool closed_loaded_ = false;
+  bool space_order_loaded_ = false;
   int prepared_new_space_id_ = 0;
   bool commit_new_space_pending_ = false;
   raw_ptr<BrowserWindowInterface> prepared_new_space_from_ = nullptr;
   gfx::Rect active_stage_bounds_;
+  std::vector<int> space_order_;
   std::map<int, std::unique_ptr<Space>> spaces_;
   std::map<raw_ptr<BrowserWindowInterface>, raw_ptr<SpaceOverlayView>>
       browser_overlays_;

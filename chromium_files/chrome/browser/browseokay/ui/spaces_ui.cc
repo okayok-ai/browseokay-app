@@ -156,6 +156,10 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
         base::BindRepeating(&SpacesMessageHandler::HandleRenameSpace,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "reorderSpaces",
+        base::BindRepeating(&SpacesMessageHandler::HandleReorderSpaces,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "switchSpaceProfile",
         base::BindRepeating(&SpacesMessageHandler::HandleSwitchSpaceProfile,
                             base::Unretained(this)));
@@ -358,6 +362,19 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
         GetBrowser(),
         space_id > 0 ? std::optional<int>(space_id) : std::nullopt, name,
         /*reopen_overview=*/true);
+  }
+
+  void HandleReorderSpaces(const base::ListValue& args) {
+    if (args.empty() || !args[0].is_list()) {
+      return;
+    }
+    std::vector<int> ids;
+    for (const base::Value& val : args[0].GetList()) {
+      if (val.is_int() && val.GetInt() > 0) {
+        ids.push_back(val.GetInt());
+      }
+    }
+    SpaceService::GetInstance()->ReorderSpaces(ids);
   }
 
   void HandleCloseSpaces(const base::ListValue& args) {
