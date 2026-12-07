@@ -79,7 +79,7 @@ class BrowseokayAccountService {
                                    std::string email,
                                    std::string avatar_url,
                                    scoped_refptr<os_crypt_async::Encryptor> encryptor);
-  void OnHandoffResponse(Profile* profile,
+  void OnHandoffResponse(base::WeakPtr<Profile> profile,
                          std::unique_ptr<network::SimpleURLLoader> loader,
                          std::optional<std::string> body);
   void FetchSessionWithToken(Profile* profile,
@@ -94,8 +94,8 @@ class BrowseokayAccountService {
   void OnEncryptorForDecrypt(
       base::OnceCallback<void(std::string)> done,
       scoped_refptr<os_crypt_async::Encryptor> encryptor);
-  void DoRefreshWithToken(Profile* profile, std::string token);
-  void DoSignOutWithToken(Profile* profile, std::string token);
+  void DoRefreshWithToken(base::WeakPtr<Profile> profile, std::string token);
+  void DoSignOutWithToken(base::WeakPtr<Profile> profile, std::string token);
   void ClearStoredAccount(const std::string& error = std::string());
 
   bool busy_ = false;

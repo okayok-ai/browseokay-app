@@ -1,17 +1,19 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.html.ts b/chrome/browser/resources/settings/people_page/people_page.html.ts
-index b3303085acf69..4fbbf30d7bbfe 100644
+index b3303085acf69..5c61e26862db0 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
-@@ -119,11 +119,70 @@ export function getHtml(this: SettingsPeoplePageElement) {
+@@ -119,11 +119,72 @@ export function getHtml(this: SettingsPeoplePageElement) {
            </cr-link-row>
          ` : ''}
  
 +        <div id="browseokay-account-card" class="cr-row browseokay-account-row">
 +          ${this.browseokayAccount_.signedIn ? html`
 +            <div class="browseokay-avatar">
-+              ${this.browseokayAccount_.avatarUrl ? html`
++              ${this.browseokayAccount_.avatarUrl &&
++                      !this.avatarLoadFailed_ ? html`
 +                <img class="browseokay-avatar-img"
-+                    src="${this.browseokayAccount_.avatarUrl}" alt="">
++                    src="${this.browseokayAccount_.avatarUrl}" alt=""
++                    @error="${this.onBrowseokayAvatarError_}">
 +              ` : html`
 +                <span>${this.getBrowseokayInitial_()}</span>
 +              `}

@@ -1,8 +1,16 @@
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 99db6a609baea..80806026eb71f 100644
+index 99db6a609baea..0cfe7ddabf4af 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -70,6 +70,7 @@
+@@ -35,6 +35,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/memory/self_deleting.h"
++#include "base/memory/weak_ptr.h"
+ #include "base/metrics/field_trial_params.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/no_destructor.h"
+@@ -70,6 +71,7 @@
  #include "chrome/browser/browser_about_handler.h"
  #include "chrome/browser/browser_features.h"
  #include "chrome/browser/browser_process.h"
@@ -10,7 +18,7 @@ index 99db6a609baea..80806026eb71f 100644
  #include "chrome/browser/browsing_data/chrome_browsing_data_model_delegate.h"
  #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
  #include "chrome/browser/btm/btm_browser_signin_detector.h"
-@@ -7450,6 +7451,34 @@ bool ChromeContentBrowserClient::HandleExternalProtocol(
+@@ -7450,6 +7452,49 @@ bool ChromeContentBrowserClient::HandleExternalProtocol(
      mojo::PendingRemote<network::mojom::URLLoaderFactory>* out_factory) {
    CHECK(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
  
@@ -28,15 +36,30 @@ index 99db6a609baea..80806026eb71f 100644
 +      content::WebContents* wc = web_contents_getter.Run();
 +      Profile* profile =
 +          wc ? Profile::FromBrowserContext(wc->GetBrowserContext()) : nullptr;
-+      browseokay::BrowseokayAccountService::GetInstance()
-+          ->HandleAuthCallbackUrl(profile, url);
-+      if (wc) {
-+        content::OpenURLParams params(
-+            GURL("chrome://settings/people"), content::Referrer(),
-+            WindowOpenDisposition::CURRENT_TAB,
-+            ui::PAGE_TRANSITION_AUTO_TOPLEVEL, false);
-+        wc->OpenURL(params, /*navigation_handle_callback=*/{});
-+      }
++      base::WeakPtr<content::WebContents> weak_wc =
++          wc ? wc->GetWeakPtr() : nullptr;
++      base::WeakPtr<Profile> weak_profile =
++          profile ? profile->GetWeakPtr() : nullptr;
++      // Post asynchronously so NavigationURLLoaderImpl::StartNonInterceptedRequest
++      // finishes before OpenURL tears down the active NavigationRequest.
++      content::GetUIThreadTaskRunner({})->PostTask(
++          FROM_HERE,
++          base::BindOnce(
++              [](base::WeakPtr<Profile> prof,
++                 base::WeakPtr<content::WebContents> web_contents,
++                 GURL callback_url) {
++                browseokay::BrowseokayAccountService::GetInstance()
++                    ->HandleAuthCallbackUrl(prof.get(), callback_url);
++                if (web_contents) {
++                  content::OpenURLParams params(
++                      GURL("chrome://settings/people"), content::Referrer(),
++                      WindowOpenDisposition::CURRENT_TAB,
++                      ui::PAGE_TRANSITION_AUTO_TOPLEVEL, false);
++                  web_contents->OpenURL(params,
++                                        /*navigation_handle_callback=*/{});
++                }
++              },
++              std::move(weak_profile), std::move(weak_wc), url));
 +      return true;
 +    }
 +  }

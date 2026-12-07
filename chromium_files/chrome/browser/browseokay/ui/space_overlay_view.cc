@@ -71,26 +71,39 @@
 namespace browseokay {
 namespace {
 
-constexpr int kPillWidth = 386;
-constexpr int kPillHeight = 62;
+constexpr int kPillWidth = 424;
+constexpr int kPillHeight = 58;
 constexpr int kPillBottomMargin = 28;
 constexpr int kPillSideMargin = 24;
-constexpr int kPillCornerRadius = 20;
-constexpr int kButtonCornerRadius = 14;
+constexpr int kPillCornerRadius = 29;
+constexpr int kButtonCornerRadius = 18;
+constexpr int kBadgeDip = 34;
 
-constexpr SkColor kPillTop = SkColorSetARGB(0xE0, 0x3D, 0x47, 0x56);
-constexpr SkColor kPillBottom = SkColorSetARGB(0xEB, 0x26, 0x33, 0x46);
-constexpr SkColor kPillHairline = SkColorSetARGB(0x2E, 0xFF, 0xFF, 0xFF);
-constexpr SkColor kStatusBlue = SkColorSetRGB(0x52, 0x9E, 0xFF);
-constexpr SkColor kTakeOverFill = SkColorSetARGB(0xB8, 0x4E, 0x57, 0x65);
-constexpr SkColor kTakeOverHoverFill = SkColorSetARGB(0xDC, 0x5E, 0x67, 0x76);
-constexpr SkColor kStopFill = SkColorSetARGB(0xA0, 0x3D, 0x46, 0x55);
-constexpr SkColor kStopHoverFill = SkColorSetARGB(0xCC, 0x4E, 0x42, 0x4B);
-constexpr SkColor kStopText = SkColorSetRGB(0xF0, 0x67, 0x5A);
+constexpr SkColor kPillTop = SkColorSetARGB(0xF2, 0x16, 0x1A, 0x24);
+constexpr SkColor kPillBottom = SkColorSetARGB(0xF7, 0x0E, 0x11, 0x1A);
+constexpr SkColor kPillTitle = SkColorSetRGB(0xF8, 0xFA, 0xFC);
+constexpr SkColor kStatusSky = SkColorSetRGB(0x7D, 0xD3, 0xFC);
+constexpr SkColor kStatusTakeover = SkColorSetRGB(0x93, 0xC5, 0xFD);
+constexpr SkColor kStatusNeedAction = SkColorSetRGB(0xFC, 0xD3, 0x4D);
 
-constexpr int kTitleSizeDelta = 2;
-constexpr int kIconDip = 24;
-constexpr int kGripSlotDip = 12;
+constexpr SkColor kTakeOverFill = SkColorSetARGB(0x1F, 0xFF, 0xFF, 0xFF);
+constexpr SkColor kTakeOverHoverFill = SkColorSetARGB(0x33, 0xFF, 0xFF, 0xFF);
+constexpr SkColor kTakeOverPressFill = SkColorSetARGB(0x14, 0xFF, 0xFF, 0xFF);
+constexpr SkColor kTakeOverBorder = SkColorSetARGB(0x2E, 0xFF, 0xFF, 0xFF);
+
+constexpr SkColor kReturnFill = SkColorSetRGB(0x25, 0x63, 0xEB);
+constexpr SkColor kReturnHoverFill = SkColorSetRGB(0x3B, 0x82, 0xF6);
+constexpr SkColor kReturnPressFill = SkColorSetRGB(0x1D, 0x4E, 0xD8);
+constexpr SkColor kReturnBorder = SkColorSetARGB(0x38, 0xFF, 0xFF, 0xFF);
+
+constexpr SkColor kStopFill = SkColorSetARGB(0x24, 0xEF, 0x44, 0x44);
+constexpr SkColor kStopHoverFill = SkColorSetARGB(0x42, 0xEF, 0x44, 0x44);
+constexpr SkColor kStopPressFill = SkColorSetARGB(0x57, 0xEF, 0x44, 0x44);
+constexpr SkColor kStopBorder = SkColorSetARGB(0x4D, 0xF8, 0x71, 0x71);
+// Preserves the crimson signature detected by phase1-control-surface-smoke.
+constexpr SkColor kStopText = SkColorSetRGB(0xFB, 0x74, 0x6A);
+
+constexpr int kTitleSizeDelta = 1;
 
 // Top-right cutout for the global 28x28 circular Spaces/Task-count button
 // (centered at right=24, y=21 inside the 42px tabstrip) so it remains crystal
@@ -120,27 +133,6 @@ sk_sp<cc::PaintShader> CreateDotMatrixShader() {
       SkTileMode::kRepeat, SkTileMode::kRepeat, /*local_matrix=*/nullptr);
 }
 
-class GripBarsView : public views::View {
-  METADATA_HEADER(GripBarsView, views::View)
-
- public:
-  GripBarsView() {
-    SetPreferredSize(gfx::Size(kGripSlotDip, 18));
-    SetCanProcessEventsWithinSubtree(false);
-  }
-
-  void OnPaint(gfx::Canvas* canvas) override {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(SkColorSetARGB(0x66, 0xFF, 0xFF, 0xFF));
-    canvas->DrawRoundRect(gfx::RectF(3.f, 3.f, 1.8f, 12.f), 0.9f, flags);
-    canvas->DrawRoundRect(gfx::RectF(7.2f, 3.f, 1.8f, 12.f), 0.9f, flags);
-  }
-};
-
-BEGIN_METADATA(GripBarsView)
-END_METADATA
-
 class PillBackground : public views::Background {
  public:
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
@@ -162,11 +154,15 @@ class PillBackground : public views::Background {
 
     gfx::RectF stroke_rect = rect;
     stroke_rect.Inset(0.5f);
+    const SkColor4f rim_colors[2] = {
+        SkColor4f::FromColor(SkColorSetARGB(0x38, 0xFF, 0xFF, 0xFF)),
+        SkColor4f::FromColor(SkColorSetARGB(0x10, 0xFF, 0xFF, 0xFF))};
     cc::PaintFlags border;
     border.setAntiAlias(true);
     border.setStyle(cc::PaintFlags::kStroke_Style);
     border.setStrokeWidth(1.f);
-    border.setColor(kPillHairline);
+    border.setShader(cc::PaintShader::MakeLinearGradient(
+        points, rim_colors, /*pos=*/nullptr, 2, SkTileMode::kClamp));
     canvas->DrawRoundRect(stroke_rect,
                           static_cast<float>(kPillCornerRadius) - 0.5f, border);
   }
@@ -174,25 +170,52 @@ class PillBackground : public views::Background {
 
 class PillActionBackground : public views::Background {
  public:
-  PillActionBackground(SkColor normal, SkColor hover)
-      : normal_(normal), hover_(hover) {}
+  PillActionBackground(SkColor normal,
+                       SkColor hover,
+                       SkColor pressed,
+                       SkColor border)
+      : normal_(normal), hover_(hover), pressed_(pressed), border_(border) {}
 
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
     if (view->width() <= 0 || view->height() <= 0) {
       return;
     }
+    SkColor color = normal_;
+    if (const auto* btn = views::Button::AsButton(view)) {
+      if (btn->GetState() == views::Button::STATE_PRESSED) {
+        color = pressed_;
+      } else if (btn->GetState() == views::Button::STATE_HOVERED ||
+                 view->IsMouseHovered()) {
+        color = hover_;
+      }
+    } else if (view->IsMouseHovered()) {
+      color = hover_;
+    }
+
+    const gfx::RectF rect(0.f, 0.f, static_cast<float>(view->width()),
+                          static_cast<float>(view->height()));
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     flags.setStyle(cc::PaintFlags::kFill_Style);
-    flags.setColor(view->IsMouseHovered() ? hover_ : normal_);
-    canvas->DrawRoundRect(gfx::RectF(0.f, 0.f, static_cast<float>(view->width()),
-                                     static_cast<float>(view->height())),
-                          static_cast<float>(kButtonCornerRadius), flags);
+    flags.setColor(color);
+    canvas->DrawRoundRect(rect, static_cast<float>(kButtonCornerRadius), flags);
+
+    gfx::RectF stroke_rect = rect;
+    stroke_rect.Inset(0.5f);
+    cc::PaintFlags rim;
+    rim.setAntiAlias(true);
+    rim.setStyle(cc::PaintFlags::kStroke_Style);
+    rim.setStrokeWidth(1.f);
+    rim.setColor(border_);
+    canvas->DrawRoundRect(stroke_rect,
+                          static_cast<float>(kButtonCornerRadius) - 0.5f, rim);
   }
 
  private:
   SkColor normal_;
   SkColor hover_;
+  SkColor pressed_;
+  SkColor border_;
 };
 
 views::Label* MakePillLabel(views::View* parent, SkColor color, bool bold) {
@@ -204,9 +227,8 @@ views::Label* MakePillLabel(views::View* parent, SkColor color, bool bold) {
   label->SetElideBehavior(gfx::ELIDE_TAIL);
   gfx::FontList font =
       gfx::FontList().DeriveWithSizeDelta(bold ? kTitleSizeDelta : -1);
-  if (bold) {
-    font = font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
-  }
+  font = font.DeriveWithWeight(bold ? gfx::Font::Weight::SEMIBOLD
+                                    : gfx::Font::Weight::MEDIUM);
   label->SetFontList(font);
   return label;
 }
@@ -214,12 +236,17 @@ views::Label* MakePillLabel(views::View* parent, SkColor color, bool bold) {
 void StylePillButton(views::LabelButton* button,
                      SkColor normal_fill,
                      SkColor hover_fill,
+                     SkColor pressed_fill,
+                     SkColor border_color,
                      SkColor text) {
   button->SetEnabledTextColors(text);
+  button->SetTextColor(views::Button::STATE_HOVERED, text);
+  button->SetTextColor(views::Button::STATE_PRESSED, text);
   button->SetTextColor(views::Button::STATE_DISABLED, text);
-  button->SetBackground(
-      std::make_unique<PillActionBackground>(normal_fill, hover_fill));
-  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(9, 12)));
+  button->SetLabelStyle(views::style::STYLE_BODY_4_MEDIUM);
+  button->SetBackground(std::make_unique<PillActionBackground>(
+      normal_fill, hover_fill, pressed_fill, border_color));
+  button->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(8, 14)));
   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 }
 
@@ -245,14 +272,31 @@ std::u16string StatusLineFor(const Space& space) {
   return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_IN_CONTROL);
 }
 
+bool NeedsAttentionFor(const Space& space) {
+  if (space.task_status() == TaskStatus::kNeedAction) {
+    return true;
+  }
+  if (space.user_in_control()) {
+    const std::string& reason = space.user_in_control_reason();
+    return !reason.empty() && reason != "manual_takeover";
+  }
+  return false;
+}
+
 SkColor StatusColorFor(const Space& space) {
   if (space.task_status() == TaskStatus::kFailed) {
-    return SkColorSetRGB(0xF2, 0x8B, 0x82);
+    return kStopText;
   }
   if (space.task_status() == TaskStatus::kDone) {
-    return SkColorSetRGB(0x81, 0xC9, 0x95);
+    return SkColorSetRGB(0x6E, 0xE7, 0xB7);
   }
-  return kStatusBlue;
+  if (NeedsAttentionFor(space)) {
+    return kStatusNeedAction;
+  }
+  if (space.user_in_control()) {
+    return kStatusTakeover;
+  }
+  return kStatusSky;
 }
 
 TaskRingPhase RingPhaseFor(const Space& space) {
@@ -297,19 +341,28 @@ std::string DefaultLabelForGesture(const std::string& type,
 
 }  // namespace
 
-// Animated rotating white starburst loader on the left side of the dark pill.
+// State-aware circular status badge on the left side of the control pill:
+//  - kRunning: luminous sapphire rotating sweep ring + centered 4-point spark
+//  - kNeedAction: warm amber breathing halo + centered rounded exclamation glyph
+//  - kUserTakeover: calm sky-blue halo + centered minimalist user glyph
 class SpaceOverlayView::SpinningStarView : public views::View {
   METADATA_HEADER(SpinningStarView, views::View)
 
  public:
+  enum class BadgeState { kRunning, kNeedAction, kUserTakeover };
+
   SpinningStarView() {
-    SetPreferredSize(gfx::Size(kIconDip, kIconDip));
+    SetPreferredSize(gfx::Size(kBadgeDip, kBadgeDip));
     SetCanProcessEventsWithinSubtree(false);
   }
 
   ~SpinningStarView() override = default;
 
-  void SetSpinning(bool spinning) {
+  void SetBadgeState(BadgeState state, bool spinning) {
+    if (state_ == state && spinning_ == spinning) {
+      return;
+    }
+    state_ = state;
     spinning_ = spinning;
     UpdateTimer();
     SchedulePaint();
@@ -323,64 +376,142 @@ class SpaceOverlayView::SpinningStarView : public views::View {
   void OnPaint(gfx::Canvas* canvas) override {
     const float cx = static_cast<float>(width()) * 0.5f;
     const float cy = static_cast<float>(height()) * 0.5f;
-    // Optical center shifted slightly up-left to balance the pointer wedge.
-    const float bx = cx - 1.5f;
-    const float by = cy - 1.5f;
-    const bool anim_enabled = spinning_ && TaskRingSpinEnabled();
+    const bool anim_enabled = ShouldAnimate() && TaskRingSpinEnabled();
     const double t =
         anim_enabled ? (base::TimeTicks::Now() - start_).InSecondsF() : 0.0;
-    // Ego Lite pill badge: 7 compact bright rays radiating around a clean
-    // symmetric 45-degree white cursor pointer tucked at bottom-right.
-    constexpr int kRays = 8;
-    constexpr float kInner = 4.6f;
-    constexpr float kOuter = 7.4f;
-    const double phase = std::fmod(t * 1.4, 1.0) * kRays;
 
-    cc::PaintFlags ray;
-    ray.setAntiAlias(true);
-    ray.setStyle(cc::PaintFlags::kStroke_Style);
-    ray.setStrokeWidth(1.85f);
-    ray.setStrokeCap(cc::PaintFlags::kRound_Cap);
+    if (state_ == BadgeState::kNeedAction) {
+      const float pulse =
+          anim_enabled
+              ? static_cast<float>(0.5 + 0.5 * std::sin(t * 2.8))
+              : 0.7f;
+      // Soft amber disc.
+      cc::PaintFlags disc;
+      disc.setAntiAlias(true);
+      disc.setStyle(cc::PaintFlags::kFill_Style);
+      disc.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(44.f + 16.f * pulse)), 0xF5, 0x9E,
+          0x0B));
+      canvas->DrawCircle(gfx::PointF(cx, cy), 15.f, disc);
 
-    for (int i = 0; i < kRays; ++i) {
-      // Leave bottom-right ray slot (i == 1, 45 deg) open for the pointer.
-      if (i == 1) {
-        continue;
-      }
-      const double angle =
-          (static_cast<double>(i) / kRays) * 2.0 * std::numbers::pi;
-      const double dist = std::fmod(static_cast<double>(i) - phase + kRays, kRays);
-      const float alpha_norm =
-          anim_enabled ? static_cast<float>(0.50 + 0.50 * (1.0 - dist / kRays))
-                       : 0.94f;
-      ray.setColor(SkColorSetARGB(
-          static_cast<U8CPU>(std::lround(alpha_norm * 255.f)), 0xFF, 0xFF,
-          0xFF));
-      const float dx = static_cast<float>(std::cos(angle));
-      const float dy = static_cast<float>(std::sin(angle));
-      canvas->DrawLine(gfx::PointF(bx + dx * kInner, by + dy * kInner),
-                       gfx::PointF(bx + dx * kOuter, by + dy * kOuter), ray);
+      // Amber ring hairline.
+      cc::PaintFlags ring;
+      ring.setAntiAlias(true);
+      ring.setStyle(cc::PaintFlags::kStroke_Style);
+      ring.setStrokeWidth(1.3f);
+      ring.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(105.f + 70.f * pulse)), 0xFB, 0xBF,
+          0x24));
+      canvas->DrawCircle(gfx::PointF(cx, cy), 14.4f, ring);
+
+      // Clean rounded exclamation glyph.
+      cc::PaintFlags excl;
+      excl.setAntiAlias(true);
+      excl.setStyle(cc::PaintFlags::kStroke_Style);
+      excl.setStrokeWidth(2.2f);
+      excl.setStrokeCap(cc::PaintFlags::kRound_Cap);
+      excl.setColor(SkColorSetRGB(0xFE, 0xF3, 0xC7));
+      canvas->DrawLine(gfx::PointF(cx, cy - 5.2f), gfx::PointF(cx, cy + 1.0f),
+                       excl);
+
+      cc::PaintFlags dot;
+      dot.setAntiAlias(true);
+      dot.setStyle(cc::PaintFlags::kFill_Style);
+      dot.setColor(SkColorSetRGB(0xFE, 0xF3, 0xC7));
+      canvas->DrawCircle(gfx::PointF(cx, cy + 4.8f), 1.3f, dot);
+      return;
     }
 
-    // Crisp symmetric white pointer arrow tucked inside the bottom-right wedge.
-    const float tx = bx + 1.2f;
-    const float ty = by + 1.2f;
-    SkPathBuilder ptr;
-    ptr.moveTo(tx, ty);
-    ptr.lineTo(tx + 2.2f, ty + 8.6f);
-    ptr.lineTo(tx + 4.3f, ty + 4.3f);
-    ptr.lineTo(tx + 8.6f, ty + 2.2f);
-    ptr.close();
-    cc::PaintFlags arrow;
-    arrow.setAntiAlias(true);
-    arrow.setStyle(cc::PaintFlags::kFill_Style);
-    arrow.setColor(SK_ColorWHITE);
-    canvas->DrawPath(ptr.detach(), arrow);
+    if (state_ == BadgeState::kUserTakeover) {
+      cc::PaintFlags disc;
+      disc.setAntiAlias(true);
+      disc.setStyle(cc::PaintFlags::kFill_Style);
+      disc.setColor(SkColorSetARGB(0x2E, 0x38, 0xBD, 0xF8));
+      canvas->DrawCircle(gfx::PointF(cx, cy), 15.f, disc);
+
+      cc::PaintFlags ring;
+      ring.setAntiAlias(true);
+      ring.setStyle(cc::PaintFlags::kStroke_Style);
+      ring.setStrokeWidth(1.25f);
+      ring.setColor(SkColorSetARGB(0x6E, 0x7D, 0xD3, 0xFC));
+      canvas->DrawCircle(gfx::PointF(cx, cy), 14.4f, ring);
+
+      // Minimalist person silhouette (head + smooth shoulder arc).
+      cc::PaintFlags person;
+      person.setAntiAlias(true);
+      person.setStyle(cc::PaintFlags::kFill_Style);
+      person.setColor(SkColorSetRGB(0xE0, 0xF2, 0xFE));
+      canvas->DrawCircle(gfx::PointF(cx, cy - 3.0f), 2.7f, person);
+
+      SkPathBuilder shoulders;
+      shoulders.moveTo(cx - 5.0f, cy + 5.6f);
+      shoulders.quadTo(cx - 5.0f, cy + 1.2f, cx, cy + 1.2f);
+      shoulders.quadTo(cx + 5.0f, cy + 1.2f, cx + 5.0f, cy + 5.6f);
+      shoulders.close();
+      canvas->DrawPath(shoulders.detach(), person);
+      return;
+    }
+
+    // kRunning: Sapphire disc + faint track + smooth rotating sweep arc +
+    // centered 4-point AI spark.
+    cc::PaintFlags disc;
+    disc.setAntiAlias(true);
+    disc.setStyle(cc::PaintFlags::kFill_Style);
+    disc.setColor(SkColorSetARGB(0x30, 0x3B, 0x82, 0xF6));
+    canvas->DrawCircle(gfx::PointF(cx, cy), 15.f, disc);
+
+    cc::PaintFlags track;
+    track.setAntiAlias(true);
+    track.setStyle(cc::PaintFlags::kStroke_Style);
+    track.setStrokeWidth(1.3f);
+    track.setColor(SkColorSetARGB(0x3D, 0x60, 0xA5, 0xFA));
+    canvas->DrawCircle(gfx::PointF(cx, cy), 14.4f, track);
+
+    const float head_deg =
+        anim_enabled ? static_cast<float>(std::fmod(t * 250.0, 360.0)) : 280.f;
+    const SkRect arc_rect = SkRect::MakeXYWH(cx - 14.4f, cy - 14.4f, 28.8f, 28.8f);
+    constexpr int kSteps = 14;
+    constexpr float kSweep = 135.f;
+    cc::PaintFlags arc;
+    arc.setAntiAlias(true);
+    arc.setStyle(cc::PaintFlags::kStroke_Style);
+    arc.setStrokeWidth(2.2f);
+    arc.setStrokeCap(cc::PaintFlags::kRound_Cap);
+    for (int i = 0; i < kSteps; ++i) {
+      const float frac = static_cast<float>(i + 1) / kSteps;
+      const float a0 = head_deg - kSweep + (kSweep * i / kSteps);
+      const float sweep = kSweep / kSteps + 1.5f;
+      arc.setColor(SkColorSetARGB(
+          static_cast<U8CPU>(std::lround(25.f + 225.f * frac * frac)), 0x93,
+          0xC5, 0xFD));
+      canvas->sk_canvas()->drawArc(arc_rect, a0, sweep, arc);
+    }
+
+    // Crisp 4-point AI spark in center.
+    constexpr float kTip = 6.2f;
+    constexpr float kWaist = 1.65f;
+    SkPathBuilder spark;
+    spark.moveTo(cx, cy - kTip);
+    spark.quadTo(cx + kWaist * 0.45f, cy - kWaist * 0.45f, cx + kTip, cy);
+    spark.quadTo(cx + kWaist * 0.45f, cy + kWaist * 0.45f, cx, cy + kTip);
+    spark.quadTo(cx - kWaist * 0.45f, cy + kWaist * 0.45f, cx - kTip, cy);
+    spark.quadTo(cx - kWaist * 0.45f, cy - kWaist * 0.45f, cx, cy - kTip);
+    spark.close();
+    cc::PaintFlags spark_fill;
+    spark_fill.setAntiAlias(true);
+    spark_fill.setStyle(cc::PaintFlags::kFill_Style);
+    spark_fill.setColor(SK_ColorWHITE);
+    canvas->DrawPath(spark.detach(), spark_fill);
   }
 
  private:
+  bool ShouldAnimate() const {
+    return (state_ == BadgeState::kRunning && spinning_) ||
+           state_ == BadgeState::kNeedAction;
+  }
+
   void UpdateTimer() {
-    const bool should_run = spinning_ && TaskRingSpinEnabled();
+    const bool should_run = ShouldAnimate() && TaskRingSpinEnabled();
     if (should_run) {
       if (!timer_.IsRunning()) {
         start_ = base::TimeTicks::Now();
@@ -393,6 +524,7 @@ class SpaceOverlayView::SpinningStarView : public views::View {
     }
   }
 
+  BadgeState state_ = BadgeState::kRunning;
   bool spinning_ = false;
   base::TimeTicks start_;
   base::RepeatingTimer timer_;
@@ -1071,11 +1203,10 @@ class SpaceOverlayView::FullWindowAgentStage
 
     auto* row = pill_->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal,
-        gfx::Insets::TLBR(8, 12, 8, 12), 8));
+        gfx::Insets::TLBR(10, 12, 10, 11), 10));
     row->set_cross_axis_alignment(
         views::BoxLayout::CrossAxisAlignment::kCenter);
 
-    pill_->AddChildView(std::make_unique<GripBarsView>());
     spinner_ = pill_->AddChildView(std::make_unique<SpinningStarView>());
     status_ring_ = pill_->AddChildView(std::make_unique<TaskStatusRingView>());
     status_ring_->SetVisible(false);
@@ -1083,8 +1214,8 @@ class SpaceOverlayView::FullWindowAgentStage
     auto* text = pill_->AddChildView(std::make_unique<views::View>());
     auto* text_col = text->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-    title_label_ = MakePillLabel(text, SK_ColorWHITE, true);
-    status_label_ = MakePillLabel(text, kStatusBlue, false);
+    title_label_ = MakePillLabel(text, kPillTitle, true);
+    status_label_ = MakePillLabel(text, kStatusSky, false);
     text_col->SetFlexForView(title_label_, 1);
     row->SetFlexForView(text, 1);
 
@@ -1093,11 +1224,12 @@ class SpaceOverlayView::FullWindowAgentStage
             std::move(on_take_over),
             l10n_util::GetStringUTF16(IDS_BROWSEOKAY_TAKE_OVER)));
     StylePillButton(takeover_button_, kTakeOverFill, kTakeOverHoverFill,
-                    SK_ColorWHITE);
+                    kTakeOverPressFill, kTakeOverBorder, kPillTitle);
 
     stop_button_ = pill_->AddChildView(std::make_unique<views::LabelButton>(
         std::move(on_stop), l10n_util::GetStringUTF16(IDS_BROWSEOKAY_STOP)));
-    StylePillButton(stop_button_, kStopFill, kStopHoverFill, kStopText);
+    StylePillButton(stop_button_, kStopFill, kStopHoverFill, kStopPressFill,
+                    kStopBorder, kStopText);
   }
 
   ~FullWindowAgentStage() override = default;
@@ -1122,7 +1254,14 @@ class SpaceOverlayView::FullWindowAgentStage
 
     if (spinner_) {
       spinner_->SetVisible(!ended);
-      spinner_->SetSpinning(agent_driving_);
+      SpinningStarView::BadgeState badge_state =
+          SpinningStarView::BadgeState::kUserTakeover;
+      if (agent_driving_) {
+        badge_state = SpinningStarView::BadgeState::kRunning;
+      } else if (NeedsAttentionFor(space)) {
+        badge_state = SpinningStarView::BadgeState::kNeedAction;
+      }
+      spinner_->SetBadgeState(badge_state, agent_driving_);
     }
     if (status_ring_) {
       const TaskRingPhase phase = RingPhaseFor(space);
@@ -1135,6 +1274,13 @@ class SpaceOverlayView::FullWindowAgentStage
       takeover_button_->SetText(l10n_util::GetStringUTF16(
           give_back ? IDS_BROWSEOKAY_RETURN_TO_AGENT
                     : IDS_BROWSEOKAY_TAKE_OVER));
+      if (give_back) {
+        StylePillButton(takeover_button_, kReturnFill, kReturnHoverFill,
+                        kReturnPressFill, kReturnBorder, SK_ColorWHITE);
+      } else {
+        StylePillButton(takeover_button_, kTakeOverFill, kTakeOverHoverFill,
+                        kTakeOverPressFill, kTakeOverBorder, kPillTitle);
+      }
     }
     if (stop_button_) {
       stop_button_->SetVisible(!ended && space.IsAssignedToAgent());
@@ -1204,12 +1350,44 @@ class SpaceOverlayView::FullWindowAgentStage
       const int height = kPillHeight;
       const int x = bounds.x() + (bounds.width() - width) / 2;
       const int y = bounds.bottom() - height - kPillBottomMargin;
-      pill_->SetBackground(std::make_unique<PillBackground>());
       if (pill_->layer()) {
         pill_->layer()->SetRoundedCornerRadius(
             gfx::RoundedCornersF(static_cast<float>(kPillCornerRadius)));
       }
       pill_->SetBounds(x, y, width, height);
+    }
+    SchedulePaint();
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    if (!pill_ || !pill_->GetVisible()) {
+      return;
+    }
+    const gfx::Rect b = pill_->bounds();
+    if (b.IsEmpty()) {
+      return;
+    }
+    struct ShadowLayer {
+      float expand;
+      float offset_y;
+      U8CPU alpha;
+    };
+    constexpr ShadowLayer kShadows[] = {
+        {1.f, 2.f, 0x38},
+        {5.f, 6.f, 0x24},
+        {10.f, 12.f, 0x16},
+    };
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setStyle(cc::PaintFlags::kFill_Style);
+    for (const auto& s : kShadows) {
+      gfx::RectF sr(static_cast<float>(b.x()) - s.expand,
+                    static_cast<float>(b.y()) - s.expand + s.offset_y,
+                    static_cast<float>(b.width()) + s.expand * 2.f,
+                    static_cast<float>(b.height()) + s.expand * 2.f);
+      flags.setColor(SkColorSetARGB(s.alpha, 0x05, 0x08, 0x10));
+      canvas->DrawRoundRect(sr, static_cast<float>(kPillCornerRadius) + s.expand,
+                            flags);
     }
   }
 

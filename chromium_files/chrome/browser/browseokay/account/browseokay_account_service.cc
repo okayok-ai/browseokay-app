@@ -202,20 +202,28 @@ void BrowseokayAccountService::HandleAuthCallbackUrl(Profile* profile,
   auto loader = network::SimpleURLLoader::Create(std::move(request),
                                                  kAccountTrafficAnnotation);
   loader->AttachStringForUpload(body_json, "application/json");
+  loader->SetAllowHttpErrorResults(true);
   loader->SetTimeoutDuration(base::Seconds(15));
+  Profile* target = ResolveTargetProfile(profile);
+  base::WeakPtr<Profile> weak_profile =
+      target ? target->GetWeakPtr() : base::WeakPtr<Profile>();
   auto* raw = loader.get();
   raw->DownloadToString(
       factory.get(),
       base::BindOnce(&BrowseokayAccountService::OnHandoffResponse,
-                     weak_factory_.GetWeakPtr(), ResolveTargetProfile(profile),
+                     weak_factory_.GetWeakPtr(), std::move(weak_profile),
                      std::move(loader)),
       128 * 1024);
 }
 
 void BrowseokayAccountService::OnHandoffResponse(
-    Profile* profile,
+    base::WeakPtr<Profile> profile,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
+  const int response_code =
+      loader->ResponseInfo() && loader->ResponseInfo()->headers
+          ? loader->ResponseInfo()->headers->response_code()
+          : 0;
   if (!body) {
     busy_ = false;
     last_error_ = "Failed to redeem sign-in handoff";
@@ -227,7 +235,8 @@ void BrowseokayAccountService::OnHandoffResponse(
       base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC);
   if (!json) {
     busy_ = false;
-    last_error_ = "Invalid handoff response";
+    last_error_ = response_code >= 400 ? "Sign-in code rejected or expired"
+                                       : "Invalid handoff response";
     NotifyObservers();
     return;
   }
@@ -239,7 +248,7 @@ void BrowseokayAccountService::OnHandoffResponse(
   if (token.empty()) {
     token = FindOptionalString(*json, "token");
   }
-  if (token.empty()) {
+  if (token.empty() || response_code >= 400) {
     busy_ = false;
     std::string msg = FindOptionalString(*json, "message");
     last_error_ = msg.empty() ? "Sign-in code rejected or expired" : msg;
@@ -247,7 +256,7 @@ void BrowseokayAccountService::OnHandoffResponse(
     return;
   }
 
-  FetchSessionWithToken(profile, std::move(token), /*from_handoff=*/true);
+  FetchSessionWithToken(profile.get(), std::move(token), /*from_handoff=*/true);
 }
 
 void BrowseokayAccountService::FetchSessionWithToken(Profile* profile,
@@ -271,6 +280,7 @@ void BrowseokayAccountService::FetchSessionWithToken(Profile* profile,
 
   auto loader = network::SimpleURLLoader::Create(std::move(request),
                                                  kAccountTrafficAnnotation);
+  loader->SetAllowHttpErrorResults(true);
   loader->SetTimeoutDuration(base::Seconds(15));
   auto* raw = loader.get();
   raw->DownloadToString(
@@ -417,30 +427,32 @@ void BrowseokayAccountService::RefreshSession(Profile* profile) {
   if (!AccountSignedIn()) {
     return;
   }
-  DecryptStoredToken(base::BindOnce(&BrowseokayAccountService::DoRefreshWithToken,
-                                    weak_factory_.GetWeakPtr(),
-                                    ResolveTargetProfile(profile)));
+  Profile* target = ResolveTargetProfile(profile);
+  DecryptStoredToken(base::BindOnce(
+      &BrowseokayAccountService::DoRefreshWithToken, weak_factory_.GetWeakPtr(),
+      target ? target->GetWeakPtr() : base::WeakPtr<Profile>()));
 }
 
-void BrowseokayAccountService::DoRefreshWithToken(Profile* profile,
+void BrowseokayAccountService::DoRefreshWithToken(base::WeakPtr<Profile> profile,
                                                   std::string token) {
   if (token.empty()) {
     return;
   }
-  FetchSessionWithToken(profile, std::move(token), /*from_handoff=*/false);
+  FetchSessionWithToken(profile.get(), std::move(token), /*from_handoff=*/false);
 }
 
 void BrowseokayAccountService::SignOut(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  DecryptStoredToken(base::BindOnce(&BrowseokayAccountService::DoSignOutWithToken,
-                                    weak_factory_.GetWeakPtr(),
-                                    ResolveTargetProfile(profile)));
+  Profile* target = ResolveTargetProfile(profile);
+  DecryptStoredToken(base::BindOnce(
+      &BrowseokayAccountService::DoSignOutWithToken, weak_factory_.GetWeakPtr(),
+      target ? target->GetWeakPtr() : base::WeakPtr<Profile>()));
 }
 
-void BrowseokayAccountService::DoSignOutWithToken(Profile* profile,
+void BrowseokayAccountService::DoSignOutWithToken(base::WeakPtr<Profile> profile,
                                                   std::string token) {
   if (!token.empty()) {
-    if (auto factory = UrlLoaderFactoryFor(profile)) {
+    if (auto factory = UrlLoaderFactoryFor(profile.get())) {
       auto request = std::make_unique<network::ResourceRequest>();
       request->url = GURL(kSignOutUrl);
       request->method = "POST";

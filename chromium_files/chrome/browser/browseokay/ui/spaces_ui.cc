@@ -34,6 +34,8 @@
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/grit/browseokay_spaces_resources.h"
 #include "chrome/grit/browseokay_spaces_resources_map.h"
+#include "content/public/browser/browser_task_traits.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
@@ -453,9 +455,17 @@ class MigrateMessageHandler : public content::WebUIMessageHandler,
 
   void HandleStartAccountSignIn(const base::ListValue&) {
     Profile* profile = Profile::FromWebUI(web_ui());
+    base::WeakPtr<Profile> weak_profile =
+        profile ? profile->GetWeakPtr() : base::WeakPtr<Profile>();
     SetOnboardingCompleted(true);
     CloseMigrateDialog();
-    BrowseokayAccountService::GetInstance()->StartSignIn(profile);
+    content::GetUIThreadTaskRunner({})->PostTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<Profile> prof) {
+              BrowseokayAccountService::GetInstance()->StartSignIn(prof.get());
+            },
+            std::move(weak_profile)));
   }
   void HandleDiscoverBrowsers(const base::ListValue&) {
     AllowJavascript();

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.ts b/chrome/browser/resources/settings/people_page/people_page.ts
-index 0dcc177daa1ad..7966268e3b647 100644
+index 0dcc177daa1ad..f92c8ac0ac424 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
 @@ -46,6 +46,10 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
@@ -13,15 +13,16 @@ index 0dcc177daa1ad..7966268e3b647 100644
  
  import {getCss} from './people_page.css.js';
  import {getHtml} from './people_page.html.js';
-@@ -138,6 +142,7 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -138,6 +142,8 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
        shouldShowGoogleAccount_: {type: Boolean},
        showImportDataDialog_: {type: Boolean},
        showSignoutDialog_: {type: Boolean},
 +      browseokayAccount_: {type: Object},
++      avatarLoadFailed_: {type: Boolean},
        // </if>
      };
    }
-@@ -163,6 +168,16 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -163,6 +169,17 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
    protected accessor shouldShowGoogleAccount_: boolean = false;
    protected accessor showImportDataDialog_: boolean = false;
    protected accessor showSignoutDialog_: boolean = false;
@@ -35,26 +36,27 @@ index 0dcc177daa1ad..7966268e3b647 100644
 +    plan: '',
 +    error: '',
 +  };
++  protected accessor avatarLoadFailed_: boolean = false;
    // </if>
  
    private syncBrowserProxy_: SyncBrowserProxy =
-@@ -203,6 +218,15 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -203,6 +220,15 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
      this.addWebUiListener('sync-settings-saved', () => {
        this.$.toast.show();
      });
 +
 +    ImportDataBrowserProxyImpl.getInstance().getBrowseokayAccount().then(
 +        (account: BrowseokayAccountState) => {
-+          this.browseokayAccount_ = account;
++          this.updateBrowseokayAccount_(account);
 +        });
 +    this.addWebUiListener(
 +        'browseokay-account-changed', (account: BrowseokayAccountState) => {
-+          this.browseokayAccount_ = account;
++          this.updateBrowseokayAccount_(account);
 +        });
      // </if>
    }
  
-@@ -342,7 +366,35 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
+@@ -342,7 +368,46 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
  
    // <if expr="not is_chromeos">
    protected onImportDataClick_() {
@@ -88,6 +90,17 @@ index 0dcc177daa1ad..7966268e3b647 100644
 +    const src = this.browseokayAccount_.name || this.browseokayAccount_.email ||
 +        'B';
 +    return src.charAt(0).toUpperCase();
++  }
++
++  protected onBrowseokayAvatarError_() {
++    this.avatarLoadFailed_ = true;
++  }
++
++  private updateBrowseokayAccount_(account: BrowseokayAccountState) {
++    if (account.avatarUrl !== this.browseokayAccount_.avatarUrl) {
++      this.avatarLoadFailed_ = false;
++    }
++    this.browseokayAccount_ = account;
    }
  
    protected onImportDataDialogClose_() {
