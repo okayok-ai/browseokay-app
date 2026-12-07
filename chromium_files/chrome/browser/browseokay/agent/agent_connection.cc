@@ -52,19 +52,15 @@ net::NetworkTrafficAnnotationTag AgentChannelTrafficAnnotation() {
 // static
 scoped_refptr<AgentConnection> AgentConnection::Create(
     std::unique_ptr<net::StreamSocket> socket,
-    EgoCommandDispatcher* dispatcher,
     scoped_refptr<base::SingleThreadTaskRunner> io_runner) {
   return base::WrapRefCounted(
-      new AgentConnection(std::move(socket), dispatcher, std::move(io_runner)));
+      new AgentConnection(std::move(socket), std::move(io_runner)));
 }
 
 AgentConnection::AgentConnection(
     std::unique_ptr<net::StreamSocket> socket,
-    EgoCommandDispatcher* dispatcher,
     scoped_refptr<base::SingleThreadTaskRunner> io_runner)
-    : socket_(std::move(socket)),
-      dispatcher_(dispatcher),
-      io_runner_(std::move(io_runner)) {}
+    : socket_(std::move(socket)), io_runner_(std::move(io_runner)) {}
 
 AgentConnection::~AgentConnection() {
   // Deliberately does not touch |bound_space_|: Close() unbinds the sink on
@@ -183,10 +179,20 @@ void AgentConnection::EnqueueWriteOnIO(std::string line) {
                                 std::move(self), std::move(line)));
 }
 
+void AgentConnection::OnRequestFinishedOnIO() {
+  if (in_flight_requests_ > 0) {
+    --in_flight_requests_;
+  }
+  if (read_eof_ && !writing_ && write_queue_.empty() &&
+      in_flight_requests_ == 0) {
+    Close();
+  }
+}
+
 void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   scoped_refptr<AgentConnection> self(this);
-  const std::optional<int> space_id = dispatcher_->selected_space_id();
+  const std::optional<int> space_id = dispatcher_.selected_space_id();
   if (!space_id.has_value()) {
     io_runner_->PostTask(
         FROM_HERE, base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
@@ -255,10 +261,9 @@ void AgentConnection::OnRead(int result) {
   }
   if (result == 0) {
     // Peer half-closed (shutdown(SHUT_WR)). Keep the write side alive until
-    // every queued response is flushed, then close. The helper maps the
-    // resulting socket close to EGO_TASK_HOST_DISCONNECTED.
+    // every in-flight UI request and queued response finishes, then close.
     read_eof_ = true;
-    if (!writing_ && write_queue_.empty()) {
+    if (!writing_ && write_queue_.empty() && in_flight_requests_ == 0) {
       Close();
     }
     return;
@@ -292,6 +297,7 @@ void AgentConnection::OnRead(int result) {
 }
 
 void AgentConnection::HandleLine(const std::string& line) {
+  ++in_flight_requests_;
   scoped_refptr<AgentConnection> self(this);
   content::GetUIThreadTaskRunner({})->PostTask(
       FROM_HERE,
@@ -300,6 +306,21 @@ void AgentConnection::HandleLine(const std::string& line) {
 
 void AgentConnection::HandleLineOnUI(const std::string& line) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  struct RequestFinishGuard {
+    explicit RequestFinishGuard(scoped_refptr<AgentConnection> c)
+        : conn(std::move(c)) {}
+    RequestFinishGuard(RequestFinishGuard&&) = default;
+    ~RequestFinishGuard() {
+      if (conn && conn->io_runner_) {
+        conn->io_runner_->PostTask(
+            FROM_HERE, base::BindOnce(&AgentConnection::OnRequestFinishedOnIO,
+                                      std::move(conn)));
+      }
+    }
+    scoped_refptr<AgentConnection> conn;
+  };
+  RequestFinishGuard finish_guard(scoped_refptr<AgentConnection>(this));
+
   if (is_closed()) {
     return;
   }
@@ -323,10 +344,8 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
     }
     return;
   }
+  dispatcher_.SetSelectedSpaceId(dict.FindInt("space"));
   if (const std::string* cdp = dict.FindString("cdp")) {
-    if (dict.FindInt("space").has_value()) {
-      dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
-    }
     HandleCdpOnUI(*cdp);
     return;
   }
@@ -351,9 +370,6 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
     SendErrorOnUI(*id, "params must be an array", ego_errors::kInvalidArgument);
     return;
   }
-  if (dict.FindInt("space").has_value()) {
-    dispatcher_->SetSelectedSpaceId(dict.FindInt("space"));
-  }
 
   const base::ListValue* params = dict.FindList("p");
   base::ListValue empty;
@@ -362,8 +378,8 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
   const std::string method_name = *method;
 
   auto reply = base::BindOnce(
-      [](scoped_refptr<AgentConnection> self, int request_id,
-         base::Value result) {
+      [](scoped_refptr<AgentConnection> self, RequestFinishGuard /*guard*/,
+         int request_id, base::Value result) {
         if (!self || self->is_closed()) {
           return;
         }
@@ -386,13 +402,14 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
         base::JSONWriter::Write(base::Value(std::move(response)), &out);
         self->EnqueueWriteOnIO(std::move(out));
       },
-      scoped_refptr<AgentConnection>(this), request_id);
+      scoped_refptr<AgentConnection>(this), std::move(finish_guard),
+      request_id);
 
   if (EgoCommandDispatcher::IsAsyncMethod(method_name)) {
-    dispatcher_->DispatchAsync(method_name, args, std::move(reply));
+    dispatcher_.DispatchAsync(method_name, args, std::move(reply));
     return;
   }
-  std::move(reply).Run(dispatcher_->Dispatch(method_name, args));
+  std::move(reply).Run(dispatcher_.Dispatch(method_name, args));
 }
 
 void AgentConnection::EnqueueWrite(std::string line) {
@@ -409,7 +426,7 @@ void AgentConnection::PumpWrite() {
     return;
   }
   if (write_queue_.empty()) {
-    if (read_eof_) {
+    if (read_eof_ && in_flight_requests_ == 0) {
       Close();
     }
     return;

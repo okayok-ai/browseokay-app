@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/apple/bundle_locations.h"
 #include "base/command_line.h"
@@ -61,15 +62,29 @@
 - (void)checkForUpdates:(id)sender;
 @end
 
+namespace browseokay {
+namespace {
+void NotifyActiveStatusCallbacks(UpdateCheckState state,
+                                 const std::string& version);
+}  // namespace
+}  // namespace browseokay
+
 @interface BrowseokaySparkleDelegate : NSObject
 - (void)updater:(id)updater didFindValidUpdate:(id)item;
 - (void)updaterDidNotFindUpdate:(id)updater;
 - (void)updaterDidNotFindUpdate:(id)updater error:(NSError*)error;
+- (void)updater:(id)updater
+    willInstallUpdateOnQuit:(id)item
+    immediateInstallationBlock:(void (^)(void))installationHandler;
+- (void)updater:(id)updater didFinishUpdateCycleForUpdateCheck:(NSInteger)check
+          error:(NSError*)error;
 - (void)updaterWillRelaunchApplication:(id)updater;
 - (void)checkForUpdatesFromMenu:(id)sender;
 @end
 
-@implementation BrowseokaySparkleDelegate
+@implementation BrowseokaySparkleDelegate {
+  std::string _latestFoundVersion;
+}
 
 - (void)updater:(id)updater didFindValidUpdate:(id)item {
   std::string version;
@@ -83,6 +98,7 @@
     }
   } @catch (NSException*) {
   }
+  _latestFoundVersion = version;
   LOG(INFO) << "browseokay update: Sparkle found update " << version;
   if (PrefService* prefs =
           g_browser_process ? g_browser_process->local_state() : nullptr) {
@@ -91,10 +107,14 @@
 }
 
 - (void)updaterDidNotFindUpdate:(id)updater {
+  _latestFoundVersion.clear();
   if (PrefService* prefs =
           g_browser_process ? g_browser_process->local_state() : nullptr) {
     prefs->SetBoolean(browseokay::kUpdateAvailablePref, false);
   }
+  browseokay::NotifyActiveStatusCallbacks(
+      browseokay::UpdateCheckState::kUpToDate,
+      browseokay::GetProductVersionString());
 }
 
 - (void)updaterDidNotFindUpdate:(id)updater error:(NSError*)error {
@@ -102,9 +122,25 @@
     VLOG(1) << "browseokay update: Sparkle did not find update ("
             << base::SysNSStringToUTF8(error.localizedDescription) << ")";
   }
-  if (PrefService* prefs =
-          g_browser_process ? g_browser_process->local_state() : nullptr) {
-    prefs->SetBoolean(browseokay::kUpdateAvailablePref, false);
+  [self updaterDidNotFindUpdate:updater];
+}
+
+- (void)updater:(id)updater
+    willInstallUpdateOnQuit:(id)item
+    immediateInstallationBlock:(void (^)(void))installationHandler {
+  LOG(INFO) << "browseokay update: Sparkle staged update ready for relaunch";
+  browseokay::NotifyActiveStatusCallbacks(
+      browseokay::UpdateCheckState::kReadyToRelaunch, _latestFoundVersion);
+}
+
+- (void)updater:(id)updater
+    didFinishUpdateCycleForUpdateCheck:(NSInteger)check
+                                 error:(NSError*)error {
+  if (error) {
+    LOG(WARNING) << "browseokay update: Sparkle cycle finished with error: "
+                 << base::SysNSStringToUTF8(error.localizedDescription);
+    browseokay::NotifyActiveStatusCallbacks(
+        browseokay::UpdateCheckState::kFailed, "");
   }
 }
 
@@ -120,6 +156,26 @@
 
 namespace browseokay {
 namespace {
+
+std::vector<UpdateStatusCallback>& ActiveStatusCallbacks() {
+  static base::NoDestructor<std::vector<UpdateStatusCallback>> callbacks;
+  return *callbacks;
+}
+
+void NotifyActiveStatusCallbacks(UpdateCheckState state,
+                                 const std::string& version) {
+  std::vector<UpdateStatusCallback> copy = ActiveStatusCallbacks();
+  for (const auto& cb : copy) {
+    if (cb) {
+      cb.Run(state, version);
+    }
+  }
+  if (state == UpdateCheckState::kUpToDate ||
+      state == UpdateCheckState::kReadyToRelaunch ||
+      state == UpdateCheckState::kFailed) {
+    ActiveStatusCallbacks().clear();
+  }
+}
 
 // Sparkle feed uploaded as a GitHub Release asset named appcast.xml.
 // sparkle:version in that file must equal CFBundleVersion.
@@ -208,11 +264,15 @@ void UpdateOneCliSymlink(const base::FilePath& link_path,
     if (existing_target == target_path) {
       return;
     }
+    const base::FilePath resolved_existing =
+        existing_target.IsAbsolute()
+            ? existing_target
+            : link_path.DirName().Append(existing_target);
     // Only overwrite symlinks that are broken or already belong to Browseokay.
     const bool points_to_browseokay =
         existing_target.value().find("Browseokay.app") != std::string::npos ||
         existing_target.value().find("browseokay-agent") != std::string::npos;
-    if (!points_to_browseokay && base::PathExists(existing_target)) {
+    if (!points_to_browseokay && base::PathExists(resolved_existing)) {
       return;
     }
     unlink(link_path.value().c_str());
@@ -227,7 +287,7 @@ void UpdateOneCliSymlink(const base::FilePath& link_path,
 
 void EnsureBrowseokayCliSymlinksOnBackground(base::FilePath bundle_path) {
   const base::FilePath helper_path =
-      bundle_path.Append("Contents/Helpers/browseokay-agent/browseokay-browser");
+      bundle_path.Append("Contents/Helpers/browseokay-agent/browseokay");
   if (!base::PathExists(helper_path)) {
     return;
   }
@@ -240,7 +300,6 @@ void EnsureBrowseokayCliSymlinksOnBackground(base::FilePath bundle_path) {
     return;
   }
   UpdateOneCliSymlink(bin_dir.Append("browseokay"), helper_path);
-  UpdateOneCliSymlink(bin_dir.Append("browseokay-browser"), helper_path);
 }
 
 void ScheduleRegisterBrowseokayCli() {
@@ -301,12 +360,7 @@ bool TryStartSparkleUpdater() {
       return false;
     }
     g_sparkle_controller = controller;
-    if (id<BrowseokaySPUUpdater> updater = g_sparkle_controller.updater) {
-      updater.automaticallyChecksForUpdates = YES;
-      updater.automaticallyDownloadsUpdates = YES;
-    }
-    LOG(INFO) << "browseokay update: Sparkle 2 updater started "
-                 "(auto-download & install-on-quit enabled)";
+    LOG(INFO) << "browseokay update: Sparkle 2 updater started";
     return true;
   }
 }
@@ -442,13 +496,14 @@ bool AlreadyPrompted(const std::string& remote_version) {
 
 void PromptDownload(const std::string& current,
                     const std::string& remote,
-                    const std::string& download_url) {
+                    const std::string& download_url,
+                    bool user_initiated) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (!IsHttpsUrl(download_url) || IsPortableUrl(download_url)) {
     return;
   }
   MarkUpdateAvailable(remote, false);
-  if (AlreadyPrompted(remote)) {
+  if (!user_initiated && AlreadyPrompted(remote)) {
     return;
   }
   @autoreleasepool {
@@ -550,7 +605,20 @@ std::string DownloadUrlFromApi(const base::DictValue& json) {
   return kReleasePageUrl;
 }
 
-void OnGithubApi(std::string current, std::optional<std::string> body) {
+void ShowUpToDateAlert(const std::string& current) {
+  @autoreleasepool {
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"Browseokay 已是最新版本";
+    alert.informativeText =
+        [NSString stringWithFormat:@"当前版本 %@ 已是最新。", @(current.c_str())];
+    [alert addButtonWithTitle:@"好"];
+    [alert runModal];
+  }
+}
+
+void OnGithubApi(std::string current,
+                 bool user_initiated,
+                 std::optional<std::string> body) {
   if (!body) {
     return;
   }
@@ -561,30 +629,38 @@ void OnGithubApi(std::string current, std::optional<std::string> body) {
   }
   std::optional<std::string> remote = ReleaseVersionFromApi(*json);
   if (!remote || !IsNewerVersion(current, *remote)) {
+    if (user_initiated) {
+      ShowUpToDateAlert(current);
+    }
     return;
   }
-  PromptDownload(current, *remote, DownloadUrlFromApi(*json));
+  PromptDownload(current, *remote, DownloadUrlFromApi(*json), user_initiated);
 }
 
-void OnAppcast(std::string current, std::optional<std::string> body) {
+void OnAppcast(std::string current,
+               bool user_initiated,
+               std::optional<std::string> body) {
   if (body) {
     if (std::optional<std::string> remote = SparkleVersion(*body)) {
       if (!IsNewerVersion(current, *remote)) {
+        if (user_initiated) {
+          ShowUpToDateAlert(current);
+        }
         return;
       }
       std::string download = kReleasePageUrl;
       if (std::optional<std::string> dmg = FindDmgUrl(*body)) {
         download = *dmg;
       }
-      PromptDownload(current, *remote, download);
+      PromptDownload(current, *remote, download, user_initiated);
       return;
     }
   }
   Fetch(kGithubLatestApiUrl, "application/vnd.github+json",
-        base::BindOnce(&OnGithubApi, std::move(current)));
+        base::BindOnce(&OnGithubApi, std::move(current), user_initiated));
 }
 
-void FallbackCheckForUpdate() {
+void FallbackCheckForUpdate(bool user_initiated) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (!g_browser_process || !g_browser_process->local_state()) {
     return;
@@ -595,7 +671,7 @@ void FallbackCheckForUpdate() {
     return;
   }
   Fetch(kAppcastUrl, "application/xml, text/xml, */*",
-        base::BindOnce(&OnAppcast, current));
+        base::BindOnce(&OnAppcast, current, user_initiated));
 }
 
 void OnGithubApiStatus(std::string current,
@@ -620,9 +696,12 @@ void OnGithubApiStatus(std::string current,
     MarkUpdateAvailable(*remote, /*prompted=*/false);
     if (TryStartSparkleUpdater() && g_sparkle_controller &&
         g_sparkle_controller.updater) {
+      ActiveStatusCallbacks().push_back(callback);
+      callback.Run(UpdateCheckState::kUpdateAvailable, *remote);
       [g_sparkle_controller.updater checkForUpdatesInBackground];
+    } else {
+      callback.Run(UpdateCheckState::kFailed, *remote);
     }
-    callback.Run(UpdateCheckState::kUpdateAvailable, *remote);
     return;
   }
   if (PrefService* prefs =
@@ -641,9 +720,12 @@ void OnAppcastStatus(std::string current,
         MarkUpdateAvailable(*remote, /*prompted=*/false);
         if (TryStartSparkleUpdater() && g_sparkle_controller &&
             g_sparkle_controller.updater) {
+          ActiveStatusCallbacks().push_back(callback);
+          callback.Run(UpdateCheckState::kUpdateAvailable, *remote);
           [g_sparkle_controller.updater checkForUpdatesInBackground];
+        } else {
+          callback.Run(UpdateCheckState::kFailed, *remote);
         }
-        callback.Run(UpdateCheckState::kUpdateAvailable, *remote);
         return;
       }
       if (PrefService* prefs =
@@ -687,7 +769,7 @@ void StartUpdaterOnUI() {
   if (TryStartSparkleUpdater()) {
     return;
   }
-  FallbackCheckForUpdate();
+  FallbackCheckForUpdate(/*user_initiated=*/false);
 }
 
 }  // namespace
@@ -722,7 +804,7 @@ void CheckForUpdatesNow() {
     [g_sparkle_controller checkForUpdates:nil];
     return;
   }
-  FallbackCheckForUpdate();
+  FallbackCheckForUpdate(/*user_initiated=*/true);
 #endif
 }
 

@@ -110,11 +110,21 @@ void PrepareSpaceWindowBehind(gfx::NativeWindow target,
   if (front_ns && target_ns == front_ns) {
     return;
   }
-  if (!stage_bounds.IsEmpty()) {
-    [target_ns setFrame:gfx::ScreenRectToNSRect(stage_bounds) display:YES];
-  } else if (front_ns) {
-    [target_ns setFrame:[front_ns frame] display:YES];
+  if ([target_ns isMiniaturized]) {
+    [target_ns deminiaturize:nil];
   }
+  const bool target_fullscreen =
+      ([target_ns styleMask] & NSWindowStyleMaskFullScreen) != 0;
+  const bool front_fullscreen =
+      front_ns && (([front_ns styleMask] & NSWindowStyleMaskFullScreen) != 0);
+  if (!target_fullscreen) {
+    if (!stage_bounds.IsEmpty()) {
+      [target_ns setFrame:gfx::ScreenRectToNSRect(stage_bounds) display:YES];
+    } else if (front_ns && !front_fullscreen) {
+      [target_ns setFrame:[front_ns frame] display:YES];
+    }
+  }
+  [target_ns setExcludedFromWindowsMenu:NO];
   [target_ns setIgnoresMouseEvents:NO];
   [target_ns setAlphaValue:1.0];
   if (front_ns) {
@@ -129,18 +139,32 @@ void PromoteSpaceWindowAtomic(gfx::NativeWindow target,
   NSWindow* target_ns = ToNSWindow(target);
   NSWindow* old_ns = ToNSWindow(old_front);
   if (target_ns) {
-    if (old_ns && old_ns != target_ns) {
+    if ([target_ns isMiniaturized]) {
+      [target_ns deminiaturize:nil];
+    }
+    const bool target_fullscreen =
+        ([target_ns styleMask] & NSWindowStyleMaskFullScreen) != 0;
+    const bool old_fullscreen =
+        old_ns && (([old_ns styleMask] & NSWindowStyleMaskFullScreen) != 0);
+    if (old_ns && old_ns != target_ns && !target_fullscreen &&
+        !old_fullscreen) {
       [target_ns setFrame:[old_ns frame] display:NO];
     }
+    [target_ns setExcludedFromWindowsMenu:NO];
     [target_ns setIgnoresMouseEvents:NO];
     [target_ns setAlphaValue:1.0];
     [target_ns makeKeyAndOrderFront:nil];
   }
   if (old_ns && old_ns != target_ns) {
-    [old_ns setAlphaValue:0.0];
-    [old_ns setIgnoresMouseEvents:YES];
-    if (target_ns) {
-      [old_ns orderWindow:NSWindowBelow relativeTo:[target_ns windowNumber]];
+    const bool old_fullscreen =
+        ([old_ns styleMask] & NSWindowStyleMaskFullScreen) != 0;
+    if (!old_fullscreen) {
+      [old_ns setAlphaValue:0.0];
+      [old_ns setIgnoresMouseEvents:YES];
+      [old_ns setExcludedFromWindowsMenu:YES];
+      if (target_ns) {
+        [old_ns orderWindow:NSWindowBelow relativeTo:[target_ns windowNumber]];
+      }
     }
   }
 }
@@ -151,9 +175,14 @@ void RestoreParkedSpaceWindow(gfx::NativeWindow window,
   if (!ns) {
     return;
   }
-  if (!stage_bounds.IsEmpty()) {
+  if ([ns isMiniaturized]) {
+    [ns deminiaturize:nil];
+  }
+  if (!stage_bounds.IsEmpty() &&
+      (([ns styleMask] & NSWindowStyleMaskFullScreen) == 0)) {
     [ns setFrame:gfx::ScreenRectToNSRect(stage_bounds) display:YES];
   }
+  [ns setExcludedFromWindowsMenu:NO];
   [ns setIgnoresMouseEvents:NO];
   [ns setAlphaValue:1.0];
   [ns makeKeyAndOrderFront:nil];
@@ -164,8 +193,12 @@ void ParkSpaceWindow(gfx::NativeWindow window) {
   if (!ns) {
     return;
   }
+  if (([ns styleMask] & NSWindowStyleMaskFullScreen) != 0) {
+    return;
+  }
   [ns setAlphaValue:0.0];
   [ns setIgnoresMouseEvents:YES];
+  [ns setExcludedFromWindowsMenu:YES];
 }
 
 bool IsSpaceWindowActiveOnStage(gfx::NativeWindow window) {

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "base/callback_list.h"
@@ -358,27 +359,29 @@ class SpaceService {
 
   void LoadProfileByIdAsync(const std::string& profile_id,
                             base::OnceCallback<void(Profile*)> callback);
-  void FinishCreateUserSpaceFrom(BrowserWindowInterface* from_browser,
-                                 gfx::Rect stage_bounds,
-                                 Profile* profile);
+  void FinishCreateUserSpaceFrom(
+      base::WeakPtr<BrowserWindowInterface> from_browser,
+      gfx::Rect stage_bounds,
+      Profile* profile);
   void FinishSwitchSpaceProfile(int space_id,
                                 gfx::Rect stage_bounds,
                                 bool was_visible,
                                 bool reopen_overview,
                                 Profile* target_profile);
 
-  void FinishPrepareNewUserSpace(BrowserWindowInterface* from_browser,
-                                 gfx::Rect stage_bounds,
-                                 Profile* profile);
+  void FinishPrepareNewUserSpace(
+      base::WeakPtr<BrowserWindowInterface> from_browser,
+      gfx::Rect stage_bounds,
+      Profile* profile);
 
   int next_id_ = 1;
   int undo_token_ = 0;
   bool close_prompt_open_ = false;
-  bool closed_loaded_ = false;
+  std::unordered_set<std::string> closed_loaded_profiles_;
   bool space_order_loaded_ = false;
   int prepared_new_space_id_ = 0;
   bool commit_new_space_pending_ = false;
-  raw_ptr<BrowserWindowInterface> prepared_new_space_from_ = nullptr;
+  base::WeakPtr<BrowserWindowInterface> prepared_new_space_from_;
   std::map<std::string, gfx::Rect> active_stage_bounds_by_profile_;
   std::vector<int> space_order_;
   std::vector<ClosedSpaceSnapshot> last_closed_spaces_;

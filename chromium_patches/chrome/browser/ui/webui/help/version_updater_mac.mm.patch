@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui/help/version_updater_mac.mm b/chrome/browser/ui/webui/help/version_updater_mac.mm
-index 57648956faf50..a4ef6014c40f2 100644
+index 57648956faf50..8fe3ac79a3039 100644
 --- a/chrome/browser/ui/webui/help/version_updater_mac.mm
 +++ b/chrome/browser/ui/webui/help/version_updater_mac.mm
-@@ -4,112 +4,42 @@
+@@ -4,112 +4,53 @@
  
  #include "chrome/browser/ui/webui/help/version_updater.h"
  
@@ -19,6 +19,7 @@ index 57648956faf50..a4ef6014c40f2 100644
 -#include "base/functional/callback_helpers.h"
 -#include "base/logging.h"
 -#include "base/mac/authorization_util.h"
++#include "base/i18n/rtl.h"
  #include "base/memory/ptr_util.h"
 -#include "base/memory/scoped_refptr.h"
 -#include "base/strings/stringprintf.h"
@@ -58,7 +59,14 @@ index 57648956faf50..a4ef6014c40f2 100644
 -      [[fallthrough]];
 -    case updater::UpdateService::UpdateState::State::kUpdateAvailable:
 -      status = VersionUpdater::Status::CHECKING;
--      break;
++void ForwardBrowseokayUpdateStatus(VersionUpdater::StatusCallback callback,
++                                   browseokay::UpdateCheckState state,
++                                   const std::string& version) {
++  switch (state) {
++    case browseokay::UpdateCheckState::kChecking:
++      callback.Run(VersionUpdater::CHECKING, 0, false, false, std::string(), 0,
++                   std::u16string());
+       break;
 -    case updater::UpdateService::UpdateState::State::kDownloading:
 -      progress = GetDownloadProgress(update_state.downloaded_bytes,
 -                                     update_state.total_bytes);
@@ -69,26 +77,22 @@ index 57648956faf50..a4ef6014c40f2 100644
 -      [[fallthrough]];
 -    case updater::UpdateService::UpdateState::State::kInstalling:
 -      status = VersionUpdater::Status::UPDATING;
-+void ForwardBrowseokayUpdateStatus(VersionUpdater::StatusCallback callback,
-+                                   browseokay::UpdateCheckState state,
-+                                   const std::string& version) {
-+  switch (state) {
-+    case browseokay::UpdateCheckState::kChecking:
-+      callback.Run(VersionUpdater::CHECKING, 0, false, false, std::string(), 0,
++    case browseokay::UpdateCheckState::kUpToDate:
++      callback.Run(VersionUpdater::UPDATED, 0, false, false, std::string(), 0,
 +                   std::u16string());
        break;
 -    case updater::UpdateService::UpdateState::State::kUpdated:
 -      status = VersionUpdater::Status::NEARLY_UPDATED;
-+    case browseokay::UpdateCheckState::kUpToDate:
-+      callback.Run(VersionUpdater::UPDATED, 0, false, false, std::string(), 0,
++    case browseokay::UpdateCheckState::kUpdateAvailable:
++      callback.Run(VersionUpdater::UPDATING, 0, false, false, version, 0,
 +                   std::u16string());
        break;
 -    case updater::UpdateService::UpdateState::State::kNoUpdate:
 -      status = UpgradeDetector::GetInstance()->is_upgrade_available()
 -                   ? VersionUpdater::Status::NEARLY_UPDATED
 -                   : VersionUpdater::Status::UPDATED;
-+    case browseokay::UpdateCheckState::kUpdateAvailable:
-+      callback.Run(VersionUpdater::UPDATING, 0, false, false, version, 0,
++    case browseokay::UpdateCheckState::kReadyToRelaunch:
++      callback.Run(VersionUpdater::NEARLY_UPDATED, 0, false, false, version, 0,
 +                   std::u16string());
        break;
 -    case updater::UpdateService::UpdateState::State::kUpdateError:
@@ -114,14 +118,20 @@ index 57648956faf50..a4ef6014c40f2 100644
 -                                             "%d", update_state.extra_code1))));
 -          break;
 -      }
-+    case browseokay::UpdateCheckState::kFailed:
-+      callback.Run(VersionUpdater::FAILED_OFFLINE, 0, false, false,
-+                   std::string(), 0, std::u16string());
++    case browseokay::UpdateCheckState::kFailed: {
++      const bool is_zh =
++          base::i18n::GetConfiguredLocale().starts_with("zh");
++      callback.Run(
++          VersionUpdater::FAILED, 0, false, false, std::string(), 0,
++          is_zh ? u"无法自动完成更新，请检查网络或前往官网下载最新版。"
++                : u"Could not complete update automatically. Check your network "
++                  u"or download the latest version from our website.");
        break;
 -    case updater::UpdateService::UpdateState::State::kNotStarted:
 -      [[fallthrough]];
 -    case updater::UpdateService::UpdateState::State::kUnknown:
 -      return;
++    }
    }
 -
 -  status_callback.Run(status, progress, false, false, version, 0, err_message);
@@ -133,7 +143,7 @@ index 57648956faf50..a4ef6014c40f2 100644
  class VersionUpdaterMac : public VersionUpdater {
   public:
    VersionUpdaterMac() = default;
-@@ -120,13 +50,11 @@ void UpdateStatus(VersionUpdater::StatusCallback status_callback,
+@@ -120,13 +61,11 @@ void UpdateStatus(VersionUpdater::StatusCallback status_callback,
    // VersionUpdater implementation.
    void CheckForUpdate(StatusCallback status_callback,
                        PromoteCallback promote_callback) override {

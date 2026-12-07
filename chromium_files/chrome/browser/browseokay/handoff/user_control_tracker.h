@@ -5,17 +5,20 @@
 #define CHROME_BROWSER_BROWSEOKAY_HANDOFF_USER_CONTROL_TRACKER_H_
 
 #include <map>
+#include <memory>
 #include <string>
 
 #include "base/memory/raw_ptr.h"
-#include "base/scoped_observation.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
-#include "components/permissions/permission_request_manager.h"
 
 class TabStripModel;
 
 namespace content {
 class WebContents;
+}
+
+namespace permissions {
+class PermissionRequestManager;
 }
 
 namespace browseokay {
@@ -29,9 +32,7 @@ std::string EgoControlErrorMessage(const std::string& reason);
 
 // Observes every tab in a Space window. When a permission bubble appears,
 // maps the request type to an ego reason key and hands control to the user.
-class UserControlTracker
-    : public TabStripModelObserver,
-      public permissions::PermissionRequestManager::Observer {
+class UserControlTracker : public TabStripModelObserver {
  public:
   explicit UserControlTracker(Space* space);
   ~UserControlTracker() override;
@@ -49,29 +50,22 @@ class UserControlTracker
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override;
 
-  // PermissionRequestManager::Observer:
-  void OnPromptAdded() override;
-  // Agent windows are often inactive, so the bubble may not be created.
-  // The request is still user control.
-  void OnPromptCreationFailedHiddenTab() override;
-  void OnPromptRecreateViewFailed() override;
-  void OnPermissionRequestManagerDestructed() override;
-
  private:
+  class TabPermissionObserver;
+
   void ObserveExistingTabs();
   void TrackWebContents(content::WebContents* contents);
   void UntrackWebContents(content::WebContents* contents);
+  void HandlePromptFromManager(content::WebContents* contents);
+  void HandleManagerDestructed(content::WebContents* contents);
   void HandOffForReason(const std::string& reason);
   std::string ReasonForActivePrompt(
       permissions::PermissionRequestManager* manager) const;
 
   raw_ptr<Space> space_ = nullptr;
   raw_ptr<TabStripModel> tab_strip_ = nullptr;
-  std::map<content::WebContents*,
-           base::ScopedObservation<
-               permissions::PermissionRequestManager,
-               permissions::PermissionRequestManager::Observer>>
-      permission_observations_;
+  std::map<content::WebContents*, std::unique_ptr<TabPermissionObserver>>
+      permission_observers_;
 };
 
 }  // namespace browseokay

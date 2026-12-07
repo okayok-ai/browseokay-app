@@ -304,11 +304,13 @@ function startInlineRename(nameEl: HTMLElement, space: SpaceEntry): void {
   sel?.addRange(range);
 
   let finished = false;
+  const ac = new AbortController();
   const finish = (commit: boolean) => {
     if (finished) {
       return;
     }
     finished = true;
+    ac.abort();
     nameEl.contentEditable = 'false';
     const next = (nameEl.textContent || '').trim();
     if (commit && next && next !== orig) {
@@ -317,8 +319,9 @@ function startInlineRename(nameEl: HTMLElement, space: SpaceEntry): void {
       nameEl.textContent = orig;
     }
   };
-  nameEl.addEventListener('blur', () => finish(true), {once: true});
+  nameEl.addEventListener('blur', () => finish(true), {signal: ac.signal});
   nameEl.addEventListener('keydown', (ke) => {
+    ke.stopPropagation();
     if (ke.key === 'Enter') {
       ke.preventDefault();
       nameEl.blur();
@@ -326,7 +329,7 @@ function startInlineRename(nameEl: HTMLElement, space: SpaceEntry): void {
       ke.preventDefault();
       finish(false);
     }
-  });
+  }, {signal: ac.signal});
 }
 
 function isFiltered(): boolean {
@@ -413,6 +416,9 @@ function showUndoToast(label: string): void {
 }
 
 function openSpaceWithZoom(thumb: HTMLElement, spaceId: number): void {
+  if (zooming) {
+    return;
+  }
   const curIsCurrent = spaceId === latestState.currentSpaceId;
   if (!curIsCurrent) {
     send('prepareSpace', [spaceId]);
@@ -1009,6 +1015,9 @@ function buildNewSpaceCard(): HTMLElement {
   btn.title = '在当前资料新建空间';
   btn.appendChild(createIcon('i-plus'));
   btn.addEventListener('click', () => {
+    if (zooming) {
+      return;
+    }
     // Two-phase zero-flash creation: create & pre-warm the new Space window
     // directly behind the current window at t = 0 while the "+" card zooms,
     // then promote it atomically on landing!
@@ -1355,6 +1364,9 @@ function installDragToReorder(): void {
         pendingDragState = null;
         if (!orderChanged) {
           render(nextState);
+        } else {
+          latestState = nextState;
+          paintSpaces(nextState, null);
         }
       }
     };
@@ -1608,6 +1620,7 @@ function installPopoverTabDrag(): void {
     isDraggingTab = false;
     session = null;
     if (targetCard) {
+      pendingDragState = null;
       const targetId = Number(targetCard.dataset['id'] || 0);
       if (targetId > 0 && s.sourceSpaceId > 0) {
         send('moveTabToSpace', [s.sourceSpaceId, s.tabIndex, targetId]);
@@ -1736,6 +1749,12 @@ function syncHeaderProfileInfo(state: SpacesState): void {
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
   const spaces = state.spaces || [];
+  const validIds = new Set(spaces.map((s) => s.id));
+  for (const key of thumbnails.keys()) {
+    if (!validIds.has(key)) {
+      thumbnails.delete(key);
+    }
+  }
   liveSpaceById.clear();
   for (const s of spaces) {
     liveSpaceById.set(s.id, s);
@@ -1989,6 +2008,7 @@ spaceSearchInput.addEventListener('input', () => {
 spaceSearchInput.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     e.preventDefault();
+    e.stopPropagation();
     if (spaceSearchInput.value) {
       searchQuery = '';
       spaceSearchInput.value = '';
@@ -1997,6 +2017,7 @@ spaceSearchInput.addEventListener('keydown', (e) => {
       spaceSearchInput.blur();
     }
   } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+    e.stopPropagation();
     const firstThumb = gridEl.querySelector<HTMLElement>('.card .thumb');
     if (firstThumb) {
       e.preventDefault();
@@ -2065,6 +2086,9 @@ function setKeyboardFocusThumb(thumb: HTMLElement, showRing: boolean): void {
 }
 
 function triggerCreateNewSpace(): void {
+  if (zooming) {
+    return;
+  }
   const newBtn = gridEl.querySelector<HTMLElement>('.new-space-btn');
   send('prepareNewSpace', ['']);
   if (newBtn) {
@@ -2161,6 +2185,15 @@ function handleSpacesCommand(command: string, arg: number): void {
 }
 
 function onSpacesOverviewShown(): void {
+  closeTabsPopover();
+  hideContextMenu();
+  if (searchQuery || spaceSearchInput.value || activeFilter !== 'all') {
+    searchQuery = '';
+    spaceSearchInput.value = '';
+    activeFilter = 'all';
+    filterChipsSignature = '';
+    paintSpaces(latestState, null);
+  }
   keyboardNavActive = false;
   focusedSpaceId = latestState.currentSpaceId || 0;
   for (const prev of gridEl.querySelectorAll<HTMLElement>('.card.kbd-focused')) {
@@ -2172,6 +2205,7 @@ function onSpacesOverviewShown(): void {
   if (startThumb) {
     setKeyboardFocusThumb(startThumb, false);
   }
+  send('requestThumbnails');
 }
 
 document.addEventListener('keydown', (event) => {
@@ -2195,7 +2229,8 @@ document.addEventListener('keydown', (event) => {
   const digitNum = /^[1-9]$/.test(event.key)
       ? Number(event.key)
       : (digitMatch ? Number(digitMatch[1]) : 0);
-  if (digitNum >= 1 && digitNum <= 9 && !event.shiftKey) {
+  if (digitNum >= 1 && digitNum <= 9 && !event.shiftKey &&
+      !event.ctrlKey && !event.metaKey) {
     const index = digitNum - 1;
     const thumbs =
         Array.from(gridEl.querySelectorAll<HTMLElement>('.card .thumb'));

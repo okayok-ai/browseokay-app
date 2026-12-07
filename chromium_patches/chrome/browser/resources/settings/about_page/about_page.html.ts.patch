@@ -1,7 +1,16 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index b9ac4e634fedd..1520c0b6f12fe 100644
+index b9ac4e634fedd..fc4321d6f0cfc 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -41,7 +41,7 @@ export function getHtml(this: SettingsAboutPageElement) {
+             .innerHTML="${this.getUpdateStatusMessage_()}">
+         </div>
+         <a ?hidden="${!this.shouldShowLearnMoreLink_()}" target="_blank"
+-            href="https://support.google.com/chrome?p=update_error"
++            href="https://browseokay.okayok.ai/download"
+             aria-label="$i18nPolymer{aboutLearnMoreUpdatingErrors}">
+           $i18n{learnMore}
+         </a>
 @@ -91,14 +91,11 @@ export function getHtml(this: SettingsAboutPageElement) {
  </if>
    <cr-link-row class="hr" id="help" @click="${this.onHelpClick_}"

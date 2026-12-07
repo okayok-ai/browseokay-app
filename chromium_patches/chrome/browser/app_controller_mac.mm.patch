@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef957da..513d3a28538c1 100644
+index ead883ef957da..d743736f84900 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -76,6 +76,8 @@
@@ -99,13 +99,38 @@ index ead883ef957da..513d3a28538c1 100644
    _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_ISOLATED_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_OPEN_FILE, true);
-@@ -2060,6 +2129,20 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
+@@ -2060,6 +2129,45 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
  - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
    StartupTabs startupTabs;
    for (NSURL* url in urls) {
 +    if ([[url scheme] caseInsensitiveCompare:@"browseokay"] == NSOrderedSame) {
 +      GURL gurl = net::GURLWithNSURL(url);
 +      if (gurl.host() == "auth" && gurl.path().starts_with("/callback")) {
++        Profile* initiating_profile = nullptr;
++        const std::string pending_pid =
++            browseokay::BrowseokayAccountService::GetInstance()
++                ->TakePendingSignInProfileId();
++        if (!pending_pid.empty() && g_browser_process &&
++            g_browser_process->profile_manager()) {
++          for (Profile* loaded :
++               g_browser_process->profile_manager()->GetLoadedProfiles()) {
++            if (loaded && !loaded->IsOffTheRecord() &&
++                loaded->GetPath().BaseName().AsUTF8Unsafe() == pending_pid) {
++              initiating_profile = loaded;
++              break;
++            }
++          }
++        }
++        if (initiating_profile) {
++          browseokay::BrowseokayAccountService::GetInstance()
++              ->HandleAuthCallbackUrl(initiating_profile, gurl);
++          if (BrowserWindowInterface* win =
++                  ProfileBrowserCollection::GetForProfile(initiating_profile)
++                      ->FindTabbedBrowser()) {
++            chrome::ShowSettingsSubPage(win, "people");
++          }
++          continue;
++        }
 +        app_controller_mac::RunInLastProfileSafely(
 +            base::BindOnce(^(Profile* profile) {
 +              browseokay::BrowseokayAccountService::GetInstance()

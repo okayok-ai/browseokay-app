@@ -99,6 +99,7 @@ source_set("browseokay") {
     "//extensions/browser",
     "//extensions/common",
     "//net",
+    "//services/data_decoder/public/cpp",
     "//services/network/public/cpp",
     "//skia",
     "//third_party/sqlite",

@@ -12,7 +12,6 @@
 #include "base/functional/callback.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
-#include "chrome/browser/browseokay/agent/ego_command_dispatcher.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
 
 namespace net {
@@ -61,10 +60,10 @@ class AgentChannelServer {
   void NotifyConnectionCount();
 
   bool running_ = false;
+  bool owns_socket_file_ = false;
   base::FilePath socket_path_;
   std::unique_ptr<net::UnixDomainServerSocket> listen_socket_;
   std::unique_ptr<net::StreamSocket> accepted_socket_;
-  EgoCommandDispatcher dispatcher_;
   std::vector<scoped_refptr<AgentConnection>> connections_;
   base::RepeatingCallback<void(int)> connection_count_changed_;
 

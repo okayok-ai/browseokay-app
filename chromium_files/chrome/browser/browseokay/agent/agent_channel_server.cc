@@ -2,10 +2,14 @@
 
 #include "chrome/browser/browseokay/agent/agent_channel_server.h"
 
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <unistd.h>
 
 #include <utility>
 
+#include "base/containers/span.h"
 #include "base/files/file_util.h"
 #include "base/logging.h"
 #include "base/path_service.h"
@@ -16,8 +20,11 @@
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_POSIX)
+#include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #endif
 
 namespace browseokay {
@@ -67,13 +74,48 @@ bool AgentChannelServer::EnsureSocketDirectory(
     return false;
   }
 #if BUILDFLAG(IS_POSIX)
-  if (HANDLE_EINTR(chmod(dir.value().c_str(), 0700)) != 0) {
+  if (dir == DefaultSocketPath().DirName() &&
+      HANDLE_EINTR(chmod(dir.value().c_str(), 0700)) != 0) {
     PLOG(ERROR) << "browseokay AgentChannel: chmod 0700 failed for " << dir;
     return false;
   }
-#endif
-  // Remove stale socket file so BindAndListen can succeed.
+  struct stat st {};
+  if (lstat(socket_path.value().c_str(), &st) == 0) {
+    if (!S_ISSOCK(st.st_mode)) {
+      LOG(ERROR) << "browseokay AgentChannel: refusing to overwrite non-socket "
+                 << socket_path;
+      return false;
+    }
+    int probe = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (probe >= 0) {
+      sockaddr_un addr {};
+      addr.sun_family = AF_UNIX;
+      const std::string& p = socket_path.value();
+      if (p.size() < sizeof(addr.sun_path)) {
+        base::span<char> dest(addr.sun_path);
+        std::ranges::copy(p, dest.begin());
+        dest[p.size()] = '\0';
+        const int flags = fcntl(probe, F_GETFL, 0);
+        if (flags >= 0) {
+          fcntl(probe, F_SETFL, flags | O_NONBLOCK);
+        }
+        const int cr = connect(probe, reinterpret_cast<sockaddr*>(&addr),
+                               sizeof(addr));
+        if (cr == 0 || errno == EINPROGRESS) {
+          close(probe);
+          LOG(ERROR) << "browseokay AgentChannel: another instance already "
+                        "listening on "
+                     << socket_path;
+          return false;
+        }
+      }
+      close(probe);
+    }
+    base::DeleteFile(socket_path);
+  }
+#else
   base::DeleteFile(socket_path);
+#endif
   return true;
 }
 
@@ -82,13 +124,13 @@ bool AgentChannelServer::Start(const base::FilePath& socket_path) {
     return true;
   }
 
-  socket_path_ =
+  const base::FilePath target_path =
       socket_path.empty() ? DefaultSocketPath() : socket_path;
-  if (socket_path_.empty()) {
+  if (target_path.empty()) {
     LOG(ERROR) << "browseokay AgentChannel: empty socket path";
     return false;
   }
-  if (!EnsureSocketDirectory(socket_path_)) {
+  if (!EnsureSocketDirectory(target_path)) {
     return false;
   }
 
@@ -96,13 +138,16 @@ bool AgentChannelServer::Start(const base::FilePath& socket_path) {
       base::BindRepeating(&AgentChannelServer::AuthenticatePeer),
       /*use_abstract_namespace=*/false);
   const int rv =
-      listen_socket_->BindAndListen(socket_path_.value(), kListenBacklog);
+      listen_socket_->BindAndListen(target_path.value(), kListenBacklog);
   if (rv != net::OK) {
-    LOG(ERROR) << "browseokay AgentChannel: BindAndListen(" << socket_path_
+    LOG(ERROR) << "browseokay AgentChannel: BindAndListen(" << target_path
                << ") failed: " << net::ErrorToString(rv);
     listen_socket_.reset();
     return false;
   }
+
+  socket_path_ = target_path;
+  owns_socket_file_ = true;
 
 #if BUILDFLAG(IS_POSIX)
   // Socket file itself: owner-only access.
@@ -131,9 +176,10 @@ void AgentChannelServer::Stop() {
   NotifyConnectionCount();
   accepted_socket_.reset();
   listen_socket_.reset();
-  if (!socket_path_.empty()) {
+  if (owns_socket_file_ && !socket_path_.empty()) {
     base::DeleteFile(socket_path_);
   }
+  owns_socket_file_ = false;
 }
 
 void AgentChannelServer::DisconnectAll() {
@@ -187,7 +233,7 @@ void AgentChannelServer::OnAccept(int result) {
   }
   if (result == net::OK && accepted_socket_) {
     scoped_refptr<AgentConnection> connection = AgentConnection::Create(
-        std::move(accepted_socket_), &dispatcher_,
+        std::move(accepted_socket_),
         base::SingleThreadTaskRunner::GetCurrentDefault());
     connection->SetClosedCallback(base::BindRepeating(
         &AgentChannelServer::OnConnectionClosed, weak_factory_.GetWeakPtr()));

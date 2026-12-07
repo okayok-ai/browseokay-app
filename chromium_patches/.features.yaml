@@ -156,6 +156,7 @@ features:
       - chrome/browser/download/chrome_download_manager_delegate.cc
 
   crypto:
-    description: Keychain 查询 fail-closed，避免同步 SessionRestore 期间弹 Safe Storage 对话框
+    description: Keychain 查询 fail-closed，避免同步 SessionRestore 期间弹 Safe Storage 对话框，并隔离 Browseokay 专属 Keychain 服务名
     files:
+      - components/os_crypt/common/keychain_password_mac.mm
       - crypto/apple/keychain_v2.mm

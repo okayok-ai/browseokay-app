@@ -94,6 +94,7 @@ class Space {
   // (tabs draining) does not ask again.
   bool close_confirmed() const { return close_confirmed_; }
   void SetCloseConfirmed() { close_confirmed_ = true; }
+  void ResetCloseConfirmed() { close_confirmed_ = false; }
 
   // Agent close/delete removes the registry entry. Closing the window does not.
   bool pending_removal() const { return pending_removal_; }

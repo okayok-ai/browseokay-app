@@ -88,10 +88,6 @@ std::string CurrentIsoUtcString() {
                             e.millisecond);
 }
 
-PrefService* LocalState() {
-  return g_browser_process ? g_browser_process->local_state() : nullptr;
-}
-
 Profile* ResolveTargetProfile(Profile* profile) {
   if (profile) {
     return profile->GetOriginalProfile();
@@ -274,10 +270,13 @@ base::ListValue CollectOpenTabsList(Profile* profile) {
   std::set<std::string> seen;
   GlobalBrowserCollection::GetInstance()->ForEach(
       [&](BrowserWindowInterface* browser) {
-        if (!browser || browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
+        if (!browser ||
+            browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+            !browser->GetProfile() ||
+            browser->GetProfile()->IsOffTheRecord()) {
           return true;
         }
-        if (profile && browser->GetProfile() &&
+        if (profile &&
             browser->GetProfile()->GetOriginalProfile() !=
                 profile->GetOriginalProfile()) {
           return true;
@@ -340,17 +339,7 @@ base::DictValue CollectReadingListPayload(Profile* profile, int* count) {
 
 base::DictValue CollectSettingsPayload(Profile* profile, int* count) {
   base::DictValue payload;
-  base::DictValue local_state;
   int n = 0;
-  if (PrefService* ls = LocalState()) {
-    for (const char* key :
-         {kAmbientEffectsEnabledPref, kAgentSpriteEnabledPref,
-          kAgentCursorFloatEnabledPref, kTaskRingSpinEnabledPref,
-          kGlassFrameEnabledPref}) {
-      local_state.Set(key, ls->GetBoolean(key));
-      ++n;
-    }
-  }
   base::DictValue profile_prefs;
   if (profile && profile->GetPrefs()) {
     PrefService* ps = profile->GetPrefs();
@@ -363,7 +352,6 @@ base::DictValue CollectSettingsPayload(Profile* profile, int* count) {
                       ps->GetInteger(prefs::kRestoreOnStartup));
     n += 4;
   }
-  payload.Set("localState", std::move(local_state));
   payload.Set("profilePrefs", std::move(profile_prefs));
   *count = n;
   return payload;
@@ -566,12 +554,22 @@ void BrowseokaySyncService::EnsurePeriodicSync(Profile* profile) {
     rt.periodic_timer->Start(
         FROM_HERE, base::Minutes(10),
         base::BindRepeating(
-            [](BrowseokaySyncService* self, base::WeakPtr<Profile> weak_prof) {
-              if (weak_prof && AccountSignedIn(weak_prof.get())) {
+            [](BrowseokaySyncService* self,
+               std::string profile_id,
+               base::WeakPtr<Profile> weak_prof) {
+              if (!weak_prof) {
+                auto it = self->runtime_by_profile_.find(profile_id);
+                if (it != self->runtime_by_profile_.end() &&
+                    it->second.periodic_timer) {
+                  it->second.periodic_timer->Stop();
+                }
+                return;
+              }
+              if (AccountSignedIn(weak_prof.get())) {
                 self->SyncNow(weak_prof.get());
               }
             },
-            base::Unretained(this), target->GetWeakPtr()));
+            base::Unretained(this), pid, target->GetWeakPtr()));
   }
 }
 
@@ -600,8 +598,11 @@ void BrowseokaySyncService::DoSyncWithToken(base::WeakPtr<Profile> profile,
                                             uint64_t generation,
                                             std::string token) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (IsStaleGeneration(resolved, generation)) {
     return;
   }
   if (token.empty()) {
@@ -624,11 +625,12 @@ void BrowseokaySyncService::DoSyncWithToken(base::WeakPtr<Profile> profile,
                                                  kSyncTrafficAnnotation);
   loader->SetTimeoutDuration(base::Seconds(20));
   auto* raw = loader.get();
-  raw->DownloadToStringOfUnboundedSizeUntilCrashAndDie(
+  raw->DownloadToString(
       factory.get(),
       base::BindOnce(&BrowseokaySyncService::OnPullResponse,
                      weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
-                     generation, std::move(token), std::move(loader)));
+                     generation, std::move(token), std::move(loader)),
+      16 * 1024 * 1024);
 }
 
 void BrowseokaySyncService::OnPullResponse(
@@ -638,8 +640,11 @@ void BrowseokaySyncService::OnPullResponse(
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (IsStaleGeneration(resolved, generation)) {
     return;
   }
   int http_status = 0;
@@ -776,19 +781,6 @@ void BrowseokaySyncService::MergeRemotePayload(Profile* profile,
           (remote_updated && *remote_updated > state.last_synced_at);
       if (should_apply_remote) {
         if (const base::DictValue* payload = entry->FindDict("payload")) {
-          if (PrefService* ls = LocalState()) {
-            if (const base::DictValue* local_state =
-                    payload->FindDict("localState")) {
-              for (const char* key :
-                   {kAmbientEffectsEnabledPref, kAgentSpriteEnabledPref,
-                    kAgentCursorFloatEnabledPref, kTaskRingSpinEnabledPref,
-                    kGlassFrameEnabledPref}) {
-                if (std::optional<bool> v = local_state->FindBool(key)) {
-                  ls->SetBoolean(key, *v);
-                }
-              }
-            }
-          }
           if (PrefService* ps = profile->GetPrefs()) {
             if (const base::DictValue* profile_prefs =
                     payload->FindDict("profilePrefs")) {
@@ -825,35 +817,39 @@ void BrowseokaySyncService::CollectAndPush(Profile* profile,
   base::DictValue types_payload;
 
   if (state.bookmarks_enabled) {
-    base::DictValue b_payload;
-    base::ListValue bar;
-    base::ListValue other;
-    int total = 0;
     bookmarks::BookmarkModel* model =
         BookmarkModelFactory::GetForBrowserContext(profile);
     if (model && model->loaded()) {
+      base::DictValue b_payload;
+      base::ListValue bar;
+      base::ListValue other;
+      int total = 0;
       CollectBookmarkChildren(model->bookmark_bar_node(), &bar, &total);
       CollectBookmarkChildren(model->other_node(), &other, &total);
-    }
-    b_payload.Set("bar", std::move(bar));
-    b_payload.Set("other", std::move(other));
-    counts.bookmarks = total;
+      b_payload.Set("bar", std::move(bar));
+      b_payload.Set("other", std::move(other));
+      counts.bookmarks = total;
 
-    base::DictValue entry;
-    entry.Set("payload", std::move(b_payload));
-    entry.Set("itemCount", total);
-    types_payload.Set("bookmarks", std::move(entry));
+      base::DictValue entry;
+      entry.Set("payload", std::move(b_payload));
+      entry.Set("itemCount", total);
+      types_payload.Set("bookmarks", std::move(entry));
+    }
   }
 
   if (state.reading_list_enabled) {
-    int rl_count = 0;
-    base::DictValue rl_payload = CollectReadingListPayload(profile, &rl_count);
-    counts.reading_list = rl_count;
+    ReadingListModel* rl_model =
+        ReadingListModelFactory::GetForBrowserContext(profile);
+    if (rl_model && rl_model->loaded()) {
+      int rl_count = 0;
+      base::DictValue rl_payload = CollectReadingListPayload(profile, &rl_count);
+      counts.reading_list = rl_count;
 
-    base::DictValue entry;
-    entry.Set("payload", std::move(rl_payload));
-    entry.Set("itemCount", rl_count);
-    types_payload.Set("reading_list", std::move(entry));
+      base::DictValue entry;
+      entry.Set("payload", std::move(rl_payload));
+      entry.Set("itemCount", rl_count);
+      types_payload.Set("reading_list", std::move(entry));
+    }
   }
 
   if (state.settings_enabled) {
@@ -895,16 +891,6 @@ void BrowseokaySyncService::CollectAndPush(Profile* profile,
           &history_task_tracker_);
       return;
     }
-
-    base::DictValue h_payload;
-    h_payload.Set("history", base::ListValue());
-    h_payload.Set("tabs", std::move(open_tabs));
-    counts.history = 0;
-
-    base::DictValue entry;
-    entry.Set("payload", std::move(h_payload));
-    entry.Set("itemCount", counts.tabs);
-    types_payload.Set("history", std::move(entry));
   }
 
   if (types_payload.empty()) {
@@ -928,8 +914,11 @@ void BrowseokaySyncService::OnHistoryQueried(base::WeakPtr<Profile> profile,
                                              base::ListValue open_tabs,
                                              history::QueryResults results) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (IsStaleGeneration(resolved, generation)) {
     return;
   }
   base::ListValue history_list;
@@ -1009,8 +998,11 @@ void BrowseokaySyncService::OnPushResponse(
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (IsStaleGeneration(resolved, generation)) {
     return;
   }
   int http_status = 0;
@@ -1053,19 +1045,30 @@ void BrowseokaySyncService::ClearCloudData(Profile* profile) {
   if (!resolved || !AccountSignedIn(resolved)) {
     return;
   }
-  const uint64_t gen = CurrentGeneration(resolved);
+  const std::string pid = ProfileIdFor(resolved);
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  if (rt.periodic_timer) {
+    rt.periodic_timer->Stop();
+  }
+  ++rt.generation;
+  rt.syncing = true;
+  WriteStringPref(resolved, kSyncLastErrorPref, "");
+  NotifyObservers(resolved);
   BrowseokayAccountService::GetInstance()->GetBearerToken(
       resolved, base::BindOnce(&BrowseokaySyncService::DoClearWithToken,
                                weak_factory_.GetWeakPtr(),
-                               resolved->GetWeakPtr(), gen));
+                               resolved->GetWeakPtr(), rt.generation));
 }
 
 void BrowseokaySyncService::DoClearWithToken(base::WeakPtr<Profile> profile,
                                              uint64_t generation,
                                              std::string token) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (IsStaleGeneration(resolved, generation)) {
     return;
   }
   if (token.empty()) {
@@ -1101,8 +1104,11 @@ void BrowseokaySyncService::OnClearResponse(
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile.get());
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+  if (!profile) {
+    return;
+  }
+  Profile* resolved = profile->GetOriginalProfile();
+  if (IsStaleGeneration(resolved, generation)) {
     return;
   }
   int http_status = 0;
@@ -1111,6 +1117,14 @@ void BrowseokaySyncService::OnClearResponse(
     FinishWithError(resolved, "清除云端数据失败");
     return;
   }
+  std::optional<base::Value> parsed =
+      base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
+  if (!parsed || !parsed->is_dict() ||
+      parsed->GetDict().FindInt("code").value_or(-1) != 0) {
+    FinishWithError(resolved, "清除云端数据失败");
+    return;
+  }
+  runtime_by_profile_[ProfileIdFor(resolved)].syncing = false;
   WriteStringPref(resolved, kSyncLastSyncedAtPref, "");
   WriteStringPref(resolved, kSyncLastErrorPref, "");
   WriteStringPref(resolved, kSyncCountsJsonPref, "{}");

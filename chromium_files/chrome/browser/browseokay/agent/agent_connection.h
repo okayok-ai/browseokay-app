@@ -35,7 +35,6 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
  public:
   static scoped_refptr<AgentConnection> Create(
       std::unique_ptr<net::StreamSocket> socket,
-      EgoCommandDispatcher* dispatcher,
       scoped_refptr<base::SingleThreadTaskRunner> io_runner);
 
   void Start();
@@ -53,7 +52,6 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   friend class base::RefCountedThreadSafe<AgentConnection>;
 
   AgentConnection(std::unique_ptr<net::StreamSocket> socket,
-                  EgoCommandDispatcher* dispatcher,
                   scoped_refptr<base::SingleThreadTaskRunner> io_runner);
   ~AgentConnection() override;
 
@@ -67,6 +65,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
                      const std::string& message,
                      const std::string& error_code);
   void EnqueueWriteOnIO(std::string line);
+  void OnRequestFinishedOnIO();
   void BindToSpaceOnUI(Space* space);
   void UnbindFromSpaceOnUI();
   void EnqueueWrite(std::string line);
@@ -74,7 +73,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   void OnWriteComplete(int result);
 
   std::unique_ptr<net::StreamSocket> socket_;
-  raw_ptr<EgoCommandDispatcher> dispatcher_;
+  EgoCommandDispatcher dispatcher_;
   scoped_refptr<base::SingleThreadTaskRunner> io_runner_;
   // UI thread only. Weak so closeTaskSpace/deleteSpaces/window close can
   // erase the Space without leaving this connection with a dangling pointer.
@@ -86,6 +85,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   std::deque<std::string> write_queue_;
   scoped_refptr<net::DrainableIOBuffer> write_buffer_;
   bool writing_ = false;
+  int in_flight_requests_ = 0;
   // Peer half-closed (read returned 0). Writes still flush before Close().
   bool read_eof_ = false;
   // Read on the IO thread, written by Close() which may run on either thread.

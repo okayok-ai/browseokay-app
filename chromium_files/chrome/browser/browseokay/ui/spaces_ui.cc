@@ -207,6 +207,10 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
         "hideSpaces",
         base::BindRepeating(&SpacesMessageHandler::HandleHideSpaces,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "requestThumbnails",
+        base::BindRepeating(&SpacesMessageHandler::HandleRequestThumbnails,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptDisallowed() override {
@@ -320,6 +324,10 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
     }
     SpaceService* service = SpaceService::GetInstance();
     BrowserWindowInterface* browser = GetBrowser();
+    if (!browser || !service->IsSpacesManagerOpen(browser)) {
+      thumb_timer_.Stop();
+      return;
+    }
     Profile* profile =
         browser ? browser->GetProfile() : Profile::FromWebUI(web_ui());
     const ProfileMetaInfo profile_meta = ResolveProfileMeta(profile);
@@ -334,6 +342,20 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
           card.id, nullptr,
           base::BindOnce(&SpacesMessageHandler::OnThumbnailCaptured,
                          weak_factory_.GetWeakPtr(), card.id));
+    }
+  }
+
+  void HandleRequestThumbnails(const base::ListValue&) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    RequestThumbnails();
+    BrowserWindowInterface* browser = GetBrowser();
+    if (browser &&
+        SpaceService::GetInstance()->IsSpacesManagerOpen(browser) &&
+        !thumb_timer_.IsRunning()) {
+      thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
+                         &SpacesMessageHandler::RequestThumbnails);
     }
   }
 
@@ -352,13 +374,13 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
             base::BindRepeating(&SpacesMessageHandler::SendState,
                                 weak_factory_.GetWeakPtr()));
     SendState();
-    RequestThumbnails();
-    thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
-                       &SpacesMessageHandler::RequestThumbnails);
     if (BrowserWindowInterface* browser = GetBrowser()) {
       if (SpaceOverlayView* overlay =
               SpaceService::GetInstance()->FindOverlayForBrowser(browser);
           overlay && overlay->spaces_manager_visible()) {
+        RequestThumbnails();
+        thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
+                           &SpacesMessageHandler::RequestThumbnails);
         overlay->FocusSpacesWebContents();
         overlay->NotifyOverviewShown();
       }

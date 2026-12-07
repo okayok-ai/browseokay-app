@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 2dbce542556bf..6f3b5208cc784 100644
+index 2dbce542556bf..286035b12ceef 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -22,6 +22,7 @@
@@ -48,7 +48,7 @@ index 2dbce542556bf..6f3b5208cc784 100644
  }  // namespace
  
  // static
-@@ -649,300 +628,50 @@ void ProfileMenuView::BuildGuestIdentity() {
+@@ -649,300 +628,52 @@ void ProfileMenuView::BuildGuestIdentity() {
  
  ProfileMenuViewBase::IdentitySectionParams
  ProfileMenuView::GetIdentitySectionParams(const ProfileAttributesEntry& entry) {
@@ -77,19 +77,6 @@ index 2dbce542556bf..6f3b5208cc784 100644
 -  if (enterprise_util::CanShowEnterpriseBadgingForMenu(&profile())) {
 -    if (profile().IsChild()) {
 -      params.header_string = l10n_util::GetStringUTF16(IDS_MANAGED_BY_PARENT);
--    } else {
--      params.header_string =
--          l10n_util::GetStringUTF16(IDS_PROFILE_MENU_PROFILE_MANAGED_HEADER);
--      custom_management_image =
--          policy::ManagementServiceFactory::GetForProfile(&profile())
--              ->GetManagementIconForProfile();
--    }
--
--    params.header_action =
--        base::BindRepeating(&ProfileMenuView::OnProfileManagementButtonClicked,
--                            base::Unretained(this));
--    if (custom_management_image) {
--      params.header_image = *custom_management_image;
 +  const browseokay::AccountState bo_account =
 +      browseokay::BrowseokayAccountService::GetInstance()->GetState(&profile());
 +  const bool is_zh =
@@ -108,6 +95,19 @@ index 2dbce542556bf..6f3b5208cc784 100644
 +                                       kIdentityInfoImageSize,
 +                                       profiles::SHAPE_CIRCLE));
      } else {
+-      params.header_string =
+-          l10n_util::GetStringUTF16(IDS_PROFILE_MENU_PROFILE_MANAGED_HEADER);
+-      custom_management_image =
+-          policy::ManagementServiceFactory::GetForProfile(&profile())
+-              ->GetManagementIconForProfile();
+-    }
+-
+-    params.header_action =
+-        base::BindRepeating(&ProfileMenuView::OnProfileManagementButtonClicked,
+-                            base::Unretained(this));
+-    if (custom_management_image) {
+-      params.header_image = *custom_management_image;
+-    } else {
 -      params.header_image = ui::ImageModel::FromVectorIcon(
 -          GetManagedUiIcon(&profile()), ui::kColorIcon);
 -    }
@@ -223,8 +223,21 @@ index 2dbce542556bf..6f3b5208cc784 100644
 -                      account_info_for_promos.GetEmail(), *preferred_account);
 -              custom_subtitle.has_value() && !custom_subtitle->empty()) {
 -            params.subtitle = base::UTF8ToUTF16(*custom_subtitle);
--          }
--        }
++  params.title = GetProfileIdentifier(entry);
++  params.profile_image = ui::ImageModel::FromImage(
++      entry.GetAvatarIcon(kIdentityInfoImageSize,
++                          /*use_high_res_file=*/true, icon_params));
++  params.subtitle =
++      is_zh ? u"登录 Browseokay 账号以同步个人设置"
++            : u"Sign in to your Browseokay account";
++  params.button_text = is_zh ? u"登录 Browseokay" : u"Sign in to Browseokay";
++  params.button_action = base::BindRepeating(
++      [](Profile* prof, views::BubbleDialogDelegate* dlg) {
++        if (dlg) {
++          if (views::Widget* widget = dlg->GetWidget()) {
++            widget->CloseWithReason(views::Widget::ClosedReason::kUnspecified);
+           }
+         }
 -      }
 -      if (params.subtitle.empty()) {
 -        params.subtitle = l10n_util::GetStringFUTF16(
@@ -322,19 +335,7 @@ index 2dbce542556bf..6f3b5208cc784 100644
 -            break;
 -          case signin::ProfileMenuAvatarButtonPromoInfo::Type::kSigninPromo:
 -            NOTREACHED() << "This promo type is not possible when signed in.";
-+  params.title = GetProfileIdentifier(entry);
-+  params.profile_image = ui::ImageModel::FromImage(
-+      entry.GetAvatarIcon(kIdentityInfoImageSize,
-+                          /*use_high_res_file=*/true, icon_params));
-+  params.subtitle =
-+      is_zh ? u"登录 Browseokay 账号以同步个人设置"
-+            : u"Sign in to your Browseokay account";
-+  params.button_text = is_zh ? u"登录 Browseokay" : u"Sign in to Browseokay";
-+  params.button_action = base::BindRepeating(
-+      [](Profile* prof, views::Widget* widget) {
-+        if (widget) {
-+          widget->CloseWithReason(views::Widget::ClosedReason::kUnspecified);
-         }
+-        }
 -      } else {
 -        // No button.
 -        params.email_subtitle = base::UTF8ToUTF16(primary_account_info.email);
@@ -380,11 +381,11 @@ index 2dbce542556bf..6f3b5208cc784 100644
 -
 +        browseokay::BrowseokayAccountService::GetInstance()->StartSignIn(prof);
 +      },
-+      &profile(), GetWidget());
++      &profile(), base::Unretained(this));
    return params;
  }
  
-@@ -1212,23 +941,45 @@ void ProfileMenuView::MaybeBuildSignoutButton() {
+@@ -1212,23 +943,50 @@ void ProfileMenuView::MaybeBuildSignoutButton() {
  
  void ProfileMenuView::BuildFeatureButtons() {
    CHECK(!profile().IsGuestSession());
@@ -413,30 +414,35 @@ index 2dbce542556bf..6f3b5208cc784 100644
 +    AddFeatureButton(
 +        is_zh ? u"账号与同步" : u"Account and sync",
 +        base::BindRepeating(
-+            [](BrowserWindowInterface* browser, views::Widget* widget) {
++            [](BrowserWindowInterface* browser,
++               views::BubbleDialogDelegate* dlg) {
++              if (dlg) {
++                if (views::Widget* widget = dlg->GetWidget()) {
++                  widget->CloseWithReason(
++                      views::Widget::ClosedReason::kUnspecified);
++                }
++              }
 +              if (browser) {
 +                chrome::ShowSettingsSubPage(browser, "account");
 +              }
-+              if (widget) {
-+                widget->CloseWithReason(
-+                    views::Widget::ClosedReason::kUnspecified);
-+              }
 +            },
-+            &browser(), GetWidget()),
++            &browser(), base::Unretained(this)),
 +        features::IsRoundedIconsEnabled()
 +            ? vector_icons::kSettingsIcon
 +            : vector_icons::kSettingsChromeRefreshOldIcon);
 +    AddFeatureButton(
 +        is_zh ? u"退出登录" : u"Sign out",
 +        base::BindRepeating(
-+            [](Profile* prof, views::Widget* widget) {
++            [](Profile* prof, views::BubbleDialogDelegate* dlg) {
 +              browseokay::BrowseokayAccountService::GetInstance()->SignOut(prof);
-+              if (widget) {
-+                widget->CloseWithReason(
-+                    views::Widget::ClosedReason::kUnspecified);
++              if (dlg) {
++                if (views::Widget* widget = dlg->GetWidget()) {
++                  widget->CloseWithReason(
++                      views::Widget::ClosedReason::kUnspecified);
++                }
 +              }
 +            },
-+            &profile(), GetWidget()),
++            &profile(), base::Unretained(this)),
 +        features::IsRoundedIconsEnabled() ? kLogoutIcon : kLogoutOldIcon);
 +  }
    MaybeBuildCloseBrowsersButton();

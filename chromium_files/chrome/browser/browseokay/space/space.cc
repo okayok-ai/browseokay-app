@@ -61,6 +61,7 @@ Space::~Space() {
     devtools_client_->ForceDetachAll();
   }
   overlay_ = nullptr;
+  close_confirmed_ = false;
   user_control_tracker_.reset();
 }
 
@@ -103,6 +104,8 @@ void Space::AttachBrowser(BrowserWindowInterface* browser) {
     target_discovery_->Detach();
   }
   browser_closed_subscription_ = {};
+  overlay_ = nullptr;
+  close_confirmed_ = false;
   browser_ = browser;
   if (!browser_) {
     detached_ = false;
@@ -330,6 +333,7 @@ void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {
   browser_ = nullptr;
   browser_closed_subscription_ = {};
   overlay_ = nullptr;
+  close_confirmed_ = false;
   user_control_tracker_.reset();
   if (devtools_client_) {
     devtools_client_->ForceDetachAll();

@@ -14,6 +14,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
 #include "chrome/browser/browseokay/agent/ego_messages.h"
 #include "chrome/browser/browseokay/download/space_download.h"
@@ -79,6 +80,12 @@ std::string ProfileIdForBrowserPtr(BrowserWindowInterface* browser) {
       ->GetPath()
       .BaseName()
       .AsUTF8Unsafe();
+}
+
+bool IsSpaceEligibleBrowser(BrowserWindowInterface* browser) {
+  return browser &&
+         browser->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
+         browser->GetProfile() && !browser->GetProfile()->IsOffTheRecord();
 }
 
 base::DictValue MakeTabDescriptor(content::WebContents* contents,
@@ -472,7 +479,7 @@ void SpaceService::ShowSpace(int id) {
 }
 
 Space* SpaceService::EnsureBrowserIsSpace(BrowserWindowInterface* browser) {
-  if (!browser) {
+  if (!IsSpaceEligibleBrowser(browser)) {
     return nullptr;
   }
   if (Space* existing = FindSpaceByBrowser(browser)) {
@@ -866,6 +873,18 @@ void SpaceService::SwitchToSpaceFrom(BrowserWindowInterface* from_browser,
     // window resident (detached windows remain untouched on screen).
     PromoteSpaceWindowAtomic(tw->GetNativeWindow(), old_win);
   }
+  for (const auto& [sid, s] : spaces_) {
+    if (!s || s.get() == target || s->profile_id() != target_profile_id ||
+        s->is_detached() || !s->browser() ||
+        s->browser() == target_browser || !s->browser()->GetWindow()) {
+      continue;
+    }
+    if (IsSpaceWindowActiveOnStage(
+            s->browser()->GetWindow()->GetNativeWindow())) {
+      CaptureWindowThumbnail(sid, s->browser(), base::DoNothing());
+      ParkSpaceWindow(s->browser()->GetWindow()->GetNativeWindow());
+    }
+  }
   if (from_browser && from_browser != target_browser) {
     HideSpacesManager(from_browser, /*animate=*/false);
   }
@@ -954,19 +973,34 @@ void SpaceService::FocusProfileWindow(const std::string& profile_id) {
   AdoptOpenBrowsersForProfile(profile_id);
   Space* best_space = nullptr;
   for (const auto& [sid, s] : spaces_) {
-    if (!s || s->profile_id() != profile_id || !s->browser()) {
+    if (!s || s->profile_id() != profile_id || !s->browser() ||
+        !s->browser()->GetWindow()) {
       continue;
     }
     if (s->ownership() == "agent" && IsRunningTask(*s)) {
       best_space = s.get();
       break;
     }
-    if (!best_space) {
+    if (!s->is_detached() &&
+        IsSpaceWindowActiveOnStage(
+            s->browser()->GetWindow()->GetNativeWindow())) {
+      best_space = s.get();
+    } else if (!best_space) {
       best_space = s.get();
     }
   }
   if (best_space && best_space->browser() &&
       best_space->browser()->GetWindow()) {
+    for (const auto& [sid, s] : spaces_) {
+      if (s && s.get() != best_space && s->profile_id() == profile_id &&
+          !s->is_detached() && s->browser() &&
+          s->browser() != best_space->browser() && s->browser()->GetWindow() &&
+          !best_space->is_detached() &&
+          IsSpaceWindowActiveOnStage(
+              s->browser()->GetWindow()->GetNativeWindow())) {
+        ParkSpaceWindow(s->browser()->GetWindow()->GetNativeWindow());
+      }
+    }
     RestoreParkedSpaceWindow(
         best_space->browser()->GetWindow()->GetNativeWindow(), gfx::Rect());
     best_space->browser()->GetWindow()->Show();
@@ -1045,18 +1079,21 @@ void SpaceService::CreateUserSpaceFrom(
       }
     }
   }
+  base::WeakPtr<BrowserWindowInterface> from_weak =
+      from_browser ? from_browser->GetWeakPtr()
+                   : base::WeakPtr<BrowserWindowInterface>();
   if (profile_id.has_value() && !profile_id->empty()) {
     LoadProfileByIdAsync(
         *profile_id,
         base::BindOnce(&SpaceService::FinishCreateUserSpaceFrom,
-                       weak_factory_.GetWeakPtr(), from_browser, stage_bounds));
+                       weak_factory_.GetWeakPtr(), from_weak, stage_bounds));
     return;
   }
   if (!fallback_profile && g_browser_process &&
       g_browser_process->profile_manager()) {
     fallback_profile = ProfileManager::GetLastUsedProfile();
   }
-  FinishCreateUserSpaceFrom(from_browser, stage_bounds, fallback_profile);
+  FinishCreateUserSpaceFrom(from_weak, stage_bounds, fallback_profile);
 }
 
 void SpaceService::PrepareNewUserSpace(
@@ -1064,7 +1101,10 @@ void SpaceService::PrepareNewUserSpace(
     const std::optional<std::string>& profile_id) {
   prepared_new_space_id_ = 0;
   commit_new_space_pending_ = false;
-  prepared_new_space_from_ = from_browser;
+  base::WeakPtr<BrowserWindowInterface> from_weak =
+      from_browser ? from_browser->GetWeakPtr()
+                   : base::WeakPtr<BrowserWindowInterface>();
+  prepared_new_space_from_ = from_weak;
 
   const std::string fallback_pid =
       from_browser ? ProfileIdForBrowserPtr(from_browser) : "Default";
@@ -1085,20 +1125,21 @@ void SpaceService::PrepareNewUserSpace(
     LoadProfileByIdAsync(
         *profile_id,
         base::BindOnce(&SpaceService::FinishPrepareNewUserSpace,
-                       weak_factory_.GetWeakPtr(), from_browser, stage_bounds));
+                       weak_factory_.GetWeakPtr(), from_weak, stage_bounds));
     return;
   }
   if (!fallback_profile && g_browser_process &&
       g_browser_process->profile_manager()) {
     fallback_profile = ProfileManager::GetLastUsedProfile();
   }
-  FinishPrepareNewUserSpace(from_browser, stage_bounds, fallback_profile);
+  FinishPrepareNewUserSpace(from_weak, stage_bounds, fallback_profile);
 }
 
 void SpaceService::FinishPrepareNewUserSpace(
-    BrowserWindowInterface* from_browser,
+    base::WeakPtr<BrowserWindowInterface> from_weak,
     gfx::Rect stage_bounds,
     Profile* profile) {
+  BrowserWindowInterface* from_browser = from_weak.get();
   if (!profile) {
     return;
   }
@@ -1150,14 +1191,16 @@ void SpaceService::FinishPrepareNewUserSpace(
                 ProfileDisplayName(profile), browser);
   prepared_new_space_id_ = id;
   if (commit_new_space_pending_) {
-    CommitNewUserSpace(prepared_new_space_from_);
+    CommitNewUserSpace(prepared_new_space_from_.get());
   }
 }
 
 void SpaceService::CommitNewUserSpace(BrowserWindowInterface* from_browser) {
   if (prepared_new_space_id_ <= 0) {
     commit_new_space_pending_ = true;
-    prepared_new_space_from_ = from_browser;
+    prepared_new_space_from_ = from_browser
+                                   ? from_browser->GetWeakPtr()
+                                   : base::WeakPtr<BrowserWindowInterface>();
     return;
   }
   const int target_id = prepared_new_space_id_;
@@ -1263,9 +1306,10 @@ void SpaceService::DuplicateSpace(BrowserWindowInterface* host_browser,
 }
 
 void SpaceService::FinishCreateUserSpaceFrom(
-    BrowserWindowInterface* from_browser,
+    base::WeakPtr<BrowserWindowInterface> from_weak,
     gfx::Rect stage_bounds,
     Profile* profile) {
+  BrowserWindowInterface* from_browser = from_weak.get();
   if (!profile) {
     if (from_browser) {
       HideSpacesManager(from_browser);
@@ -1321,23 +1365,48 @@ void SpaceService::FinishCreateUserSpaceFrom(
         FROM_HERE,
         base::BindOnce(
             [](base::WeakPtr<SpaceService> self,
-               BrowserWindowInterface* new_browser,
-               BrowserWindowInterface* old_browser) {
-              if (!self || !old_browser ||
-                  !self->FindOverlayForBrowser(old_browser)) {
+               base::WeakPtr<BrowserWindowInterface> new_weak,
+               base::WeakPtr<BrowserWindowInterface> old_weak,
+               std::string pid) {
+              BrowserWindowInterface* new_browser = new_weak.get();
+              BrowserWindowInterface* old_browser = old_weak.get();
+              if (!self) {
                 return;
               }
-              gfx::NativeWindow new_win =
-                  (new_browser && new_browser->GetWindow())
-                      ? new_browser->GetWindow()->GetNativeWindow()
-                      : gfx::NativeWindow();
-              if (ui::BaseWindow* ow = old_browser->GetWindow()) {
-                PromoteSpaceWindowAtomic(new_win, ow->GetNativeWindow());
+              if (old_browser && self->FindOverlayForBrowser(old_browser)) {
+                gfx::NativeWindow new_win =
+                    (new_browser && new_browser->GetWindow())
+                        ? new_browser->GetWindow()->GetNativeWindow()
+                        : gfx::NativeWindow();
+                if (ui::BaseWindow* ow = old_browser->GetWindow()) {
+                  PromoteSpaceWindowAtomic(new_win, ow->GetNativeWindow());
+                }
+                self->HideSpacesManager(old_browser, /*animate=*/false);
               }
-              self->HideSpacesManager(old_browser, /*animate=*/false);
+              for (const auto& [sid, s] : self->spaces_) {
+                if (s && s->profile_id() == pid && !s->is_detached() &&
+                    s->browser() && s->browser() != new_browser &&
+                    s->browser()->GetWindow() &&
+                    IsSpaceWindowActiveOnStage(
+                        s->browser()->GetWindow()->GetNativeWindow())) {
+                  ParkSpaceWindow(
+                      s->browser()->GetWindow()->GetNativeWindow());
+                }
+              }
             },
-            weak_factory_.GetWeakPtr(), browser, from_browser),
+            weak_factory_.GetWeakPtr(), browser->GetWeakPtr(),
+            from_browser->GetWeakPtr(), profile_basename),
         base::Milliseconds(110));
+  } else {
+    for (const auto& [sid, s] : spaces_) {
+      if (s && s->profile_id() == profile_basename && !s->is_detached() &&
+          s->browser() && s->browser() != browser &&
+          s->browser()->GetWindow() &&
+          IsSpaceWindowActiveOnStage(
+              s->browser()->GetWindow()->GetNativeWindow())) {
+        ParkSpaceWindow(s->browser()->GetWindow()->GetNativeWindow());
+      }
+    }
   }
 }
 
@@ -1456,6 +1525,9 @@ void SpaceService::FinishSwitchSpaceProfile(int space_id,
     }
   }
   if (old_browser && old_browser != new_browser && old_browser->GetWindow()) {
+    if (UnloadController* unload = UnloadController::From(old_browser)) {
+      unload->set_force_skip_warning_user_on_close(true);
+    }
     old_browser->GetWindow()->Close();
   }
   NotifySpacesChanged();
@@ -1485,16 +1557,20 @@ void SpaceService::CreateAccountAndApply(BrowserWindowInterface* host_browser,
       SetStageBoundsForProfile(host_pid, hb);
     }
   }
+  base::WeakPtr<BrowserWindowInterface> host_weak =
+      host_browser ? host_browser->GetWeakPtr()
+                   : base::WeakPtr<BrowserWindowInterface>();
   ProfileManager::CreateMultiProfileAsync(
       base::UTF8ToUTF16(trimmed), /*icon_index=*/0, /*is_hidden=*/false,
       base::BindOnce(
           [](base::WeakPtr<SpaceService> self,
-             BrowserWindowInterface* host_browser,
+             base::WeakPtr<BrowserWindowInterface> host_weak,
              std::optional<int> target_space_id, gfx::Rect stage_bounds,
              bool reopen_overview, Profile* new_profile) {
             if (!self || !new_profile) {
               return;
             }
+            BrowserWindowInterface* host_browser = host_weak.get();
             const std::string new_id =
                 new_profile->GetOriginalProfile()
                     ->GetPath()
@@ -1504,13 +1580,13 @@ void SpaceService::CreateAccountAndApply(BrowserWindowInterface* host_browser,
               self->SwitchSpaceProfile(host_browser, *target_space_id, new_id,
                                        reopen_overview);
             } else {
-              self->FinishCreateUserSpaceFrom(host_browser, stage_bounds,
+              self->FinishCreateUserSpaceFrom(host_weak, stage_bounds,
                                               new_profile);
             }
             self->NotifySpacesChanged();
           },
-          weak_factory_.GetWeakPtr(), host_browser, target_space_id,
-          stage_bounds, reopen_overview));
+          weak_factory_.GetWeakPtr(), host_weak, target_space_id, stage_bounds,
+          reopen_overview));
 }
 
 SpaceOverlayView* SpaceService::FindOverlayForBrowser(
@@ -1528,6 +1604,10 @@ void SpaceService::OnOverlayDestroyed(SpaceOverlayView* overlay) {
   }
   for (auto it = browser_overlays_.begin(); it != browser_overlays_.end();) {
     if (it->second.get() == overlay) {
+      if (Space* space = FindSpaceByBrowser(it->first.get());
+          space && space->overlay() == overlay) {
+        space->SetOverlay(nullptr);
+      }
       it = browser_overlays_.erase(it);
     } else {
       ++it;
@@ -1536,7 +1616,7 @@ void SpaceService::OnOverlayDestroyed(SpaceOverlayView* overlay) {
 }
 
 void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
-  if (!browser) {
+  if (!IsSpaceEligibleBrowser(browser)) {
     return;
   }
   Space* space = EnsureBrowserIsSpace(browser);
@@ -1553,12 +1633,14 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
       SetStageBoundsForProfile(ProfileIdForBrowserPtr(browser), b);
     }
   }
+  base::WeakPtr<BrowserWindowInterface> browser_weak = browser->GetWeakPtr();
   // Grab a crisp full-window snapshot (tabstrip + toolbar + webpage) BEFORE
   // placing the Spaces overlay over the window so the active card & zoom
   // animation show the real browser frame.
   auto reveal = base::BindOnce(
-      [](base::WeakPtr<SpaceService> self, BrowserWindowInterface* b,
-         const std::string&) {
+      [](base::WeakPtr<SpaceService> self,
+         base::WeakPtr<BrowserWindowInterface> bw, const std::string&) {
+        BrowserWindowInterface* b = bw.get();
         if (!self || !b) {
           return;
         }
@@ -1569,7 +1651,7 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
           }
         }
       },
-      weak_factory_.GetWeakPtr(), browser);
+      weak_factory_.GetWeakPtr(), browser_weak);
 
   if (space) {
     CaptureWindowThumbnail(space->id(), browser, std::move(reveal));
@@ -1577,7 +1659,9 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
     base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
         FROM_HERE,
         base::BindOnce(
-            [](base::WeakPtr<SpaceService> self, BrowserWindowInterface* b) {
+            [](base::WeakPtr<SpaceService> self,
+               base::WeakPtr<BrowserWindowInterface> bw) {
+              BrowserWindowInterface* b = bw.get();
               if (!self || !b) {
                 return;
               }
@@ -1588,7 +1672,7 @@ void SpaceService::ShowSpacesManager(BrowserWindowInterface* browser) {
                 }
               }
             },
-            weak_factory_.GetWeakPtr(), browser),
+            weak_factory_.GetWeakPtr(), browser_weak),
         base::Milliseconds(120));
   } else {
     overlay->ShowSpacesManager();
@@ -1663,11 +1747,20 @@ void SpaceService::CaptureThumbnail(
 }
 
 bool SpaceService::ConfirmSpaceWindowClose(BrowserWindowInterface* browser) {
+  if (browser_shutdown::HasShutdownStarted() ||
+      browser_shutdown::IsTryingToQuit() ||
+      (g_browser_process && g_browser_process->IsShuttingDown())) {
+    return true;
+  }
   Space* space = FindSpaceByBrowser(browser);
   if (!space) {
     return true;
   }
   if (space->close_confirmed()) {
+    return true;
+  }
+  if (!space->is_pinned() && !IsRunningTask(*space) &&
+      !space->IsAssignedToAgent()) {
     return true;
   }
   if (close_prompt_open_) {
@@ -1730,8 +1823,8 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
   bool any_visible = false;
   Space* fallback_hidden = nullptr;
   for (const auto& [sid, s] : spaces_) {
-    if (!s || s->profile_id() != closed_profile_id || !s->browser() ||
-        !s->browser()->GetWindow()) {
+    if (!s || s->profile_id() != closed_profile_id || s->is_detached() ||
+        !s->browser() || !s->browser()->GetWindow()) {
       continue;
     }
     if (IsSpaceWindowActiveOnStage(
@@ -1748,6 +1841,7 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
     RestoreParkedSpaceWindow(
         fallback_hidden->browser()->GetWindow()->GetNativeWindow(),
         StageBoundsForProfile(closed_profile_id));
+    NotifySpacesChanged();
   }
 }
 
@@ -1797,6 +1891,8 @@ void SpaceService::PersistSpace(const Space& space) {
       base::NumberToString(static_cast<int>(space.task_status())));
   session->AddWindowExtraData(window_id, space_session::kSpacePinnedKey,
                               space.is_pinned() ? "1" : "0");
+  session->AddWindowExtraData(window_id, space_session::kSpaceDetachedKey,
+                              space.is_detached() ? "1" : "0");
 }
 
 Space* SpaceService::RegisterSpace(int id,
@@ -1828,7 +1924,7 @@ Space* SpaceService::RegisterSpace(int id,
 void SpaceService::AdoptRestoredBrowser(
     BrowserWindowInterface* browser,
     const std::map<std::string, std::string>& extra_data) {
-  if (!browser) {
+  if (!IsSpaceEligibleBrowser(browser)) {
     return;
   }
   auto id_it = extra_data.find(space_session::kSpaceIdKey);
@@ -1839,13 +1935,22 @@ void SpaceService::AdoptRestoredBrowser(
   if (!base::StringToInt(id_it->second, &space_id) || space_id <= 0) {
     return;
   }
+  Profile* profile = browser->GetProfile();
+  const std::string profile_basename =
+      profile ? profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe()
+              : std::string();
   if (Space* existing = FindSpace(space_id)) {
-    if (!existing->browser()) {
+    if (existing->profile_id() == profile_basename && !existing->browser()) {
       existing->AttachBrowser(browser);
+      auto detach_it = extra_data.find(space_session::kSpaceDetachedKey);
+      if (detach_it != extra_data.end() && detach_it->second == "1") {
+        existing->SetDetached(true);
+      }
       RemoveClosedRecord(*existing);
       PersistSpace(*existing);
+      return;
     }
-    return;
+    space_id = next_id_++;
   }
   if (FindSpaceByBrowser(browser)) {
     return;
@@ -1878,10 +1983,6 @@ void SpaceService::AdoptRestoredBrowser(
     delegated = true;
   }
 
-  Profile* profile = browser->GetProfile();
-  const std::string profile_basename =
-      profile ? profile->GetPath().BaseName().AsUTF8Unsafe() : std::string();
-
   // Avoid RegisterSpace→RequestAttachSpaceOverlay during sync SessionRestore:
   // BrowserView/contents may not be ready; defer overlay attach.
   auto space = std::make_unique<Space>(
@@ -1910,6 +2011,10 @@ void SpaceService::AdoptRestoredBrowser(
   if (pin_it != extra_data.end() && pin_it->second == "1") {
     raw->SetPinned(true);
   }
+  auto detach_it = extra_data.find(space_session::kSpaceDetachedKey);
+  if (detach_it != extra_data.end() && detach_it->second == "1") {
+    raw->SetDetached(true);
+  }
   if (user_in_control && raw->IsAssignedToAgent()) {
     std::string reason = "manual_takeover";
     auto reason_it =
@@ -1923,19 +2028,24 @@ void SpaceService::AdoptRestoredBrowser(
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
                      [](base::WeakPtr<SpaceService> self,
-                        BrowserWindowInterface* browser) {
+                        base::WeakPtr<BrowserWindowInterface> weak_browser) {
+                       BrowserWindowInterface* browser = weak_browser.get();
                        if (!self || !browser) {
                          return;
                        }
                        RequestAttachSpaceOverlay(browser);
                      },
-                     weak_factory_.GetWeakPtr(), browser));
+                     weak_factory_.GetWeakPtr(), browser->GetWeakPtr()));
 }
 
 void SpaceService::MaybeAttachOverlayViews(BrowserWindowInterface* browser,
                                            views::View* contents_parent) {
-  if (!browser || !contents_parent) {
+  if (!IsSpaceEligibleBrowser(browser) || !contents_parent) {
     return;
+  }
+  if (Profile* profile = browser->GetProfile()) {
+    BrowseokayAccountService::GetInstance()->MaybeStartSessionForProfile(
+        profile->GetOriginalProfile());
   }
   Space* space = FindSpaceByBrowser(browser);
   SpaceOverlayView* overlay = FindOverlayForBrowser(browser);
@@ -2136,7 +2246,14 @@ base::Value SpaceService::CreateTaskSpace(
     return ErrorResult("No active browser", ego_errors::kBrowserUnavailable);
   }
   if (ui::BaseWindow* window = browser->GetWindow()) {
+    ParkSpaceWindow(window->GetNativeWindow());
     window->ShowInactive();
+    if (HasVisibleStageSpaceForProfile(profile->GetPath().BaseName().AsUTF8Unsafe(),
+                                       browser)) {
+      ParkSpaceWindow(window->GetNativeWindow());
+    } else {
+      RestoreParkedSpaceWindow(window->GetNativeWindow(), gfx::Rect());
+    }
   }
   // Faithful: ego task spaces start with one blank tab.
   if (TabStripModel* model = browser->GetTabStripModel();
@@ -2171,6 +2288,7 @@ BrowserWindowInterface* SpaceService::CreateUserSpace(
   if (!profile) {
     return nullptr;
   }
+  profile = profile->GetOriginalProfile();
   std::string name;
   for (int n = 1; n < 10000; ++n) {
     name = "Space " + base::NumberToString(n);
@@ -2198,10 +2316,18 @@ BrowserWindowInterface* SpaceService::CreateUserSpace(
     Navigate(&blank);
   }
   const std::string profile_basename =
-      profile->GetPath().BaseName().AsUTF8Unsafe();
+      profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
   const int id = next_id_++;
   RegisterSpace(id, name, /*created_by=*/"user", /*ownership=*/"user",
                 profile_basename, ProfileDisplayName(profile), browser);
+  for (const auto& [sid, s] : spaces_) {
+    if (s && s->profile_id() == profile_basename && !s->is_detached() &&
+        s->browser() && s->browser() != browser && s->browser()->GetWindow() &&
+        IsSpaceWindowActiveOnStage(
+            s->browser()->GetWindow()->GetNativeWindow())) {
+      ParkSpaceWindow(s->browser()->GetWindow()->GetNativeWindow());
+    }
+  }
   return browser;
 }
 
@@ -2249,6 +2375,17 @@ void SpaceService::CreateUserSpaceWithTabs(
         source->CloseWebContentsAt(idx, TabCloseTypes::CLOSE_NONE);
       }
     }
+  } else {
+    while (source->count() > 1) {
+      source->CloseWebContentsAt(source->count() - 1, TabCloseTypes::CLOSE_NONE);
+    }
+    if (source->count() == 1) {
+      NavigateParams nav(source_browser, GURL("chrome://newtab/"),
+                         ui::PAGE_TRANSITION_LINK);
+      nav.disposition = WindowOpenDisposition::CURRENT_TAB;
+      nav.window_action = NavigateParams::WindowAction::kNoAction;
+      Navigate(&nav);
+    }
   }
 }
 
@@ -2266,7 +2403,7 @@ void SpaceService::ContainSpaceNavigation(NavigateParams* params) {
         params->source_contents);
   }
   Space* space = browser ? FindSpaceByBrowser(browser) : nullptr;
-  if (!space || !space->browser()) {
+  if (!space || !space->browser() || !space->IsAssignedToAgent()) {
     return;
   }
   const bool background = space->ownership() == "agent" &&
@@ -2330,19 +2467,20 @@ base::Value SpaceService::CloseTaskSpace(
   // this, the close confirmation dialog blocks the helper RPC for 30s.
   space->SetPendingRemoval();
   space->SetCloseConfirmed();
-  if (ui::BaseWindow* window = space->browser()->GetWindow()) {
-    window->Close();
+  if (space->browser()) {
+    if (UnloadController* unload = UnloadController::From(space->browser())) {
+      unload->set_force_skip_warning_user_on_close(true);
+    }
+    if (ui::BaseWindow* window = space->browser()->GetWindow()) {
+      window->Close();
+    }
+    return base::Value(msg);
   }
-  Space* after = FindSpace(id);
-  if (after && !after->close_confirmed()) {
-    return ErrorResult("Failed to close task space: cancelled",
-                       ego_errors::kOperationFailed);
-  }
-  if (after) {
-    DeletePrivateDownloadDirectory(*after);
-    spaces_.erase(id);
-    EraseSpaceFromOrder(id);
-  }
+  DeletePrivateDownloadDirectory(*space);
+  RemoveClosedRecord(*space);
+  spaces_.erase(id);
+  EraseSpaceFromOrder(id);
+  NotifySpacesChanged();
   return base::Value(msg);
 }
 
@@ -2666,13 +2804,15 @@ base::Value SpaceService::DeleteSpaces(const base::DictValue& options) {
     space->SetPendingRemoval();
     space->SetCloseConfirmed();
     if (space->browser()) {
+      if (UnloadController* unload = UnloadController::From(space->browser())) {
+        unload->set_force_skip_warning_user_on_close(true);
+      }
       if (ui::BaseWindow* window = space->browser()->GetWindow()) {
         window->Close();
       }
-    }
-    if (Space* still = FindSpace(id)) {
-      DeletePrivateDownloadDirectory(*still);
-      RemoveClosedRecord(*still);
+    } else {
+      DeletePrivateDownloadDirectory(*space);
+      RemoveClosedRecord(*space);
       spaces_.erase(id);
       EraseSpaceFromOrder(id);
     }
@@ -2774,6 +2914,7 @@ void SpaceService::SetPinned(int space_id, bool pinned) {
 bool SpaceService::RenameSpace(int id, const std::string& name) {
   Space* space = FindSpace(id);
   if (!space || name.empty() || IsNameInUse(name, id)) {
+    NotifySpacesChanged();
     return false;
   }
   space->SetName(name);
@@ -2855,7 +2996,7 @@ bool SpaceService::ReorderSpaces(const std::vector<int>& ordered_ids) {
     }
   }
   for (int id : space_order_) {
-    if (id > 0 && FindSpace(id) && seen.insert(id).second) {
+    if (id > 0 && seen.insert(id).second) {
       next_order.push_back(id);
     }
   }
@@ -2966,7 +3107,7 @@ void SpaceService::CloseOtherSpaces(BrowserWindowInterface* host_browser,
   ++undo_token_;
   for (int id : ids) {
     Space* space = FindSpace(id);
-    if (!space || !space->browser()) {
+    if (!space || !space->browser() || !space->browser()->GetWindow()) {
       continue;
     }
     if (UnloadController* unload = UnloadController::From(space->browser())) {
@@ -2989,6 +3130,9 @@ void SpaceService::CloseSpaceWithUndo(int space_id) {
   last_closed_spaces_.clear();
   last_closed_spaces_.push_back(CaptureUndoSnapshot(*space));
   ++undo_token_;
+  if (UnloadController* unload = UnloadController::From(space->browser())) {
+    unload->set_force_skip_warning_user_on_close(true);
+  }
   space->SetCloseConfirmed();
   space->SetPendingRemoval();
   space->browser()->GetWindow()->Close();
@@ -3040,6 +3184,9 @@ int SpaceService::UndoLastCloseSpaces(BrowserWindowInterface* host_browser) {
   int restored_count = 0;
   for (const ClosedSpaceSnapshot& snap : batch) {
     Space* existing = snap.id > 0 ? FindSpace(snap.id) : nullptr;
+    if (existing && (existing->pending_removal() || existing->browser())) {
+      existing = nullptr;
+    }
     BrowserWindowInterface* browser = nullptr;
     Space* restored_space = nullptr;
     if (existing) {
@@ -3084,7 +3231,7 @@ int SpaceService::UndoLastCloseSpaces(BrowserWindowInterface* host_browser) {
           nw->Activate();
         }
       }
-      int restored_id = snap.id > 0 ? snap.id : next_id_++;
+      int restored_id = (snap.id > 0 && !FindSpace(snap.id)) ? snap.id : next_id_++;
       next_id_ = std::max(next_id_, restored_id + 1);
       std::string name = snap.name.empty() ? "Space" : snap.name;
       if (IsNameInUse(name, std::nullopt)) {
@@ -3198,7 +3345,7 @@ bool SpaceService::MoveTabsToSpace(BrowserWindowInterface* host_browser,
   }
 
   // Close moved tabs in source window, keeping at least 1 tab so the host
-  // Space window stays alive.
+  // Space window stays alive (without leaving moved tabs duplicated).
   if (static_cast<int>(valid_indices.size()) < source_model->count()) {
     std::vector<int> sorted = valid_indices;
     std::sort(sorted.rbegin(), sorted.rend());
@@ -3207,12 +3354,18 @@ bool SpaceService::MoveTabsToSpace(BrowserWindowInterface* host_browser,
         source_model->CloseWebContentsAt(idx, TabCloseTypes::CLOSE_NONE);
       }
     }
-  } else if (source_model->count() == 1) {
-    NavigateParams nav(source_space->browser(), GURL("about:blank"),
-                       ui::PAGE_TRANSITION_LINK);
-    nav.disposition = WindowOpenDisposition::CURRENT_TAB;
-    nav.window_action = NavigateParams::WindowAction::kNoAction;
-    Navigate(&nav);
+  } else {
+    while (source_model->count() > 1) {
+      source_model->CloseWebContentsAt(source_model->count() - 1,
+                                       TabCloseTypes::CLOSE_NONE);
+    }
+    if (source_model->count() == 1) {
+      NavigateParams nav(source_space->browser(), GURL("chrome://newtab/"),
+                         ui::PAGE_TRANSITION_LINK);
+      nav.disposition = WindowOpenDisposition::CURRENT_TAB;
+      nav.window_action = NavigateParams::WindowAction::kNoAction;
+      Navigate(&nav);
+    }
   }
 
   NotifySpacesChanged();
@@ -3220,6 +3373,9 @@ bool SpaceService::MoveTabsToSpace(BrowserWindowInterface* host_browser,
 }
 
 void SpaceService::CycleSpace(BrowserWindowInterface* current, bool forward) {
+  if (current && !IsSpaceEligibleBrowser(current)) {
+    return;
+  }
   EnsureClosedSpacesLoaded();
   if (current) {
     EnsureBrowserIsSpace(current);
@@ -3250,7 +3406,7 @@ void SpaceService::CycleSpace(BrowserWindowInterface* current, bool forward) {
 
 void SpaceService::SelectSpaceByIndex(BrowserWindowInterface* current,
                                       int index) {
-  if (index < 0) {
+  if (index < 0 || (current && !IsSpaceEligibleBrowser(current))) {
     return;
   }
   EnsureClosedSpacesLoaded();
@@ -3327,25 +3483,24 @@ Profile* SpaceService::ProfileForSpace(const Space& space) {
 }
 
 void SpaceService::EnsureClosedSpacesLoaded() {
-  if (closed_loaded_) {
-    return;
-  }
   if (!g_browser_process || !g_browser_process->profile_manager()) {
     return;
   }
-  closed_loaded_ = true;
   for (Profile* profile :
        g_browser_process->profile_manager()->GetLoadedProfiles()) {
     if (!profile) {
       continue;
     }
     profile = profile->GetOriginalProfile();
+    const std::string profile_basename =
+        profile->GetPath().BaseName().AsUTF8Unsafe();
+    if (!closed_loaded_profiles_.insert(profile_basename).second) {
+      continue;
+    }
     PrefService* prefs = profile->GetPrefs();
     if (!prefs || !prefs->FindPreference(kClosedSpacesPref)) {
       continue;
     }
-    const std::string profile_basename =
-        profile->GetPath().BaseName().AsUTF8Unsafe();
     for (const base::Value& item : prefs->GetList(kClosedSpacesPref)) {
       if (!item.is_dict()) {
         continue;

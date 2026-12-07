@@ -46,13 +46,28 @@ Space* SpaceForDownload(download::DownloadItem* item) {
   return SpaceForWebContents(content::DownloadItemUtils::GetWebContents(item));
 }
 
+bool IsSpaceDownloadControlled(const Space* space) {
+  return space && (space->IsAssignedToAgent() ||
+                   space->download_behavior() != SpaceDownloadBehavior::kDefault);
+}
+
 base::FilePath DirectoryFor(const Space& space) {
   if ((space.download_behavior() == SpaceDownloadBehavior::kAllow ||
        space.download_behavior() == SpaceDownloadBehavior::kAllowAndName) &&
       !space.explicit_download_path().empty()) {
     return base::FilePath::FromUTF8Unsafe(space.explicit_download_path());
   }
-  return space.private_download_directory();
+  if (!space.private_download_directory().empty()) {
+    return space.private_download_directory();
+  }
+  if (space.browser() && space.browser()->GetProfile()) {
+    return space.browser()
+        ->GetProfile()
+        ->GetPath()
+        .AppendASCII("BrowseokaySpaceDownloads")
+        .AppendASCII(base::NumberToString(space.id()));
+  }
+  return base::FilePath();
 }
 
 base::FilePath SuggestedName(download::DownloadItem* item,
@@ -138,7 +153,7 @@ bool MaybeDetermineSpaceDownloadTarget(
     download::DownloadItem* item,
     download::DownloadTargetCallback* callback) {
   Space* space = SpaceForDownload(item);
-  if (!space || !callback) {
+  if (!IsSpaceDownloadControlled(space) || !callback) {
     return false;
   }
   if (space->download_behavior() == SpaceDownloadBehavior::kDeny) {
@@ -157,14 +172,21 @@ bool MaybeDetermineSpaceDownloadTarget(
       SuggestedName(item, space->download_behavior(), directory);
   download::DownloadTargetCallback done = std::move(*callback);
   // CreateDirectory is blocking; the UI thread disallows it.
-  base::ThreadPool::PostTaskAndReply(
+  base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock()},
       base::BindOnce(
-          [](base::FilePath dir) { base::CreateDirectory(dir); }, directory),
+          [](base::FilePath dir) { return base::CreateDirectory(dir); },
+          directory),
       base::BindOnce(
-          [](download::DownloadTargetCallback callback,
-             base::FilePath target) {
+          [](download::DownloadTargetCallback callback, base::FilePath target,
+             bool created) {
             download::DownloadTargetInfo target_info;
+            if (!created) {
+              target_info.interrupt_reason =
+                  download::DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED;
+              std::move(callback).Run(std::move(target_info));
+              return;
+            }
             target_info.target_path = target;
             target_info.intermediate_path =
                 target.AddExtension(FILE_PATH_LITERAL(".crdownload"));
@@ -180,7 +202,7 @@ bool MaybeDetermineSpaceDownloadTarget(
 }
 
 bool SpaceDownloadCompletesWithoutPrompt(download::DownloadItem* item) {
-  return SpaceForDownload(item) != nullptr;
+  return IsSpaceDownloadControlled(SpaceForDownload(item));
 }
 
 }  // namespace browseokay

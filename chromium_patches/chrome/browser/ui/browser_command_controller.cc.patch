@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index dc91372cb07f1..9db7d13b4a82f 100644
+index dc91372cb07f1..72825c7968fe3 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -4,6 +4,11 @@
@@ -22,7 +22,7 @@ index dc91372cb07f1..9db7d13b4a82f 100644
  #include "base/functional/bind.h"
  #include "base/i18n/number_formatting.h"
  #include "base/i18n/rtl.h"
-@@ -535,7 +541,12 @@ bool BrowserCommandController::IsReservedCommandOrKey(
+@@ -535,7 +541,13 @@ bool BrowserCommandController::IsReservedCommandOrKey(
           command_id == IDC_SELECT_NEXT_TAB ||
           command_id == IDC_SELECT_PREVIOUS_TAB ||
           command_id == IDC_CYCLE_TO_NEXT_TAB ||
@@ -30,13 +30,39 @@ index dc91372cb07f1..9db7d13b4a82f 100644
 +         command_id == IDC_CYCLE_TO_PREV_TAB ||
 +         command_id == IDC_BROWSEOKAY_NEXT_SPACE ||
 +         command_id == IDC_BROWSEOKAY_PREV_SPACE ||
++         command_id == IDC_BROWSEOKAY_SPACE_MANAGER ||
 +         (command_id >= IDC_BROWSEOKAY_SELECT_SPACE_0 &&
 +          command_id <= IDC_BROWSEOKAY_SELECT_SPACE_8) ||
 +         command_id == IDC_EXIT;
  }
  
  void BrowserCommandController::TabStateChanged() {
-@@ -739,8 +750,72 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -677,12 +689,24 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       GoForward(browser_, disposition);
+       break;
+     case IDC_RELOAD:
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       Reload(browser_, disposition);
+       break;
+     case IDC_RELOAD_CLEARING_CACHE:
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       ClearCache(browser_);
+       [[fallthrough]];
+     case IDC_RELOAD_BYPASSING_CACHE:
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       ReloadBypassingCache(browser_, disposition);
+       break;
+     case IDC_HOME:
+@@ -739,8 +763,73 @@ void BrowserCommandController::HandleCommandWithDisposition(
        break;
      // Window management commands
      case IDC_NEW_WINDOW:
@@ -49,7 +75,8 @@ index dc91372cb07f1..9db7d13b4a82f 100644
        NewWindow(browser_);
        break;
 +    case IDC_NEW_BROWSEOKAY_SPACE:
-+      browseokay::SpaceService::GetInstance()->CreateUserSpace(profile());
++      browseokay::SpaceService::GetInstance()->CreateUserSpace(
++          profile() ? profile()->GetOriginalProfile() : nullptr);
 +      break;
 +    case IDC_BROWSEOKAY_SPACE_MANAGER:
 +      browseokay::ShowSpaceOverview(browser_);
@@ -85,10 +112,10 @@ index dc91372cb07f1..9db7d13b4a82f 100644
 +      browseokay::ShowNameSpacePrompt(browser_);
 +      break;
 +    case IDC_BROWSEOKAY_CLOSE_ALL_SPACES:
-+      browseokay::SpaceService::GetInstance()->CloseSpaces(false);
++      browseokay::SpaceService::GetInstance()->CloseSpaces(false, browser_);
 +      break;
 +    case IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES:
-+      browseokay::SpaceService::GetInstance()->CloseSpaces(true);
++      browseokay::SpaceService::GetInstance()->CloseSpaces(true, browser_);
 +      break;
 +    case IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE:
 +      browseokay::SetAgentSpriteEnabled(!browseokay::AgentSpriteEnabled());
@@ -109,7 +136,34 @@ index dc91372cb07f1..9db7d13b4a82f 100644
      case IDC_NEW_INCOGNITO_WINDOW:
        NewIncognitoWindow(profile());
        break;
-@@ -821,6 +896,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -752,14 +841,26 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       CloseWindow(browser_);
+       break;
+     case IDC_NEW_TAB: {
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       NewTab(browser_, NewTabTypes::kNewTabCommand);
+       break;
+     }
+     case IDC_NEW_TAB_TO_RIGHT: {
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       NewTabToRight(browser_);
+       break;
+     }
+     case IDC_CLOSE_TAB:
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       base::RecordAction(base::UserMetricsAction("CloseTabByKey"));
+       CloseTab(browser_);
+       break;
+@@ -821,6 +922,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
      case IDC_SELECT_TAB_5:
      case IDC_SELECT_TAB_6:
      case IDC_SELECT_TAB_7:
@@ -122,7 +176,7 @@ index dc91372cb07f1..9db7d13b4a82f 100644
        base::RecordAction(base::UserMetricsAction("Accel_SelectNumberedTab"));
        SelectNumberedTab(
            browser_, id - IDC_SELECT_TAB_0,
-@@ -828,6 +909,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -828,6 +935,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
                TabStripUserGestureDetails::GestureType::kKeyboard, time_stamp));
        break;
      case IDC_SELECT_LAST_TAB:
@@ -135,7 +189,18 @@ index dc91372cb07f1..9db7d13b4a82f 100644
        base::RecordAction(base::UserMetricsAction("Accel_SelectNumberedTab"));
        SelectLastTab(
            browser_,
-@@ -1068,6 +1155,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -838,6 +951,10 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       DuplicateTab(browser_);
+       break;
+     case IDC_RESTORE_TAB:
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        break;
++      }
+       RestoreTab(browser_);
+       break;
+     case IDC_SHOW_AS_TAB:
+@@ -1068,6 +1185,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
  
      // Find-in-page
      case IDC_FIND:
@@ -148,7 +213,20 @@ index dc91372cb07f1..9db7d13b4a82f 100644
        Find(browser_);
        break;
      case IDC_FIND_NEXT:
-@@ -1755,6 +1848,23 @@ void BrowserCommandController::InitCommandState() {
+@@ -1101,6 +1224,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       FocusToolbar(browser_);
+       break;
+     case IDC_FOCUS_LOCATION:
++      if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++              browser_)) {
++        browseokay::SpaceService::GetInstance()->DispatchOverviewCommand(
++            browser_, "focusSearch", 0);
++        break;
++      }
+       if (!window()->IsLocationBarVisible()) {
+         break;
+       }
+@@ -1755,6 +1884,23 @@ void BrowserCommandController::InitCommandState() {
    // Window management commands
    command_updater_->UpdateCommandEnabled(IDC_CLOSE_WINDOW, true);
    command_updater_->UpdateCommandEnabled(IDC_NEW_TAB, true);

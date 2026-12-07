@@ -16,6 +16,7 @@ enum class UpdateCheckState {
   kChecking,
   kUpToDate,
   kUpdateAvailable,
+  kReadyToRelaunch,
   kFailed,
 };
 

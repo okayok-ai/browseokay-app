@@ -3,11 +3,13 @@
 #include "chrome/browser/browseokay/handoff/user_control_tracker.h"
 
 #include "build/build_config.h"
+#include "base/scoped_observation.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/permissions/permission_request.h"
+#include "components/permissions/permission_request_manager.h"
 #include "components/permissions/request_type.h"
 #include "content/public/browser/web_contents.h"
 
@@ -62,6 +64,37 @@ std::string EgoReasonForRequestType(permissions::RequestType type) {
 
 }  // namespace
 
+class UserControlTracker::TabPermissionObserver
+    : public permissions::PermissionRequestManager::Observer {
+ public:
+  TabPermissionObserver(UserControlTracker* owner,
+                        content::WebContents* contents,
+                        permissions::PermissionRequestManager* manager)
+      : owner_(owner), contents_(contents) {
+    observation_.Observe(manager);
+  }
+  ~TabPermissionObserver() override = default;
+
+  void OnPromptAdded() override { owner_->HandlePromptFromManager(contents_); }
+  void OnPromptCreationFailedHiddenTab() override {
+    owner_->HandlePromptFromManager(contents_);
+  }
+  void OnPromptRecreateViewFailed() override {
+    owner_->HandlePromptFromManager(contents_);
+  }
+  void OnPermissionRequestManagerDestructed() override {
+    observation_.Reset();
+    owner_->HandleManagerDestructed(contents_);
+  }
+
+ private:
+  raw_ptr<UserControlTracker> owner_;
+  raw_ptr<content::WebContents> contents_;
+  base::ScopedObservation<permissions::PermissionRequestManager,
+                          permissions::PermissionRequestManager::Observer>
+      observation_{this};
+};
+
 UserControlTracker::UserControlTracker(Space* space) : space_(space) {
   if (!space_ || !space_->browser()) {
     return;
@@ -75,7 +108,7 @@ UserControlTracker::UserControlTracker(Space* space) : space_(space) {
 }
 
 UserControlTracker::~UserControlTracker() {
-  permission_observations_.clear();
+  permission_observers_.clear();
   if (tab_strip_) {
     tab_strip_->RemoveObserver(this);
     tab_strip_ = nullptr;
@@ -115,41 +148,22 @@ void UserControlTracker::OnTabStripModelChanged(
   }
 }
 
-void UserControlTracker::OnPromptCreationFailedHiddenTab() {
-  OnPromptAdded();
-}
-
-void UserControlTracker::OnPromptRecreateViewFailed() {
-  OnPromptAdded();
-}
-
-void UserControlTracker::OnPromptAdded() {
-  if (!space_) {
+void UserControlTracker::HandlePromptFromManager(
+    content::WebContents* contents) {
+  if (!space_ || !contents) {
     return;
   }
-  for (auto& [contents, observation] : permission_observations_) {
-    if (!observation.IsObserving() || !contents) {
-      continue;
-    }
-    auto* manager =
-        permissions::PermissionRequestManager::FromWebContents(contents);
-    if (!manager || !manager->IsRequestInProgress()) {
-      continue;
-    }
-    HandOffForReason(ReasonForActivePrompt(manager));
+  auto* manager =
+      permissions::PermissionRequestManager::FromWebContents(contents);
+  if (!manager || !manager->IsRequestInProgress()) {
     return;
   }
+  HandOffForReason(ReasonForActivePrompt(manager));
 }
 
-void UserControlTracker::OnPermissionRequestManagerDestructed() {
-  for (auto it = permission_observations_.begin();
-       it != permission_observations_.end();) {
-    if (!it->second.IsObserving()) {
-      it = permission_observations_.erase(it);
-    } else {
-      ++it;
-    }
-  }
+void UserControlTracker::HandleManagerDestructed(
+    content::WebContents* contents) {
+  UntrackWebContents(contents);
 }
 
 void UserControlTracker::ObserveExistingTabs() {
@@ -162,7 +176,7 @@ void UserControlTracker::ObserveExistingTabs() {
 }
 
 void UserControlTracker::TrackWebContents(content::WebContents* contents) {
-  if (!contents || permission_observations_.contains(contents)) {
+  if (!contents || permission_observers_.contains(contents)) {
     return;
   }
   permissions::PermissionRequestManager::CreateForWebContents(contents);
@@ -171,17 +185,16 @@ void UserControlTracker::TrackWebContents(content::WebContents* contents) {
   if (!manager) {
     return;
   }
-  auto [it, inserted] = permission_observations_.try_emplace(contents, this);
-  if (inserted) {
-    it->second.Observe(manager);
-  }
+  permission_observers_.emplace(
+      contents,
+      std::make_unique<TabPermissionObserver>(this, contents, manager));
 }
 
 void UserControlTracker::UntrackWebContents(content::WebContents* contents) {
   if (!contents) {
     return;
   }
-  permission_observations_.erase(contents);
+  permission_observers_.erase(contents);
 }
 
 void UserControlTracker::HandOffForReason(const std::string& reason) {

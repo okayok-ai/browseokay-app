@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
-index 4379260681a50..5d4b6ca30dbbf 100644
+index 4379260681a50..1d9491dcbcd0f 100644
 --- a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 +++ b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 @@ -26,6 +26,7 @@
@@ -10,13 +10,12 @@ index 4379260681a50..5d4b6ca30dbbf 100644
  #include "chrome/browser/enterprise/browser_management/management_service_factory.h"
  #include "chrome/browser/enterprise/util/managed_browser_utils.h"
  #include "chrome/browser/profiles/batch_upload/batch_upload_service_factory.h"
-@@ -147,6 +148,15 @@ std::pair<gfx::Image, AvatarIconType> GetProfileAvatarImage(
+@@ -147,6 +148,14 @@ std::pair<gfx::Image, AvatarIconType> GetProfileAvatarImage(
      Profile& profile,
      const ui::ColorProvider& color_provider,
      int preferred_size) {
-+  if (browseokay::BrowseokayAccountService::GetInstance()
-+          ->GetState(&profile)
-+          .signed_in) {
++  if (browseokay::BrowseokayAccountService::GetInstance()->IsSignedIn(
++          &profile)) {
 +    gfx::Image bo_avatar = browseokay::BrowseokayAccountService::GetInstance()
 +                               ->GetAvatarImage(&profile);
 +    if (!bo_avatar.IsEmpty()) {
@@ -26,7 +25,7 @@ index 4379260681a50..5d4b6ca30dbbf 100644
    ProfileAttributesEntry* entry = GetProfileAttributesEntry(profile);
    if (!entry) {  // This can happen if the user deletes the current profile.
      return {ui::ResourceBundle::GetSharedInstance().GetImageNamed(
-@@ -2015,12 +2025,18 @@ class ManagementStateProvider : public StateProvider,
+@@ -2015,12 +2024,21 @@ class ManagementStateProvider : public StateProvider,
  #endif
  
  // Regular State, should always have the lowest priority.
@@ -35,11 +34,15 @@ index 4379260681a50..5d4b6ca30dbbf 100644
 +    : public StateProvider,
 +      public browseokay::BrowseokayAccountService::Observer {
   public:
-   explicit NormalStateProvider(Profile* profile, StateObserver* state_observer)
+-  explicit NormalStateProvider(Profile* profile, StateObserver* state_observer)
++  explicit NormalStateProvider(Profile* profile,
++                               StateObserver* state_observer,
++                               base::RepeatingClosure update_icon_cb)
        : StateProvider(profile,
                        state_observer,
 -                      /*should_consider_avatar_ring=*/true) {}
-+                      /*should_consider_avatar_ring=*/true) {
++                      /*should_consider_avatar_ring=*/true),
++        update_icon_cb_(std::move(update_icon_cb)) {
 +    browseokay_account_observation_.Observe(
 +        browseokay::BrowseokayAccountService::GetInstance());
 +  }
@@ -47,7 +50,7 @@ index 4379260681a50..5d4b6ca30dbbf 100644
  
    // StateProvider:
    bool IsActive() const override {
-@@ -2039,6 +2055,19 @@ class NormalStateProvider : public StateProvider {
+@@ -2039,6 +2057,23 @@ class NormalStateProvider : public StateProvider {
        const ui::ColorProvider& /*color_provider*/) const override {
      return std::nullopt;
    }
@@ -56,14 +59,44 @@ index 4379260681a50..5d4b6ca30dbbf 100644
 +  void OnAccountChanged(const browseokay::AccountState& state) override {
 +    if (state.profile_id ==
 +        profile().GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe()) {
++      if (update_icon_cb_) {
++        update_icon_cb_.Run();
++      }
 +      RequestUpdate();
 +    }
 +  }
 +
 + private:
++  base::RepeatingClosure update_icon_cb_;
 +  base::ScopedObservation<browseokay::BrowseokayAccountService,
 +                          browseokay::BrowseokayAccountService::Observer>
 +      browseokay_account_observation_{this};
  };
  
  }  // namespace
+@@ -2391,8 +2426,10 @@ void AvatarToolbarButtonStateManager::CreateStatesAndListeners(
+   // Web app has limited toolbar space, thus always show kNormal state.
+   if (web_app::AppBrowserController::IsWebApp(browser)) {
+     // This state is always active.
+-    states_[ButtonState::kNormal] =
+-        std::make_unique<NormalStateProvider>(profile, /*state_observer=*/this);
++    states_[ButtonState::kNormal] = std::make_unique<NormalStateProvider>(
++        profile, /*state_observer=*/this,
++        base::BindRepeating(&AvatarToolbarButtonStateManager::UpdateButtonIcon,
++                            base::Unretained(this)));
+     return;
+   }
+ 
+@@ -2491,8 +2528,10 @@ void AvatarToolbarButtonStateManager::CreateStatesAndListeners(
+   }
+ 
+   // This state is always active.
+-  states_[ButtonState::kNormal] =
+-      std::make_unique<NormalStateProvider>(profile, /*state_observer=*/this);
++  states_[ButtonState::kNormal] = std::make_unique<NormalStateProvider>(
++      profile, /*state_observer=*/this,
++      base::BindRepeating(&AvatarToolbarButtonStateManager::UpdateButtonIcon,
++                          base::Unretained(this)));
+ }
+ 
+ void AvatarToolbarButtonStateManager::OnStateProviderUpdateRequest(
