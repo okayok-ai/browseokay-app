@@ -1,0 +1,78 @@
+diff --git a/chrome/browser/ui/webui/settings/system_handler.cc b/chrome/browser/ui/webui/settings/system_handler.cc
+index b781e81de7c04..25e00f520b016 100644
+--- a/chrome/browser/ui/webui/settings/system_handler.cc
++++ b/chrome/browser/ui/webui/settings/system_handler.cc
+@@ -8,6 +8,7 @@
+ #include "base/functional/callback_helpers.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
++#include "base/values.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/gpu/gpu_mode_manager.h"
+ #include "chrome/browser/ui/webui/settings/settings_utils.h"
+@@ -32,6 +33,16 @@ void SystemHandler::RegisterMessages() {
+       "showProxySettings",
+       base::BindRepeating(&SystemHandler::HandleShowProxySettings,
+                           base::Unretained(this)));
++#if BUILDFLAG(IS_MAC)
++  web_ui()->RegisterMessageCallback(
++      "getBrowseokayCliStatus",
++      base::BindRepeating(&SystemHandler::HandleGetBrowseokayCliStatus,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "installBrowseokayCli",
++      base::BindRepeating(&SystemHandler::HandleInstallBrowseokayCli,
++                          base::Unretained(this)));
++#endif
+ }
+ 
+ void SystemHandler::HandleShowProxySettings(const base::ListValue& args) {
+@@ -39,4 +50,48 @@ void SystemHandler::HandleShowProxySettings(const base::ListValue& args) {
+   settings_utils::ShowNetworkProxySettings(web_ui()->GetWebContents());
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++void SystemHandler::HandleGetBrowseokayCliStatus(const base::ListValue& args) {
++  CHECK_EQ(1U, args.size());
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  const browseokay::CliInstallStatus status = browseokay::GetCliInstallStatus();
++  base::DictValue dict;
++  dict.Set("installed", status.installed);
++  dict.Set("needsUpdate", status.needs_update);
++  dict.Set("linkPath", status.link_path);
++  dict.Set("targetPath", status.target_path);
++  ResolveJavascriptCallback(base::Value(callback_id), dict);
++}
++
++void SystemHandler::HandleInstallBrowseokayCli(const base::ListValue& args) {
++  CHECK_EQ(1U, args.size());
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  browseokay::InstallCliInPath(
++      base::BindOnce(&SystemHandler::OnInstallBrowseokayCliDone,
++                     weak_factory_.GetWeakPtr(), callback_id));
++}
++
++void SystemHandler::OnInstallBrowseokayCliDone(
++    std::string callback_id,
++    browseokay::CliInstallResult result) {
++  if (!IsJavascriptAllowed()) {
++    return;
++  }
++  const browseokay::CliInstallStatus status = browseokay::GetCliInstallStatus();
++  base::DictValue dict;
++  dict.Set("ok", result.ok);
++  dict.Set("canceled", result.canceled);
++  dict.Set("installed", status.installed);
++  dict.Set("needsUpdate", status.needs_update);
++  dict.Set("linkPath",
++           result.link_path.empty() ? status.link_path : result.link_path);
++  dict.Set("targetPath",
++           result.target_path.empty() ? status.target_path : result.target_path);
++  dict.Set("error", result.error);
++  ResolveJavascriptCallback(base::Value(callback_id), dict);
++}
++#endif
++
+ }  // namespace settings

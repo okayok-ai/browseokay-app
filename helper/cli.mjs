@@ -26,7 +26,7 @@ import {
 import { compileUserScript } from "./user-script.mjs";
 
 const HELPER_DIR = path.dirname(fileURLToPath(import.meta.url));
-const HELPER_VERSION = "0.1.0.6";
+const HELPER_VERSION = "0.1.0.7";
 
 const USAGE = `Usage:
   browseokay nodejs [--sdk-path <index.js>] [-e <script>] < script.js

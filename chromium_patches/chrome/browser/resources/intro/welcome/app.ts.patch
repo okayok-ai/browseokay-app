@@ -1,0 +1,711 @@
+diff --git a/chrome/browser/resources/intro/welcome/app.ts b/chrome/browser/resources/intro/welcome/app.ts
+index 66c3bb13354a3..b7bab50d68c27 100644
+--- a/chrome/browser/resources/intro/welcome/app.ts
++++ b/chrome/browser/resources/intro/welcome/app.ts
+@@ -13,12 +13,51 @@ import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_
+ import type {CrButtonElement} from 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
+ import {assert} from 'chrome://resources/js/assert.js';
++import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import type {BrowserProxy as WelcomeBrowserProxy} from '../welcome.mojom-webui.js';
++import {browserProxyFactory as welcomeMojoProxyFactory} from '../welcome.mojom-webui.js';
++
+ import {getCss} from './app.css.js';
+ import {getHtml} from './app.html.js';
+-import {browserProxyFactory as welcomeMojoProxyFactory} from '../welcome.mojom-webui.js';
+-import type {BrowserProxy as WelcomeBrowserProxy} from '../welcome.mojom-webui.js';
++
++export interface DiscoveredBrowser {
++  id: string;
++  browserName: string;
++  profileName: string;
++  profileDir: string;
++  keychainService: string;
++  keychainAccount: string;
++  kind: string;
++  hasCookies: boolean;
++  hasBookmarks: boolean;
++  hasHistory: boolean;
++}
++
++interface ImportResult {
++  ok: boolean;
++  keychainDenied: boolean;
++  cookiesImported: number;
++  cookiesFailed: number;
++  bookmarksImported: number;
++  historyImported: number;
++  error: string;
++}
++
++interface CliInstallStatus {
++  installed: boolean;
++  needsUpdate: boolean;
++  linkPath: string;
++  targetPath: string;
++}
++
++interface CliInstallResult extends CliInstallStatus {
++  ok: boolean;
++  canceled: boolean;
++  error: string;
++}
+ 
+ export interface WelcomeAppElement {
+   $: {
+@@ -46,15 +85,58 @@ export class WelcomeAppElement extends WelcomeAppElementBase {
+       anyButtonClicked_: {type: Boolean},
+       isMetricsEnabled_: {type: Boolean},
+       setDefaultBrowser_: {type: Boolean},
++      step_: {type: Number},
++      browsers_: {type: Array},
++      browsersLoaded_: {type: Boolean},
++      selectedBrowserIds_: {type: Array},
++      wantCookies_: {type: Boolean},
++      wantBookmarks_: {type: Boolean},
++      wantHistory_: {type: Boolean},
++      scopeOpen_: {type: Boolean},
++      importBusy_: {type: Boolean},
++      importDone_: {type: Boolean},
++      importRetryNeeded_: {type: Boolean},
++      importStatusKind_: {type: String},
++      importStatusText_: {type: String},
++      cliInstalled_: {type: Boolean},
++      cliInitiallyInstalled_: {type: Boolean},
++      cliNeedsUpdate_: {type: Boolean},
++      cliInstalling_: {type: Boolean},
++      cliLinkPath_: {type: String},
++      cliStatusKind_: {type: String},
++      cliStatusText_: {type: String},
+     };
+   }
+ 
+-  protected accessor setDefaultBrowser_: boolean | null =
++  protected accessor setDefaultBrowser_: boolean|null =
+       loadTimeData.getBoolean('showDefaultBrowserToggle') ? true : null;
+   private accessor anyButtonClicked_: boolean = false;
+-  private accessor isMetricsEnabled_: boolean | null =
++  private accessor isMetricsEnabled_: boolean|null =
+       loadTimeData.getBoolean('showMetricsOptIn') ? true : null;
+ 
++  protected accessor step_: 1|2|3 = 1;
++
++  protected accessor browsers_: DiscoveredBrowser[] = [];
++  protected accessor browsersLoaded_: boolean = false;
++  protected accessor selectedBrowserIds_: string[] = [];
++  protected accessor wantCookies_: boolean = true;
++  protected accessor wantBookmarks_: boolean = true;
++  protected accessor wantHistory_: boolean = false;
++  protected accessor scopeOpen_: boolean = false;
++  protected accessor importBusy_: boolean = false;
++  protected accessor importDone_: boolean = false;
++  protected accessor importRetryNeeded_: boolean = false;
++  protected accessor importStatusKind_: ''|'ok'|'warn'|'err' = '';
++  protected accessor importStatusText_: string = '';
++
++  protected accessor cliInstalled_: boolean = false;
++  protected accessor cliInitiallyInstalled_: boolean = false;
++  protected accessor cliNeedsUpdate_: boolean = false;
++  protected accessor cliInstalling_: boolean = false;
++  protected accessor cliLinkPath_: string = '/usr/local/bin/browseokay';
++  protected accessor cliStatusKind_: ''|'ok'|'warn'|'err' = '';
++  protected accessor cliStatusText_: string = '';
++
+   protected showDefaultBrowserToggle_: boolean =
+       loadTimeData.getBoolean('showDefaultBrowserToggle');
+   protected showMetricsOptIn_: boolean =
+@@ -62,12 +144,232 @@ export class WelcomeAppElement extends WelcomeAppElementBase {
+   private browserProxy_: WelcomeBrowserProxy =
+       welcomeMojoProxyFactory.getInstance();
+ 
++  private keydownHandler_ = (e: KeyboardEvent) => this.onKeyDown_(e);
++  private auroraRafId_: number = 0;
++  private auroraPhaseTarget_: number = 0;
++  private auroraCleanup_: (() => void)|null = null;
++
+   constructor() {
+     super();
+     ColorChangeUpdater.forDocument().start();
+   }
+ 
+-  private getDialog_(): HTMLDialogElement | null {
++  override connectedCallback() {
++    super.connectedCallback();
++    window.addEventListener('keydown', this.keydownHandler_);
++    void this.loadInitialBrowseokayData_();
++  }
++
++  override disconnectedCallback() {
++    window.removeEventListener('keydown', this.keydownHandler_);
++    if (this.auroraRafId_) {
++      cancelAnimationFrame(this.auroraRafId_);
++      this.auroraRafId_ = 0;
++    }
++    if (this.auroraCleanup_) {
++      this.auroraCleanup_();
++      this.auroraCleanup_ = null;
++    }
++    super.disconnectedCallback();
++  }
++
++  override firstUpdated() {
++    this.initAuroraCanvas_();
++  }
++
++  private async loadInitialBrowseokayData_() {
++    try {
++      const [list, cliStatus] = await Promise.all([
++        sendWithPromise<DiscoveredBrowser[]>('browseokayDiscoverBrowsers'),
++        sendWithPromise<CliInstallStatus>('browseokayGetCliStatus'),
++      ]);
++      this.browsers_ = Array.isArray(list) ? list : [];
++      this.browsersLoaded_ = true;
++      if (this.browsers_.length > 0) {
++        this.selectedBrowserIds_ = [this.browsers_[0]!.id];
++      }
++      this.cliInstalled_ = cliStatus.installed;
++      this.cliInitiallyInstalled_ = cliStatus.installed;
++      this.cliNeedsUpdate_ = cliStatus.needsUpdate;
++      if (cliStatus.linkPath) {
++        this.cliLinkPath_ = cliStatus.linkPath;
++      }
++    } catch {
++      this.browsersLoaded_ = true;
++    }
++  }
++
++  private initAuroraCanvas_() {
++    const canvas =
++        this.shadowRoot.querySelector<HTMLCanvasElement>('#auroraCanvas');
++    if (!canvas) {
++      return;
++    }
++    const gl = canvas.getContext(
++        'webgl', {alpha: false, antialias: false, powerPreference: 'low-power'});
++    if (!gl) {
++      return;
++    }
++
++    const vsSource = `
++      attribute vec2 aPos;
++      varying vec2 vUv;
++      void main() {
++        vUv = aPos * 0.5 + 0.5;
++        gl_Position = vec4(aPos, 0.0, 1.0);
++      }
++    `;
++
++    const fsSource = `
++      precision mediump float;
++      varying vec2 vUv;
++      uniform vec2 uRes;
++      uniform float uTime;
++      uniform float uPhase;
++      uniform float uDark;
++
++      void main() {
++        vec2 uv = vUv;
++        float t = uTime * 0.28 + uPhase;
++
++        vec2 d = (uv - vec2(0.5, 0.5)) * vec2(1.15, 1.35);
++        float edge = smoothstep(0.18, 0.88, dot(d, d));
++
++        float mintWave =
++            exp(-pow(uv.x * 3.1 + sin(uv.y * 2.4 + t * 0.9) * 0.22, 2.0));
++        float goldWave =
++            exp(-pow((1.0 - uv.y) * 3.0 + cos(uv.x * 2.2 - t * 0.7) * 0.25, 2.0)) *
++            smoothstep(0.1, 0.85, uv.x);
++        float roseWave =
++            exp(-pow((1.0 - uv.x) * 3.0 + sin(uv.y * 2.1 - t * 0.85) * 0.24, 2.0)) *
++            smoothstep(0.15, 0.95, uv.y);
++        float skyWave =
++            exp(-pow((1.0 - uv.x) * 2.8 + cos(uv.y * 2.5 + t * 0.75) * 0.25, 2.0)) *
++            smoothstep(0.9, 0.05, uv.y);
++
++        vec3 baseLight = vec3(1.0);
++        vec3 baseDark = vec3(0.106, 0.110, 0.122);
++        vec3 col = mix(baseLight, baseDark, uDark);
++
++        vec3 mintCol = mix(vec3(0.75, 0.96, 0.88), vec3(0.08, 0.34, 0.27), uDark);
++        vec3 goldCol = mix(vec3(1.00, 0.95, 0.77), vec3(0.36, 0.27, 0.12), uDark);
++        vec3 roseCol = mix(vec3(0.99, 0.84, 0.93), vec3(0.35, 0.16, 0.29), uDark);
++        vec3 skyCol = mix(vec3(0.81, 0.87, 1.00), vec3(0.14, 0.23, 0.42), uDark);
++
++        float intensity = mix(0.88, 0.82, uDark);
++        col = mix(col, mintCol, mintWave * edge * intensity * 0.72);
++        col = mix(col, goldCol, goldWave * edge * intensity * 0.65);
++        col = mix(col, roseCol, roseWave * edge * intensity * 0.62);
++        col = mix(col, skyCol, skyWave * edge * intensity * 0.70);
++
++        float grain =
++            fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) -
++            0.5;
++        col += grain * (1.2 / 255.0);
++
++        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
++      }
++    `;
++
++    const compileShader = (type: number, src: string): WebGLShader|null => {
++      const shader = gl.createShader(type);
++      if (!shader) {
++        return null;
++      }
++      gl.shaderSource(shader, src);
++      gl.compileShader(shader);
++      return shader;
++    };
++
++    const vs = compileShader(gl.VERTEX_SHADER, vsSource);
++    const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
++    const prog = gl.createProgram();
++    if (!vs || !fs || !prog) {
++      return;
++    }
++    gl.attachShader(prog, vs);
++    gl.attachShader(prog, fs);
++    gl.linkProgram(prog);
++    gl.useProgram(prog);
++
++    const buf = gl.createBuffer();
++    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
++    gl.bufferData(
++        gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
++        gl.STATIC_DRAW);
++    const aPos = gl.getAttribLocation(prog, 'aPos');
++    gl.enableVertexAttribArray(aPos);
++    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
++
++    const uRes = gl.getUniformLocation(prog, 'uRes');
++    const uTime = gl.getUniformLocation(prog, 'uTime');
++    const uPhase = gl.getUniformLocation(prog, 'uPhase');
++    const uDark = gl.getUniformLocation(prog, 'uDark');
++
++    const reduceMotion =
++        loadTimeData.getBoolean('disableAnimations') ||
++        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++    const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
++
++    let phase = 0;
++    let darkVal = darkMedia.matches ? 1 : 0;
++    const startTs = performance.now();
++
++    const tick = (now: number) => {
++      const targetDark = darkMedia.matches ? 1 : 0;
++      if (reduceMotion) {
++        phase = this.auroraPhaseTarget_;
++        darkVal = targetDark;
++      } else {
++        phase += (this.auroraPhaseTarget_ - phase) * 0.08;
++        darkVal += (targetDark - darkVal) * 0.12;
++      }
++
++      gl.uniform2f(uRes, canvas.width, canvas.height);
++      gl.uniform1f(uTime, reduceMotion ? 0.6 : (now - startTs) / 1000);
++      gl.uniform1f(uPhase, phase);
++      gl.uniform1f(uDark, darkVal);
++      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
++
++      if (!reduceMotion) {
++        this.auroraRafId_ = requestAnimationFrame(tick);
++      }
++    };
++
++    const resize = () => {
++      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
++      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
++      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
++      if (canvas.width !== w || canvas.height !== h) {
++        canvas.width = w;
++        canvas.height = h;
++        gl.viewport(0, 0, w, h);
++        if (reduceMotion) {
++          this.auroraRafId_ = requestAnimationFrame(tick);
++        }
++      }
++    };
++    window.addEventListener('resize', resize);
++    resize();
++
++    const onDarkChange = () => {
++      if (reduceMotion) {
++        this.auroraRafId_ = requestAnimationFrame(tick);
++      }
++    };
++    darkMedia.addEventListener('change', onDarkChange);
++
++    this.auroraCleanup_ = () => {
++      window.removeEventListener('resize', resize);
++      darkMedia.removeEventListener('change', onDarkChange);
++    };
++
++    if (!reduceMotion) {
++      this.auroraRafId_ = requestAnimationFrame(tick);
++    }
++  }
++
++  private getDialog_(): HTMLDialogElement|null {
+     return this.shadowRoot.querySelector<HTMLDialogElement>('#dialog');
+   }
+ 
+@@ -87,6 +389,357 @@ export class WelcomeAppElement extends WelcomeAppElementBase {
+     return this.anyButtonClicked_;
+   }
+ 
++  private getVisibleSteps_(): Array<1|2|3> {
++    return this.cliInitiallyInstalled_ ? [1, 3] : [1, 2, 3];
++  }
++
++  protected getVisibleStepCount_(): number {
++    return this.getVisibleSteps_().length;
++  }
++
++  protected getCurrentStepIndex_(): number {
++    const idx = this.getVisibleSteps_().indexOf(this.step_);
++    return idx >= 0 ? idx : 0;
++  }
++
++  protected isFirstStep_(): boolean {
++    return this.getCurrentStepIndex_() === 0;
++  }
++
++  protected isLastStep_(): boolean {
++    return this.getCurrentStepIndex_() === this.getVisibleStepCount_() - 1;
++  }
++
++  private setStep_(next: 1|2|3) {
++    if (next === this.step_) {
++      return;
++    }
++    this.auroraPhaseTarget_ += (next - this.step_) * 0.8;
++    this.step_ = next;
++  }
++
++  protected onPrevClick_() {
++    if (this.importBusy_ || this.cliInstalling_ || this.anyButtonClicked_) {
++      return;
++    }
++    const steps = this.getVisibleSteps_();
++    const idx = steps.indexOf(this.step_);
++    if (idx > 0) {
++      this.setStep_(steps[idx - 1]!);
++    }
++  }
++
++  protected onNextClick_() {
++    if (this.importBusy_ || this.cliInstalling_ || this.anyButtonClicked_) {
++      return;
++    }
++    const steps = this.getVisibleSteps_();
++    const idx = steps.indexOf(this.step_);
++    if (idx >= 0 && idx < steps.length - 1) {
++      this.setStep_(steps[idx + 1]!);
++    }
++  }
++
++  private onKeyDown_(e: KeyboardEvent) {
++    if (e.metaKey || e.ctrlKey || e.altKey || this.getDialog_()?.open) {
++      return;
++    }
++    if (e.key === 'ArrowLeft') {
++      this.onPrevClick_();
++    } else if (e.key === 'ArrowRight') {
++      this.onNextClick_();
++    }
++  }
++
++  protected isBrowserSelected_(id: string): boolean {
++    return this.selectedBrowserIds_.includes(id);
++  }
++
++  protected onBrowserRowClick_(e: Event) {
++    if (this.importBusy_) {
++      return;
++    }
++    const target = e.currentTarget as HTMLElement;
++    const id = target.dataset['id'] || '';
++    if (!id) {
++      return;
++    }
++    if (this.selectedBrowserIds_.includes(id)) {
++      this.selectedBrowserIds_ =
++          this.selectedBrowserIds_.filter(item => item !== id);
++    } else {
++      this.selectedBrowserIds_ = [...this.selectedBrowserIds_, id];
++    }
++    this.importDone_ = false;
++    this.importRetryNeeded_ = false;
++    this.importStatusKind_ = '';
++    this.importStatusText_ = '';
++  }
++
++  protected onScopeToggleClick_() {
++    this.scopeOpen_ = !this.scopeOpen_;
++  }
++
++  protected getScopeToggleLabel_(): string {
++    return this.scopeOpen_ ?
++        this.i18n('browseokayImportChangeDone') :
++        this.i18n('browseokayImportChange');
++  }
++
++  protected getScopeSummaryText_(): string {
++    const isZh = loadTimeData.getString('language').startsWith('zh');
++    const items: string[] = [];
++    if (this.wantCookies_) {
++      items.push(this.i18n('browseokayImportScopeCookies'));
++    }
++    if (this.wantBookmarks_) {
++      items.push(this.i18n('browseokayImportScopeBookmarks'));
++    }
++    if (this.wantHistory_) {
++      items.push(this.i18n('browseokayImportScopeHistory'));
++    }
++    if (items.length === 0) {
++      return isZh ? '请选择导入项' : 'Select items to import';
++    }
++    return isZh ? `将导入${items.join('、')}` : `Import ${items.join(', ')}`;
++  }
++
++  private resetImportResult_() {
++    this.importDone_ = false;
++    this.importRetryNeeded_ = false;
++    this.importStatusKind_ = '';
++    this.importStatusText_ = '';
++  }
++
++  protected onToggleScopeCookiesClick_() {
++    if (!this.importBusy_) {
++      this.wantCookies_ = !this.wantCookies_;
++      this.resetImportResult_();
++    }
++  }
++
++  protected onToggleScopeBookmarksClick_() {
++    if (!this.importBusy_) {
++      this.wantBookmarks_ = !this.wantBookmarks_;
++      this.resetImportResult_();
++    }
++  }
++
++  protected onToggleScopeHistoryClick_() {
++    if (!this.importBusy_) {
++      this.wantHistory_ = !this.wantHistory_;
++      this.resetImportResult_();
++    }
++  }
++
++  protected shortBrowserName_(item: DiscoveredBrowser): string {
++    if (item.browserName === 'Google Chrome Canary') {
++      return 'Chrome Canary';
++    }
++    if (item.browserName === 'Microsoft Edge') {
++      return 'Microsoft Edge';
++    }
++    return item.browserName;
++  }
++
++  protected browserIconUrl_(id: string): string {
++    const prefix = id.split(':')[0] || '';
++    switch (prefix) {
++      case 'chrome':
++      case 'chrome_canary':
++        return 'images/browser_chrome.svg';
++      case 'safari':
++        return 'images/browser_safari.svg';
++      case 'arc':
++        return 'images/browser_arc.svg';
++      case 'edge':
++        return 'images/browser_edge.svg';
++      case 'brave':
++        return 'images/browser_brave.svg';
++      case 'ego':
++        return 'images/browser_ego.svg';
++      default:
++        return 'images/browser_default.svg';
++    }
++  }
++
++  protected canSubmitImport_(): boolean {
++    if (this.importBusy_) {
++      return false;
++    }
++    if (this.importDone_) {
++      return true;
++    }
++    return this.selectedBrowserIds_.length > 0 &&
++        (this.wantCookies_ || this.wantBookmarks_ || this.wantHistory_);
++  }
++
++  protected getImportPrimaryLabel_(): string {
++    if (this.importBusy_) {
++      return this.i18n('browseokayImportingButton');
++    }
++    if (this.importRetryNeeded_) {
++      return this.i18n('browseokayImportRetryButton');
++    }
++    if (this.importDone_) {
++      return this.i18n('browseokayNextButton');
++    }
++    return this.i18n('browseokayImportButton');
++  }
++
++  protected async onImportPrimaryClick_() {
++    if (this.importBusy_) {
++      return;
++    }
++    if (this.importDone_) {
++      this.setStep_(this.cliInitiallyInstalled_ ? 3 : 2);
++      return;
++    }
++
++    const queue =
++        this.browsers_.filter(b => this.selectedBrowserIds_.includes(b.id));
++    if (queue.length === 0) {
++      return;
++    }
++
++    this.importBusy_ = true;
++    this.importRetryNeeded_ = false;
++    this.importStatusKind_ = '';
++    this.importStatusText_ = '';
++
++    let aggCookies = 0;
++    let aggBookmarks = 0;
++    let aggHistory = 0;
++    let aggDenied = false;
++    const errors: string[] = [];
++
++    for (const item of queue) {
++      try {
++        const res = await sendWithPromise<ImportResult>(
++            'browseokayImportBrowserData', {
++              browserName: item.browserName,
++              profileDir: item.profileDir,
++              kind: item.kind,
++              keychainService: item.keychainService,
++              keychainAccount: item.keychainAccount,
++              importCookies: this.wantCookies_ && item.hasCookies,
++              importBookmarks: this.wantBookmarks_ && item.hasBookmarks,
++              importHistory: this.wantHistory_ && item.hasHistory,
++            });
++        aggCookies += res.cookiesImported || 0;
++        aggBookmarks += res.bookmarksImported || 0;
++        aggHistory += res.historyImported || 0;
++        if (res.keychainDenied) {
++          aggDenied = true;
++        }
++        if (!res.ok && res.error) {
++          errors.push(res.error);
++        }
++      } catch (err) {
++        errors.push(err instanceof Error ? err.message : String(err));
++      }
++    }
++
++    this.importBusy_ = false;
++    const isZh = loadTimeData.getString('language').startsWith('zh');
++
++    if (aggDenied && aggBookmarks === 0 && aggHistory === 0) {
++      this.importRetryNeeded_ = true;
++      this.importStatusKind_ = 'warn';
++      this.importStatusText_ = isZh ?
++          'macOS 钥匙串授权被拒绝，未能读取登录态；可在重新点击后选择「允许」。' :
++          'macOS Keychain access was denied for cookies. Retry and click Allow.';
++      return;
++    }
++
++    this.importDone_ = true;
++    const summary = isZh ?
++        `已导入 ${aggCookies} 个登录态 Cookie、${aggBookmarks} 条书签` +
++            (aggHistory > 0 ? `、${aggHistory} 条历史记录` : '') :
++        `Imported ${aggCookies} cookies, ${aggBookmarks} bookmarks` +
++            (aggHistory > 0 ? `, ${aggHistory} history items` : '');
++
++    if (aggDenied) {
++      this.importStatusKind_ = 'warn';
++      this.importStatusText_ = isZh ?
++          `钥匙串未授权（已跳过加密 Cookie）；${summary}。` :
++          `Keychain access skipped; ${summary}.`;
++    } else if (errors.length > 0 && aggCookies === 0 && aggBookmarks === 0) {
++      this.importStatusKind_ = 'err';
++      this.importStatusText_ = errors[0]!;
++    } else {
++      this.importStatusKind_ = 'ok';
++      this.importStatusText_ = summary;
++    }
++  }
++
++  protected getCliChipLabel_(): string {
++    if (this.cliInstalled_) {
++      return this.i18n('browseokayCliInstalledTag');
++    }
++    if (this.cliNeedsUpdate_) {
++      return this.i18n('browseokayCliNeedsUpdateTag');
++    }
++    return this.i18n('browseokayCliNotInstalledTag');
++  }
++
++  protected getCliChipClass_(): string {
++    if (this.cliInstalled_) {
++      return 'status-chip ok';
++    }
++    if (this.cliNeedsUpdate_) {
++      return 'status-chip warn';
++    }
++    return 'status-chip';
++  }
++
++  protected getCliPrimaryLabel_(): string {
++    if (this.cliInstalling_) {
++      return this.i18n('browseokayCliInstallingButton');
++    }
++    if (this.cliInstalled_) {
++      return this.i18n('browseokayNextButton');
++    }
++    if (this.cliNeedsUpdate_) {
++      return this.i18n('browseokayCliUpdateButton');
++    }
++    return this.i18n('browseokayCliInstallButton');
++  }
++
++  protected async onCliPrimaryClick_() {
++    if (this.cliInstalling_) {
++      return;
++    }
++    if (this.cliInstalled_) {
++      this.setStep_(3);
++      return;
++    }
++    this.cliInstalling_ = true;
++    this.cliStatusKind_ = '';
++    this.cliStatusText_ = '';
++    try {
++      const res =
++          await sendWithPromise<CliInstallResult>('browseokayInstallCli');
++      this.cliInstalled_ = res.installed;
++      this.cliNeedsUpdate_ = res.needsUpdate;
++      if (res.linkPath) {
++        this.cliLinkPath_ = res.linkPath;
++      }
++      const isZh = loadTimeData.getString('language').startsWith('zh');
++      if (res.ok) {
++        this.cliStatusKind_ = 'ok';
++        this.cliStatusText_ = isZh ?
++            `已安装到 ${this.cliLinkPath_}` :
++            `Installed at ${this.cliLinkPath_}`;
++      } else if (!res.canceled && res.error) {
++        this.cliStatusKind_ = 'err';
++        this.cliStatusText_ = res.error;
++      }
++    } finally {
++      this.cliInstalling_ = false;
++    }
++  }
++
+   protected onDefaultBrowserCheckedChanged_(e: CustomEvent<{value: boolean}>) {
+     this.setDefaultBrowser_ = e.detail.value;
+   }

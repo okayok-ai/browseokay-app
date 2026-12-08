@@ -40,12 +40,27 @@ interface AccountState {
   email: string;
 }
 
+interface CliInstallStatus {
+  installed: boolean;
+  needsUpdate: boolean;
+  linkPath: string;
+  targetPath: string;
+}
+
+interface CliInstallResult extends CliInstallStatus {
+  ok: boolean;
+  canceled: boolean;
+  error: string;
+}
+
 declare global {
   interface Window {
     onBrowsersDiscovered?: (list: DiscoveredBrowser[]) => void;
     onImportBrowserDataResult?: (result: ImportResult) => void;
     onExportBrowserDataResult?: (result: ExportResult) => void;
     onMigrateAccountState?: (state: AccountState) => void;
+    onMigrateCliStatus?: (status: CliInstallStatus) => void;
+    onMigrateCliInstallResult?: (result: CliInstallResult) => void;
   }
 
   namespace chrome {
@@ -62,11 +77,16 @@ const isExportMode =
 
 const closeBtn = document.getElementById('closeBtn') as HTMLButtonElement;
 const accountBtn = document.getElementById('accountBtn') as HTMLButtonElement;
+const stepBadgeEl = document.getElementById('stepBadge') as HTMLElement;
 const headingTitleEl = document.getElementById('headingTitle') as HTMLElement;
 const headingSubEl = document.getElementById('headingSub') as HTMLElement;
 const importPaneEl = document.getElementById('importPane') as HTMLElement;
 const exportPaneEl = document.getElementById('exportPane') as HTMLElement;
+const cliPaneEl = document.getElementById('cliPane') as HTMLElement;
+const cliStatusChipEl = document.getElementById('cliStatusChip') as HTMLElement;
+const cliPathTextEl = document.getElementById('cliPathText') as HTMLElement;
 const browserCardEl = document.getElementById('browserCard') as HTMLElement;
+const metaNoteEl = document.getElementById('metaNote') as HTMLElement;
 const scopeToggleBtn =
     document.getElementById('scopeToggleBtn') as HTMLButtonElement;
 const scopePillsEl = document.getElementById('scopePills') as HTMLElement;
@@ -88,10 +108,17 @@ const primaryBtnTextEl =
     document.getElementById('primaryBtnText') as HTMLElement;
 const primaryBtnArrowEl =
     document.getElementById('primaryBtnArrow') as HTMLElement;
+const secondaryBtn = document.getElementById('secondaryBtn') as HTMLButtonElement;
 
 let browsers: DiscoveredBrowser[] = [];
 const selectedIds = new Set<string>();
 let importDone = false;
+let importBusy = false;
+
+let onboardingStep: 1|2 = 1;
+let cliInstalled = false;
+let cliNeedsUpdate = false;
+let cliInstalling = false;
 
 let wantCookies = true;
 let wantBookmarks = true;
@@ -123,40 +150,50 @@ function makeSvgUse(symbolId: string, cls: string): SVGSVGElement {
   return svg;
 }
 
-function iconIdForBrowser(id: string): string {
+function iconUrlForBrowser(id: string): string {
   const prefix = id.split(':')[0] || '';
   switch (prefix) {
     case 'chrome':
     case 'chrome_canary':
-      return 'i-chrome';
-    case 'chromium':
-      return 'i-chromium';
+      return 'images/browser_chrome.svg';
     case 'safari':
-      return 'i-safari';
+      return 'images/browser_safari.svg';
     case 'arc':
-      return 'i-arc';
+      return 'images/browser_arc.svg';
     case 'edge':
-      return 'i-edge';
+      return 'images/browser_edge.svg';
     case 'brave':
-      return 'i-brave';
+      return 'images/browser_brave.svg';
     case 'ego':
-      return 'i-ego';
+      return 'images/browser_ego.svg';
     default:
-      return 'i-globe';
+      return 'images/browser_default.svg';
   }
 }
 
 function shortBrowserLabel(item: DiscoveredBrowser): string {
-  if (item.browserName === 'Google Chrome') {
-    return 'Chrome';
-  }
   if (item.browserName === 'Google Chrome Canary') {
     return 'Chrome Canary';
   }
   if (item.browserName === 'Microsoft Edge') {
-    return 'Edge';
+    return 'Microsoft Edge';
   }
   return item.browserName;
+}
+
+function updateScopeSummary() {
+  const parts: string[] = [];
+  if (wantCookies) {
+    parts.push('登录态');
+  }
+  if (wantBookmarks) {
+    parts.push('书签');
+  }
+  if (wantHistory) {
+    parts.push('历史记录');
+  }
+  metaNoteEl.textContent =
+      parts.length > 0 ? `将导入${parts.join('、')}` : '请选择至少一项导入内容';
 }
 
 function showStatus(kind: 'ok' | 'warn' | 'err', text: string) {
@@ -164,9 +201,107 @@ function showStatus(kind: 'ok' | 'warn' | 'err', text: string) {
   statusPillEl.textContent = text;
 }
 
+function setImportHeading() {
+  headingTitleEl.textContent = '导入浏览器数据';
+  headingSubEl.classList.add('hidden');
+}
+
+function setCliHeading() {
+  headingTitleEl.textContent = '';
+  headingTitleEl.appendChild(document.createTextNode('安装 '));
+  const bw = document.createElement('span');
+  bw.className = 'brand-word';
+  bw.textContent = 'browseokay';
+  headingTitleEl.appendChild(bw);
+  headingTitleEl.appendChild(document.createTextNode(' CLI'));
+  headingSubEl.textContent =
+      '安装到 /usr/local/bin 后，Claude Code、Cursor 或任意终端都能直接调用 Browseokay。';
+}
+
+function renderCliChip() {
+  if (cliInstalled) {
+    cliStatusChipEl.className = 'cli-status-chip ok';
+    cliStatusChipEl.textContent = '已安装';
+  } else if (cliNeedsUpdate) {
+    cliStatusChipEl.className = 'cli-status-chip warn';
+    cliStatusChipEl.textContent = '需要更新';
+  } else {
+    cliStatusChipEl.className = 'cli-status-chip';
+    cliStatusChipEl.textContent = '未安装';
+  }
+}
+
+function applyOnboardingStepUi() {
+  if (!isOnboarding || isExportMode) {
+    return;
+  }
+  if (onboardingStep === 1) {
+    importPaneEl.classList.remove('hidden');
+    cliPaneEl.classList.add('hidden');
+    setImportHeading();
+    if (!cliInstalled) {
+      stepBadgeEl.classList.remove('hidden');
+      stepBadgeEl.textContent = '第 1 / 2 步 · 导入数据';
+    } else {
+      stepBadgeEl.classList.add('hidden');
+    }
+    if (importDone) {
+      primaryBtnArrowEl.classList.remove('hidden');
+      primaryBtnTextEl.textContent =
+          cliInstalled ? '开始使用' : '下一步：安装命令行工具';
+      secondaryBtn.classList.add('hidden');
+    } else if (!importBusy) {
+      secondaryBtn.classList.remove('hidden');
+      secondaryBtn.textContent =
+          cliInstalled ? '跳过，直接开始' : '跳过，下一步';
+    } else {
+      secondaryBtn.classList.add('hidden');
+    }
+    updatePrimaryState();
+    return;
+  }
+
+  // Step 2: CLI installation
+  importPaneEl.classList.add('hidden');
+  cliPaneEl.classList.remove('hidden');
+  stepBadgeEl.classList.remove('hidden');
+  stepBadgeEl.textContent = '第 2 / 2 步 · 命令行工具';
+  setCliHeading();
+  renderCliChip();
+
+  if (cliInstalling) {
+    primaryBtn.disabled = true;
+    primaryBtnTextEl.textContent = '正在等待授权…';
+    primaryBtnArrowEl.classList.add('hidden');
+    secondaryBtn.classList.add('hidden');
+  } else if (cliInstalled) {
+    primaryBtn.disabled = false;
+    primaryBtnTextEl.textContent = '开始使用';
+    primaryBtnArrowEl.classList.remove('hidden');
+    secondaryBtn.classList.add('hidden');
+  } else {
+    primaryBtn.disabled = false;
+    primaryBtnTextEl.textContent =
+        cliNeedsUpdate ? '更新 browseokay 链接' : '安装 browseokay CLI';
+    primaryBtnArrowEl.classList.remove('hidden');
+    secondaryBtn.classList.remove('hidden');
+    secondaryBtn.textContent = '稍后再说，直接开始';
+  }
+}
+
+function enterCliStep() {
+  onboardingStep = 2;
+  statusPillEl.className = 'status-pill hidden';
+  applyOnboardingStepUi();
+}
+
 function updatePrimaryState() {
   if (isExportMode) {
     primaryBtn.disabled = !(expBookmarks || expSettings || expCookies);
+    return;
+  }
+  if (isOnboarding && onboardingStep === 2) {
+    primaryBtn.disabled = cliInstalling;
     return;
   }
   if (importDone) {
@@ -174,7 +309,21 @@ function updatePrimaryState() {
     return;
   }
   primaryBtn.disabled =
-      selectedIds.size === 0 || !(wantCookies || wantBookmarks || wantHistory);
+      importBusy ||
+      selectedIds.size === 0 ||
+      !(wantCookies || wantBookmarks || wantHistory);
+}
+
+function resetImportResultIfDone() {
+  if (!importDone) {
+    return;
+  }
+  importDone = false;
+  primaryBtnTextEl.textContent = '导入';
+  statusPillEl.className = 'status-pill hidden';
+  if (isOnboarding) {
+    applyOnboardingStepUi();
+  }
 }
 
 function renderBrowsers() {
@@ -198,15 +347,16 @@ function renderBrowsers() {
     const left = document.createElement('span');
     left.className = 'row-left';
 
-    const tile = document.createElement('span');
-    tile.className = 'browser-tile';
-    tile.appendChild(makeSvgUse(iconIdForBrowser(item.id), 'browser-icon'));
+    const icon = document.createElement('img');
+    icon.className = 'browser-icon';
+    icon.src = iconUrlForBrowser(item.id);
+    icon.alt = shortBrowserLabel(item);
 
     const title = document.createElement('span');
     title.className = 'row-title';
     title.textContent = shortBrowserLabel(item);
 
-    left.appendChild(tile);
+    left.appendChild(icon);
     left.appendChild(title);
 
     const right = document.createElement('span');
@@ -228,11 +378,15 @@ function renderBrowsers() {
     row.appendChild(right);
 
     row.addEventListener('click', () => {
+      if (importBusy) {
+        return;
+      }
       if (selectedIds.has(item.id)) {
         selectedIds.delete(item.id);
       } else {
         selectedIds.add(item.id);
       }
+      resetImportResultIfDone();
       renderBrowsers();
       updatePrimaryState();
     });
@@ -246,17 +400,25 @@ function renderBrowsers() {
 function pumpNextImport() {
   const next = activeQueue.shift();
   if (!next) {
+    importBusy = false;
     primaryBtn.disabled = false;
     primaryBtnArrowEl.classList.remove('hidden');
     if (aggDenied && aggBookmarks === 0 && aggHistory === 0) {
       primaryBtnTextEl.textContent = '重新授权并导入';
+      if (isOnboarding) {
+        applyOnboardingStepUi();
+      }
       showStatus(
           'warn',
           'macOS 钥匙串授权被拒绝，未能读取登录态；可在重新点击后选择「允许」。');
       return;
     }
     importDone = true;
-    primaryBtnTextEl.textContent = isOnboarding ? '开始使用' : '完成';
+    primaryBtnTextEl.textContent =
+        isOnboarding ? (cliInstalled ? '开始使用' : '下一步：安装命令行工具') : '完成';
+    if (isOnboarding) {
+      applyOnboardingStepUi();
+    }
     const summary =
         `已导入 ${aggCookies} 个登录态 Cookie、${aggBookmarks} 条书签` +
         (aggHistory > 0 ? `、${aggHistory} 条历史记录` : '');
@@ -346,22 +508,50 @@ accountBtn.addEventListener('click', () => {
   sendMessage('startAccountSignIn', []);
 });
 
+window.onMigrateCliStatus = (status: CliInstallStatus) => {
+  cliInstalled = status.installed;
+  cliNeedsUpdate = status.needsUpdate;
+  if (status.linkPath) {
+    cliPathTextEl.textContent = status.linkPath;
+  }
+  if (isOnboarding && !isExportMode) {
+    applyOnboardingStepUi();
+  }
+};
+
+window.onMigrateCliInstallResult = (res: CliInstallResult) => {
+  cliInstalling = false;
+  cliInstalled = res.installed;
+  cliNeedsUpdate = res.needsUpdate;
+  if (res.linkPath) {
+    cliPathTextEl.textContent = res.linkPath;
+  }
+  applyOnboardingStepUi();
+  if (res.ok) {
+    showStatus(
+        'ok',
+        `已安装到 ${res.linkPath || '/usr/local/bin/browseokay'}，现在可在终端或 AI Agent 中直接使用。`);
+  } else if (!res.canceled && res.error) {
+    showStatus('err', res.error);
+  }
+};
+
 sendMessage('getAccountState', []);
+if (isOnboarding && !isExportMode) {
+  sendMessage('getMigrateCliStatus', []);
+  applyOnboardingStepUi();
+}
 
 if (isExportMode) {
   importPaneEl.classList.add('hidden');
   exportPaneEl.classList.remove('hidden');
-  headingTitleEl.textContent = '';
-  headingTitleEl.appendChild(document.createTextNode('导出 '));
-  const bw = document.createElement('span');
-  bw.className = 'brand-word';
-  bw.textContent = 'Browseokay';
-  headingTitleEl.appendChild(bw);
-  headingTitleEl.appendChild(document.createTextNode(' 数据'));
+  headingTitleEl.textContent = '导出 Browseokay 数据';
+  headingSubEl.classList.remove('hidden');
   headingSubEl.textContent =
-      '将当前个人资料的书签、设置或站点 Cookie 导出到指定文件夹备份。';
+      '将当前个人资料的书签、设置或站点 Cookie 导出到本地文件夹。';
   primaryBtnTextEl.textContent = '导出数据';
 } else {
+  updateScopeSummary();
   sendMessage('discoverBrowsers', []);
 }
 
@@ -376,7 +566,9 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 });
 
 scopeToggleBtn.addEventListener('click', () => {
-  scopePillsEl.classList.toggle('hidden');
+  const hidden = scopePillsEl.classList.toggle('hidden');
+  scopeToggleBtn.setAttribute('aria-expanded', String(!hidden));
+  scopeToggleBtn.textContent = hidden ? '更改' : '完成';
 });
 
 function bindScopePill(
@@ -384,10 +576,15 @@ function bindScopePill(
     getter: () => boolean,
     setter: (v: boolean) => void) {
   btn.addEventListener('click', () => {
+    if (importBusy) {
+      return;
+    }
     const next = !getter();
     setter(next);
     btn.classList.toggle('active', next);
     btn.setAttribute('aria-pressed', String(next));
+    resetImportResultIfDone();
+    updateScopeSummary();
     updatePrimaryState();
   });
 }
@@ -428,6 +625,17 @@ bindExportRow(rowExpCookies, () => expCookies, (v) => {
   expCookies = v;
 });
 
+secondaryBtn.addEventListener('click', () => {
+  if (!isOnboarding || isExportMode) {
+    return;
+  }
+  if (onboardingStep === 1 && !cliInstalled) {
+    enterCliStep();
+    return;
+  }
+  sendMessage('finishOnboarding', []);
+});
+
 primaryBtn.addEventListener('click', () => {
   if (isExportMode) {
     primaryBtn.disabled = true;
@@ -442,8 +650,31 @@ primaryBtn.addEventListener('click', () => {
     return;
   }
 
+  if (isOnboarding && onboardingStep === 2) {
+    if (cliInstalled) {
+      sendMessage('finishOnboarding', []);
+      return;
+    }
+    if (cliInstalling) {
+      return;
+    }
+    cliInstalling = true;
+    statusPillEl.className = 'status-pill hidden';
+    applyOnboardingStepUi();
+    sendMessage('installMigrateCli', []);
+    return;
+  }
+
   if (importDone) {
-    sendMessage('finishOnboarding', []);
+    if (isOnboarding) {
+      if (!cliInstalled) {
+        enterCliStep();
+      } else {
+        sendMessage('finishOnboarding', []);
+      }
+    } else {
+      sendMessage('closeMigrateDialog', []);
+    }
     return;
   }
 
@@ -456,9 +687,13 @@ primaryBtn.addEventListener('click', () => {
   aggHistory = 0;
   aggDenied = false;
   aggErrors.length = 0;
+  importBusy = true;
   statusPillEl.className = 'status-pill hidden';
   primaryBtn.disabled = true;
   primaryBtnTextEl.textContent = '正在导入…';
   primaryBtnArrowEl.classList.add('hidden');
+  if (isOnboarding) {
+    secondaryBtn.classList.add('hidden');
+  }
   pumpNextImport();
 });

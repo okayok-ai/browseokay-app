@@ -1,0 +1,68 @@
+diff --git a/chrome/browser/ui/views/profiles/first_run_flow_controller.cc b/chrome/browser/ui/views/profiles/first_run_flow_controller.cc
+index 685f2c7ff02d3..c5dd944aca472 100644
+--- a/chrome/browser/ui/views/profiles/first_run_flow_controller.cc
++++ b/chrome/browser/ui/views/profiles/first_run_flow_controller.cc
+@@ -25,6 +25,7 @@
+ #include "base/time/time.h"
+ #include "base/version_info/channel.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/shell/local_shell.h"
+ #include "chrome/browser/enterprise/util/managed_browser_utils.h"
+ #include "chrome/browser/policy/cloud/user_policy_signin_service.h"
+ #include "chrome/browser/policy/cloud/user_policy_signin_service_factory.h"
+@@ -922,6 +923,7 @@ FirstRunFlowController::~FirstRunFlowController() {
+   if (is_core_flow_completed) {
+     RunFinishFlowCallback();
+   } else {
++    browseokay::SetOnboardingCompleted(true);
+     // TODO(crbug.com/40276516): Revisit the enum value name for kQuitAtEnd.
+     std::move(first_run_exited_callback_)
+         .Run(ProfilePicker::FirstRunExitStatus::kQuitAtEnd, finish_reason_);
+@@ -1020,19 +1022,14 @@ void FirstRunFlowController::Init() {
+     }
+   }
+ 
+-  if (switches::IsPreFirstRunDesktopRefreshEnabled()) {
+-    RegisterStep(
+-        Step::kWelcome,
+-        std::make_unique<WelcomeStepController>(
+-            host(), base::BindOnce(&FirstRunFlowController::OnWelcomeCompleted,
+-                                   // unretained ok: the callback is passed to a
+-                                   // step that `this` will own and outlive.
+-                                   base::Unretained(this))));
+-    SwitchToStep(Step::kWelcome, /*reset_state=*/true);
+-  } else {
+-    RegisterAndSwitchToIntroStep(
+-        /*effects_button_shown_by_default=*/sounds_manager_ != nullptr);
+-  }
++  RegisterStep(
++      Step::kWelcome,
++      std::make_unique<WelcomeStepController>(
++          host(), base::BindOnce(&FirstRunFlowController::OnWelcomeCompleted,
++                                 // unretained ok: the callback is passed to a
++                                 // step that `this` will own and outlive.
++                                 base::Unretained(this))));
++  SwitchToStep(Step::kWelcome, /*reset_state=*/true);
+ 
+   PlaySound(kAmbientSoundKey);
+ }
+@@ -1073,15 +1070,15 @@ bool FirstRunFlowController::is_feature_showcase_eligible() const {
+ }
+ 
+ void FirstRunFlowController::OnWelcomeCompleted() {
++  browseokay::SetOnboardingCompleted(true);
+   if (const std::optional<ProfilePicker::FirstRunFinishReason> skip_reason =
+           ProfilePicker::ComputeFirstRunSkipReason(*profile_);
+       skip_reason.has_value()) {
+     finish_reason_ = *skip_reason;
+-    FinishFlowAndRunInBrowser(profile_, PostHostClearedCallback());
+-    return;
++  } else {
++    finish_reason_ = ProfilePicker::FirstRunFinishReason::kFinishedFlow;
+   }
+-  RegisterAndSwitchToIntroStep(
+-      /*effects_button_shown_by_default=*/sounds_manager_ != nullptr);
++  FinishFlowAndRunInBrowser(profile_, PostHostClearedCallback());
+ }
+ 
+ void FirstRunFlowController::HandleIntroSigninChoice(IntroChoice choice) {

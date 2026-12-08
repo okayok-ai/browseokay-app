@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "base/barrier_closure.h"
+#include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
@@ -41,6 +42,8 @@
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/common/chrome_paths.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
 #include "components/history/core/browser/history_service.h"
@@ -79,8 +82,7 @@ constexpr BrowserSpec kChromiumSpecs[] = {
      "Microsoft Edge"},
     {"brave", "Brave", "BraveSoftware/Brave-Browser", "Brave Safe Storage",
      "Brave"},
-    {"chromium", "Chromium", "Chromium", "Chromium Safe Storage", "Chromium"},
-    {"ego", "Ego Lite", "ego", "ego Safe Storage", "ego"},
+    {"ego", "Ego Lite", "Citro Labs/ego lite", "ego safe storage", "ego"},
 };
 
 struct RawCookie {
@@ -166,12 +168,27 @@ void CopyDbWithSidecars(const base::FilePath& src_db,
 
 std::vector<DiscoveredBrowser> DiscoverSourceBrowsersSync() {
   std::vector<DiscoveredBrowser> out;
+  base::FilePath self_user_data;
+  if (base::PathService::Get(chrome::DIR_USER_DATA, &self_user_data) &&
+      !self_user_data.empty()) {
+    const base::FilePath abs_self = base::MakeAbsoluteFilePath(self_user_data);
+    if (!abs_self.empty()) {
+      self_user_data = abs_self;
+    }
+  }
   const base::FilePath app_support = GetApplicationSupportDir();
   if (!app_support.empty()) {
     for (const auto& spec : kChromiumSpecs) {
       const base::FilePath root = app_support.Append(spec.rel_user_data_dir);
       if (!base::DirectoryExists(root)) {
         continue;
+      }
+      if (!self_user_data.empty()) {
+        const base::FilePath abs_root = base::MakeAbsoluteFilePath(root);
+        if (root == self_user_data ||
+            (!abs_root.empty() && abs_root == self_user_data)) {
+          continue;
+        }
       }
 
       std::vector<std::pair<std::string, std::string>> profiles;
@@ -201,8 +218,17 @@ std::vector<DiscoveredBrowser> DiscoverSourceBrowsersSync() {
           }
         }
       }
-      if (profiles.empty() && base::DirectoryExists(root.Append("Default"))) {
-        profiles.emplace_back("Default", "Default");
+      if (profiles.empty()) {
+        if (base::DirectoryExists(root.Append("Default"))) {
+          profiles.emplace_back("Default", "Default");
+        }
+        base::FileEnumerator enumerator(
+            root, false, base::FileEnumerator::DIRECTORIES, "Profile *");
+        for (base::FilePath entry = enumerator.Next(); !entry.empty();
+             entry = enumerator.Next()) {
+          std::string name = entry.BaseName().AsUTF8Unsafe();
+          profiles.emplace_back(name, name);
+        }
       }
 
       std::sort(profiles.begin(), profiles.end(),
@@ -269,9 +295,13 @@ std::vector<DiscoveredBrowser> DiscoverSourceBrowsersSync() {
 
 std::optional<std::string> LookupKeychainPassphrase(const std::string& service,
                                                     const std::string& account,
-                                                    bool* denied) {
+                                                    bool* denied,
+                                                    OSStatus* out_status) {
   if (denied) {
     *denied = false;
+  }
+  if (out_status) {
+    *out_status = errSecSuccess;
   }
   if (service.empty()) {
     return std::nullopt;
@@ -288,15 +318,15 @@ std::optional<std::string> LookupKeychainPassphrase(const std::string& service,
     }
     CFTypeRef result = nullptr;
     OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
-    if (status == errSecItemNotFound && service == "ego Safe Storage") {
-      query[(__bridge id)kSecAttrService] = @"Chromium Safe Storage";
-      query[(__bridge id)kSecAttrAccount] = @"Chromium";
-      result = nullptr;
-      status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (out_status) {
+      *out_status = status;
     }
     if (status != errSecSuccess) {
+      LOG(WARNING) << "browseokay migrate: SecItemCopyMatching(" << service
+                   << ") failed with OSStatus=" << status;
       if (status == errSecAuthFailed || status == errSecUserCanceled ||
-          status == errSecInteractionNotAllowed) {
+          status == errSecInteractionNotAllowed ||
+          status == errSecNoAccessForItem) {
         if (denied) {
           *denied = true;
         }
@@ -576,18 +606,27 @@ PreparedImportPayload PrepareImportOnWorker(ImportOptions options) {
     base::FilePath cookies_src = FindCookiesDbPath(profile_dir);
     if (!cookies_src.empty()) {
       payload.had_cookies_db = true;
+      OSStatus keychain_status = errSecSuccess;
       std::optional<std::string> passphrase;
       if (!options.test_passphrase.empty()) {
         passphrase = options.test_passphrase;
       } else {
         passphrase = LookupKeychainPassphrase(
             options.keychain_service, options.keychain_account,
-            &payload.keychain_denied);
+            &payload.keychain_denied, &keychain_status);
       }
 
       uint8_t aes_key[kCCKeySizeAES128] = {};
       bool have_key = passphrase.has_value() &&
                       DeriveChromiumMacAesKey(*passphrase, aes_key);
+
+      if (!payload.keychain_denied && !have_key &&
+          keychain_status != errSecSuccess &&
+          keychain_status != errSecItemNotFound && payload.error.empty()) {
+        payload.error =
+            "读取浏览器钥匙串密钥失败 (OSStatus=" +
+            base::NumberToString(static_cast<int>(keychain_status)) + ")";
+      }
 
       if (!payload.keychain_denied && have_key) {
         const base::FilePath cookies_dst =
@@ -608,6 +647,8 @@ PreparedImportPayload PrepareImportOnWorker(ImportOptions options) {
             sqlite3_finalize(meta_stmt);
           }
 
+          int encrypted_rows = 0;
+          int decrypt_failed_rows = 0;
           sqlite3_stmt* stmt = nullptr;
           const char* sql =
               "SELECT host_key, name, value, encrypted_value, path, "
@@ -632,9 +673,11 @@ PreparedImportPayload PrepareImportOnWorker(ImportOptions options) {
                 continue;
               }
               if (!encrypted_value.empty()) {
+                ++encrypted_rows;
                 auto decrypted = DecryptChromiumMacCookie(
                     encrypted_value, aes_key, c.host_key, db_version);
                 if (!decrypted.has_value()) {
+                  ++decrypt_failed_rows;
                   continue;
                 }
                 c.value = std::move(*decrypted);
@@ -646,6 +689,14 @@ PreparedImportPayload PrepareImportOnWorker(ImportOptions options) {
             sqlite3_finalize(stmt);
           }
           sqlite3_close(db);
+          if (encrypted_rows > 0 && payload.cookies.empty() &&
+              decrypt_failed_rows > 0 && payload.error.empty()) {
+            LOG(WARNING) << "browseokay migrate: cookie decryption failed for "
+                         << decrypt_failed_rows << " of " << encrypted_rows
+                         << " rows (db_version=" << db_version << ")";
+            payload.error =
+                "无法解密源浏览器 Cookie（钥匙串密钥不匹配或加密版本不受支持）";
+          }
         }
       }
     }
@@ -749,6 +800,12 @@ void OnPreparedImportLoaded(Profile* profile,
   auto result = std::make_shared<ImportResult>();
   result->keychain_denied = payload.keychain_denied;
   result->error = payload.error;
+
+  if (profile && (profile->IsSystemProfile() || profile->IsGuestSession())) {
+    profile = g_browser_process && g_browser_process->profile_manager()
+                  ? g_browser_process->profile_manager()->GetLastUsedProfile()
+                  : nullptr;
+  }
 
   if (!profile) {
     result->error = "Profile unavailable";

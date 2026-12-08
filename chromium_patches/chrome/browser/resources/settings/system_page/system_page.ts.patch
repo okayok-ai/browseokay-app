@@ -1,0 +1,98 @@
+diff --git a/chrome/browser/resources/settings/system_page/system_page.ts b/chrome/browser/resources/settings/system_page/system_page.ts
+index c617a0b59efe1..287c7dc04803d 100644
+--- a/chrome/browser/resources/settings/system_page/system_page.ts
++++ b/chrome/browser/resources/settings/system_page/system_page.ts
+@@ -88,6 +88,12 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+       proxyPref_: {type: Object},
+       proxyOverrideRulesPref_: {type: Object},
+       hardwareAccelerationModeEnabledPref_: {type: Object},
++      // <if expr="is_macosx">
++      cliInstalled_: {type: Boolean},
++      cliNeedsUpdate_: {type: Boolean},
++      cliInstalling_: {type: Boolean},
++      cliError_: {type: String},
++      // </if>
+       // <if expr="is_win">
+       isolationStateEnabledPref_: {type: Object},
+       // </if>
+@@ -114,6 +120,12 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+       chrome.settingsPrivate.PrefObject<ProxyOverrideRule[]>|undefined;
+   protected accessor hardwareAccelerationModeEnabledPref_:
+       chrome.settingsPrivate.PrefObject<boolean>|undefined;
++  // <if expr="is_macosx">
++  protected accessor cliInstalled_: boolean = false;
++  protected accessor cliNeedsUpdate_: boolean = false;
++  protected accessor cliInstalling_: boolean = false;
++  protected accessor cliError_: string = '';
++  // </if>
+   // <if expr="is_win">
+   protected accessor isolationStateEnabledPref_:
+       chrome.settingsPrivate.PrefObject<boolean>|undefined;
+@@ -122,6 +134,10 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+   override connectedCallback() {
+     super.connectedCallback();
+ 
++    // <if expr="is_macosx">
++    this.refreshCliStatus_();
++    // </if>
++
+     this.mirrorPrefs({
+       'proxy': 'proxyPref_',
+       'proxy_override_rules': 'proxyOverrideRulesPref_',
+@@ -257,6 +273,56 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+   }
+   // </if>
+ 
++  // <if expr="is_macosx">
++  private refreshCliStatus_() {
++    SystemPageBrowserProxyImpl.getInstance().getBrowseokayCliStatus().then(
++        status => {
++          this.cliInstalled_ = status.installed;
++          this.cliNeedsUpdate_ = status.needsUpdate;
++        });
++  }
++
++  protected getCliSubLabel_(): string {
++    if (this.cliInstalled_) {
++      return loadTimeData.getString('browseokayCliInstalledDesc');
++    }
++    if (this.cliNeedsUpdate_) {
++      return loadTimeData.getString('browseokayCliNeedsUpdateDesc');
++    }
++    return loadTimeData.getString('browseokayCliNotInstalledDesc');
++  }
++
++  protected getCliButtonLabel_(): string {
++    if (this.cliInstalling_) {
++      return loadTimeData.getString('browseokayCliInstallingButton');
++    }
++    if (this.cliInstalled_) {
++      return loadTimeData.getString('browseokayCliInstalledButton');
++    }
++    if (this.cliNeedsUpdate_) {
++      return loadTimeData.getString('browseokayCliUpdateButton');
++    }
++    return loadTimeData.getString('browseokayCliInstallButton');
++  }
++
++  protected async onInstallCliClick_() {
++    if (this.cliInstalling_ || this.cliInstalled_) {
++      return;
++    }
++    this.cliInstalling_ = true;
++    this.cliError_ = '';
++    try {
++      const result = await SystemPageBrowserProxyImpl.getInstance()
++                         .installBrowseokayCli();
++      this.cliInstalled_ = result.installed;
++      this.cliNeedsUpdate_ = result.needsUpdate;
++      this.cliError_ = result.canceled ? '' : (result.error || '');
++    } finally {
++      this.cliInstalling_ = false;
++    }
++  }
++  // </if>
++
+   // SettingsPlugin implementation
+   async searchContents(query: string) {
+     const searchRequest = await getSearchManager().search(query, this);

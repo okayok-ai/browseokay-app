@@ -23,6 +23,7 @@
 #include "chrome/browser/browseokay/space/space_service.h"
 #include "chrome/browser/browseokay/ui/migrate_dialog.h"
 #include "chrome/browser/browseokay/ui/space_overlay_view.h"
+#include "chrome/browser/browseokay/update/update_check.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -572,6 +573,14 @@ class MigrateMessageHandler : public content::WebUIMessageHandler,
         "startAccountSignIn",
         base::BindRepeating(&MigrateMessageHandler::HandleStartAccountSignIn,
                             base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "getMigrateCliStatus",
+        base::BindRepeating(&MigrateMessageHandler::HandleGetMigrateCliStatus,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "installMigrateCli",
+        base::BindRepeating(&MigrateMessageHandler::HandleInstallMigrateCli,
+                            base::Unretained(this)));
   }
 
   void OnJavascriptDisallowed() override {
@@ -747,6 +756,41 @@ class MigrateMessageHandler : public content::WebUIMessageHandler,
 
   void HandleCloseMigrateDialog(const base::ListValue& args) {
     HandleFinishOnboarding(args);
+  }
+
+  void HandleGetMigrateCliStatus(const base::ListValue&) {
+    AllowJavascript();
+    const CliInstallStatus status = GetCliInstallStatus();
+    base::DictValue d;
+    d.Set("installed", status.installed);
+    d.Set("needsUpdate", status.needs_update);
+    d.Set("linkPath", status.link_path);
+    d.Set("targetPath", status.target_path);
+    CallJavascriptFunction("window.onMigrateCliStatus", d);
+  }
+
+  void HandleInstallMigrateCli(const base::ListValue&) {
+    AllowJavascript();
+    InstallCliInPath(base::BindOnce(&MigrateMessageHandler::OnCliInstallFinished,
+                                    weak_factory_.GetWeakPtr()));
+  }
+
+  void OnCliInstallFinished(CliInstallResult result) {
+    if (!IsJavascriptAllowed()) {
+      return;
+    }
+    const CliInstallStatus status = GetCliInstallStatus();
+    base::DictValue d;
+    d.Set("ok", result.ok);
+    d.Set("canceled", result.canceled);
+    d.Set("installed", status.installed);
+    d.Set("needsUpdate", status.needs_update);
+    d.Set("linkPath",
+          result.link_path.empty() ? status.link_path : result.link_path);
+    d.Set("targetPath",
+          result.target_path.empty() ? status.target_path : result.target_path);
+    d.Set("error", result.error);
+    CallJavascriptFunction("window.onMigrateCliInstallResult", d);
   }
 
   base::ScopedObservation<BrowseokayAccountService,

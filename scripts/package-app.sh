@@ -144,7 +144,11 @@ fi
 [[ -f "$APP_IN/Contents/Info.plist" ]] || die "not an app bundle: $APP_IN"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/browseokay-package.XXXXXX")"
+DMG_MOUNT=""
 cleanup() {
+  if [[ -n "$DMG_MOUNT" && -d "$DMG_MOUNT" ]]; then
+    hdiutil detach -force "$DMG_MOUNT" >/dev/null 2>&1 || true
+  fi
   if [[ "$KEEP_STAGING" == "1" ]]; then
     printf '[package] staging kept: %s\n' "$WORK"
   else
@@ -439,40 +443,74 @@ DMG_PATH="$OUT_DIR/$PRODUCT_NAME-$SAFE_VERSION$FILENAME_SUFFIX.dmg"
 ZIP_PATH="$OUT_DIR/$PRODUCT_NAME-$SAFE_VERSION$FILENAME_SUFFIX-mac.zip"
 log "artifacts:       $(basename "$DMG_PATH") / $(basename "$ZIP_PATH")"
 
-DMG_STAGE="$WORK/dmg"
-mkdir -p "$DMG_STAGE"
-ditto --rsrc --extattr "$APP" "$DMG_STAGE/$PRODUCT_NAME.app"
-ln -s /Applications "$DMG_STAGE/Applications"
-if [[ "${SIGN_ID:-}" == "Developer ID "* ]]; then
-  cat >"$DMG_STAGE/READ-ME-FIRST.txt" <<EOF
-$PRODUCT_SHORT $VERSION
-
-Install: drag "$PRODUCT_NAME.app" to the Applications folder.
-
-Requirements: macOS on Apple Silicon.
-EOF
-else
-  cat >"$DMG_STAGE/READ-ME-FIRST.txt" <<EOF
-$PRODUCT_SHORT $VERSION — internal test build
-
-Install: drag "$PRODUCT_NAME.app" to the Applications folder.
-
-This build is signed with an Apple Development certificate, not a Developer ID,
-and is NOT notarized. macOS Gatekeeper will refuse to open it on first launch:
-
-  1. Right-click (or Control-click) $PRODUCT_NAME.app and choose "Open",
-     then confirm "Open" in the dialog; or
-  2. Run: xattr -dr com.apple.quarantine "/Applications/$PRODUCT_NAME.app"
-
-Requirements: macOS on Apple Silicon. No automatic updates; reinstall to
-upgrade. Built from $(plist_get CFBundleIdentifier) ($(date -u +%Y-%m-%d)).
-EOF
+VOLNAME="$PRODUCT_SHORT v$VERSION"
+if (( ${#VOLNAME} > 27 )); then
+  VOLNAME="$PRODUCT_SHORT"
 fi
 
-log "creating DMG: $DMG_PATH"
-rm -f "$DMG_PATH" "$ZIP_PATH"
-hdiutil create -quiet -volname "$PRODUCT_SHORT $VERSION" -srcfolder "$DMG_STAGE" \
-  -ov -format UDZO "$DMG_PATH"
+RW_DMG="$WORK/rw.dmg"
+DMG_BG="$APP_REPO/assets/dmg-background.tiff"
+DSSTORE_WRITER="$SCRIPT_DIR/write-dmg-dsstore.py"
+[[ -f "$DMG_BG" ]] || die "missing DMG background: $DMG_BG"
+[[ -f "$DSSTORE_WRITER" ]] || die "missing DS_Store writer: $DSSTORE_WRITER"
+
+APP_MB="$(du -sm "$APP" | awk '{print $1}')"
+DMG_SIZE_MB=$(( APP_MB * 3 / 2 + 64 ))
+
+log "creating styled DMG ($VOLNAME, ${DMG_SIZE_MB}m RW staging): $DMG_PATH"
+rm -f "$DMG_PATH" "$ZIP_PATH" "$RW_DMG"
+hdiutil create -quiet -ov -fs HFS+ -size "${DMG_SIZE_MB}m" -volname "$VOLNAME" "$RW_DMG"
+
+mkdir -p "$WORK/mnt"
+hdiutil attach "$RW_DMG" -mountpoint "$WORK/mnt" -nobrowse -noverify -noautoopen >/dev/null
+DMG_MOUNT="$WORK/mnt"
+
+ditto --rsrc --extattr "$APP" "$DMG_MOUNT/$PRODUCT_NAME.app"
+ln -s /Applications "$DMG_MOUNT/Applications"
+
+mkdir -p "$DMG_MOUNT/.background"
+cp "$DMG_BG" "$DMG_MOUNT/.background/dmg-background.tiff"
+
+SETFILE_BIN="$(command -v SetFile 2>/dev/null || xcrun --find SetFile 2>/dev/null || true)"
+if [[ -f "$APP/Contents/Resources/app.icns" ]]; then
+  cp "$APP/Contents/Resources/app.icns" "$DMG_MOUNT/.VolumeIcon.icns"
+  if [[ -n "$SETFILE_BIN" ]]; then
+    "$SETFILE_BIN" -a C "$DMG_MOUNT"
+    "$SETFILE_BIN" -a V "$DMG_MOUNT/.VolumeIcon.icns"
+  fi
+fi
+if [[ -n "$SETFILE_BIN" ]]; then
+  "$SETFILE_BIN" -a V "$DMG_MOUNT/.background"
+fi
+
+python3 "$DSSTORE_WRITER" \
+  --mount "$DMG_MOUNT" \
+  --volname "$VOLNAME" \
+  --background ".background/dmg-background.tiff" \
+  --width 660 \
+  --height 400 \
+  --icon-size 150 \
+  --item "$PRODUCT_NAME.app:175:180" \
+  --item "Applications:485:180"
+
+bless --folder "$DMG_MOUNT" >/dev/null 2>&1 || true
+sync
+
+DETACH_OK=0
+for attempt in 1 2 3 4 5; do
+  if hdiutil detach -quiet "$DMG_MOUNT" >/dev/null 2>&1; then
+    DETACH_OK=1
+    DMG_MOUNT=""
+    break
+  fi
+  sleep 1
+done
+if [[ "$DETACH_OK" != "1" ]]; then
+  hdiutil detach -force "$DMG_MOUNT" >/dev/null
+  DMG_MOUNT=""
+fi
+
+hdiutil convert -quiet "$RW_DMG" -ov -format ULFO -o "$DMG_PATH"
 hdiutil verify "$DMG_PATH" >/dev/null
 log "creating ZIP: $ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP_PATH"

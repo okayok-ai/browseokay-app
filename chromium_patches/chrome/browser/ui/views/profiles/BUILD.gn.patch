@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index 56dbd77d05f2d..9ea79e2fc7def 100644
+index 56dbd77d05f2d..c44f1fc8b1970 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -280,6 +280,7 @@ if (toolkit_views) {
@@ -18,3 +18,11 @@ index 56dbd77d05f2d..9ea79e2fc7def 100644
        "//chrome/browser/enterprise",
        "//chrome/browser/profiles",
        "//chrome/browser/profiles:profile",
+@@ -1281,6 +1283,7 @@ if (enable_dice_support) {
+       "//chrome/app:generated_resources",
+       "//chrome/browser:browser_process",
+       "//chrome/browser:global_features",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/enterprise",
+       "//chrome/browser/policy",
+       "//chrome/browser/prefs",

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 3bf46e7c9929f..23660f2d9bc4d 100644
+index 3bf46e7c9929f..393f17185710f 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -312,10 +312,6 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
@@ -92,7 +92,7 @@ index 3bf46e7c9929f..23660f2d9bc4d 100644
        {"hardwareAccelerationLabel",
         IDS_SETTINGS_SYSTEM_HARDWARE_ACCELERATION_LABEL},
  #if BUILDFLAG(IS_WIN)
-@@ -4458,6 +4493,14 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
+@@ -4458,6 +4493,37 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
  #endif  // BUILDFLAG(IS_WIN) && BUILDFLAG(GOOGLE_CHROME_BRANDING)
    };
    html_source->AddLocalizedStrings(kLocalizedStrings);
@@ -104,6 +104,29 @@ index 3bf46e7c9929f..23660f2d9bc4d 100644
 +      is_zh ? u"Agent 控制时显示顶部栏高亮与全屏渐进光晕"
 +            : u"Highlight the toolbar and show a smooth full-screen glow "
 +              u"while an agent is in control");
++  html_source->AddString("browseokayCliLabel",
++                         is_zh ? u"命令行工具 (browseokay)"
++                               : u"Command-line tool (browseokay)");
++  html_source->AddString(
++      "browseokayCliInstalledDesc",
++      is_zh ? u"已安装到 /usr/local/bin/browseokay，可在终端和 AI Agent 中直接使用"
++            : u"Installed at /usr/local/bin/browseokay for terminals and AI agents");
++  html_source->AddString(
++      "browseokayCliNotInstalledDesc",
++      is_zh ? u"安装到 /usr/local/bin 后，可在任意终端或 AI Agent 中直接运行 browseokay"
++            : u"Install to /usr/local/bin to run browseokay from any terminal or AI agent");
++  html_source->AddString(
++      "browseokayCliNeedsUpdateDesc",
++      is_zh ? u"当前 /usr/local/bin/browseokay 指向旧路径，点击更新链接"
++            : u"/usr/local/bin/browseokay points to an older location; click to update");
++  html_source->AddString("browseokayCliInstallButton",
++                         is_zh ? u"安装 CLI" : u"Install CLI");
++  html_source->AddString("browseokayCliInstalledButton",
++                         is_zh ? u"已安装" : u"Installed");
++  html_source->AddString("browseokayCliUpdateButton",
++                         is_zh ? u"更新链接" : u"Update");
++  html_source->AddString("browseokayCliInstallingButton",
++                         is_zh ? u"安装中…" : u"Installing…");
  
  #if BUILDFLAG(IS_WIN)
    html_source->AddString("isolationStateLearnMoreUrl",

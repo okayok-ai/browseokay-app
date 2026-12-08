@@ -1,0 +1,78 @@
+diff --git a/chrome/browser/ui/webui/intro/intro_ui.cc b/chrome/browser/ui/webui/intro/intro_ui.cc
+index b6d356d18400b..f3fc2ada46530 100644
+--- a/chrome/browser/ui/webui/intro/intro_ui.cc
++++ b/chrome/browser/ui/webui/intro/intro_ui.cc
+@@ -109,7 +109,7 @@ IntroUI::IntroUI(content::WebUI* web_ui)
+   // page itself makes it available much earlier, and avoids having to fallback
+   // to the one obtained from `NavigationEntry::GetTitleForDisplay()` (which
+   // ends up being the URL) when we try to get it on startup for a11y purposes.
+-  web_ui->OverrideTitle(l10n_util::GetStringUTF16(IDS_FRE_SIGN_IN_TITLE_0));
++  web_ui->OverrideTitle(l10n_util::GetStringUTF16(IDS_PRODUCT_NAME));
+ 
+   static constexpr webui::LocalizedString kLocalizedStrings[] = {
+       {"pageTitle", IDS_FRE_SIGN_IN_TITLE_0},
+@@ -228,11 +228,59 @@ IntroUI::IntroUI(content::WebUI* web_ui)
+     source->AddBoolean("disableAnimations", false);
+   }
+ 
+-  if (switches::IsPreFirstRunDesktopRefreshEnabled()) {
+-    source->AddResourcePath(
+-        chrome::kChromeUIIntroWelcomeSubPage,
+-        IDR_INTRO_WELCOME_WELCOME_HTML);
+-  }
++  source->AddResourcePath(
++      chrome::kChromeUIIntroWelcomeSubPage,
++      IDR_INTRO_WELCOME_WELCOME_HTML);
++
++  const bool is_zh =
++      g_browser_process &&
++      g_browser_process->GetApplicationLocale().starts_with("zh");
++  source->AddString("browseokayImportTitle",
++                    is_zh ? u"导入浏览器数据" : u"Import browser data");
++  source->AddString("browseokayImportScanning",
++                    is_zh ? u"正在扫描已安装的浏览器…"
++                          : u"Scanning installed browsers…");
++  source->AddString("browseokayImportEmpty",
++                    is_zh ? u"未检测到可导入的本地浏览器"
++                          : u"No local browsers detected");
++  source->AddString("browseokayImportButton", is_zh ? u"导入" : u"Import");
++  source->AddString("browseokayImportingButton",
++                    is_zh ? u"导入中…" : u"Importing…");
++  source->AddString("browseokayImportRetryButton",
++                    is_zh ? u"重新授权并导入" : u"Retry import");
++  source->AddString("browseokayImportChange", is_zh ? u"更改" : u"Change");
++  source->AddString("browseokayImportChangeDone", is_zh ? u"完成" : u"Done");
++  source->AddString("browseokayImportScopeCookies",
++                    is_zh ? u"登录态" : u"Sessions");
++  source->AddString("browseokayImportScopeBookmarks",
++                    is_zh ? u"书签" : u"Bookmarks");
++  source->AddString("browseokayImportScopeHistory",
++                    is_zh ? u"历史记录" : u"History");
++  source->AddString("browseokaySkipButton", is_zh ? u"跳过" : u"Skip");
++  source->AddString("browseokayNextButton", is_zh ? u"下一步" : u"Next");
++
++  source->AddString("browseokayCliTitle",
++                    is_zh ? u"安装命令行工具" : u"Install browseokay CLI");
++  source->AddString(
++      "browseokayCliSubtitle",
++      is_zh ? u"在终端和 AI 工具中直接使用 browseokay 命令"
++            : u"Use browseokay directly in terminals and AI tools");
++  source->AddString(
++      "browseokayCliHint",
++      is_zh ? u"需要 macOS 管理员授权，不修改 shell 配置文件"
++            : u"Requires macOS administrator authorization; leaves shell config untouched");
++  source->AddString("browseokayCliInstalledTag",
++                    is_zh ? u"已安装" : u"Installed");
++  source->AddString("browseokayCliNotInstalledTag",
++                    is_zh ? u"未安装" : u"Not installed");
++  source->AddString("browseokayCliNeedsUpdateTag",
++                    is_zh ? u"需要更新" : u"Needs update");
++  source->AddString("browseokayCliInstallButton", is_zh ? u"安装" : u"Install");
++  source->AddString("browseokayCliUpdateButton",
++                    is_zh ? u"更新链接" : u"Update link");
++  source->AddString("browseokayCliInstallingButton",
++                    is_zh ? u"安装中…" : u"Installing…");
++  source->AddString("browseokayBackButton", is_zh ? u"上一步" : u"Back");
+ 
+   // Setup chrome://intro/default-browser UI.
+   source->AddResourcePath(

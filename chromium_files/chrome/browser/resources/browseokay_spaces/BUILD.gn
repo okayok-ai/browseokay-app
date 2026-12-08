@@ -11,6 +11,13 @@ build_webui("build") {
     "index.css",
     "migrate.html",
     "migrate.css",
+    "images/browser_arc.svg",
+    "images/browser_brave.svg",
+    "images/browser_chrome.svg",
+    "images/browser_default.svg",
+    "images/browser_edge.svg",
+    "images/browser_ego.svg",
+    "images/browser_safari.svg",
   ]
   ts_files = [
     "index.ts",

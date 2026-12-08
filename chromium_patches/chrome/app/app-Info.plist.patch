@@ -1,8 +1,8 @@
 diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
-index 6fada0a2b1a1f..953d8470d634b 100644
+index 6fada0a2b1a1f..8c05e526db880 100644
 --- a/chrome/app/app-Info.plist
 +++ b/chrome/app/app-Info.plist
-@@ -149,8 +149,6 @@
+@@ -149,14 +149,14 @@
  	<string>${EXECUTABLE_NAME}</string>
  	<key>CFBundleIconFile</key>
  	<string>app.icns</string>
@@ -11,7 +11,15 @@ index 6fada0a2b1a1f..953d8470d634b 100644
  	<key>CFBundleIdentifier</key>
  	<string>${CHROMIUM_BUNDLE_ID}</string>
  	<key>CFBundleInfoDictionaryVersion</key>
-@@ -201,6 +199,14 @@
+ 	<string>6.0</string>
+ 	<key>CFBundleName</key>
+ 	<string>${CHROMIUM_SHORT_NAME}</string>
++	<key>CrProductDirName</key>
++	<string>Browseokay</string>
+ 	<key>CFBundlePackageType</key>
+ 	<string>APPL</string>
+ 	<key>CFBundleSignature</key>
+@@ -201,6 +201,14 @@
  				<string>%DIRECT_LAUNCH_URL_SCHEME%</string>
  			</array>
  		</dict>
@@ -26,7 +34,7 @@ index 6fada0a2b1a1f..953d8470d634b 100644
  	</array>
  	<key>LSEnvironment</key>
  	<dict>
-@@ -234,7 +240,7 @@
+@@ -234,7 +242,7 @@
  				<string>public.content</string>
  			</array>
  			<key>UTTypeDescription</key>
@@ -35,7 +43,7 @@ index 6fada0a2b1a1f..953d8470d634b 100644
  			<key>UTTypeIcons</key>
  			<dict>
  				<key>UTTypeIconBadgeName</key>
-@@ -262,7 +268,7 @@
+@@ -262,7 +270,7 @@
  				<string>com.apple.web-internet-location</string>
  			</array>
  			<key>UTTypeDescription</key>
@@ -44,7 +52,7 @@ index 6fada0a2b1a1f..953d8470d634b 100644
  			<key>UTTypeIcons</key>
  			<dict>
  				<key>UTTypeIconBadgeName</key>
-@@ -725,5 +731,15 @@
+@@ -725,5 +733,15 @@
  	<array>
  		<string>_googlecast._tcp</string>
  	</array>

@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/resources/settings/system_page/system_page.css b/chrome/browser/resources/settings/system_page/system_page.css
+index 83e6dfb6f385f..c3223efa28637 100644
+--- a/chrome/browser/resources/settings/system_page/system_page.css
++++ b/chrome/browser/resources/settings/system_page/system_page.css
+@@ -17,3 +17,8 @@
+   display: flex;
+   flex: 1;
+ }
++
++.cli-error {
++  color: var(--cr-fallback-color-error, #d93025);
++  margin-top: 4px;
++}

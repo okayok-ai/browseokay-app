@@ -1,0 +1,60 @@
+diff --git a/chrome/browser/ui/webui/intro/intro_handler.h b/chrome/browser/ui/webui/intro/intro_handler.h
+index e98843b1bad53..b23063584c3fe 100644
+--- a/chrome/browser/ui/webui/intro/intro_handler.h
++++ b/chrome/browser/ui/webui/intro/intro_handler.h
+@@ -5,9 +5,17 @@
+ #ifndef CHROME_BROWSER_UI_WEBUI_INTRO_INTRO_HANDLER_H_
+ #define CHROME_BROWSER_UI_WEBUI_INTRO_INTRO_HANDLER_H_
+ 
++#include <string>
+ #include <string_view>
++#include <vector>
+ 
+ #include "base/functional/callback_forward.h"
++#include "base/memory/weak_ptr.h"
++#include "build/build_config.h"
++#include "chrome/browser/browseokay/migration/browser_data_migrator.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/browseokay/update/update_check.h"
++#endif
+ #include "components/policy/core/common/cloud/cloud_policy_store.h"
+ #include "components/signin/public/base/signin_buildflags.h"
+ #include "components/signin/public/identity_manager/identity_manager.h"
+@@ -36,6 +44,7 @@ class IntroHandler : public content::WebUIMessageHandler {
+   // content::WebUIMessageHandler:
+   void RegisterMessages() override;
+   void OnJavascriptAllowed() override;
++  void OnJavascriptDisallowed() override;
+   void ResetIntroButtons();
+   void ResetDefaultBrowserButtons();
+ 
+@@ -71,6 +80,20 @@ class IntroHandler : public content::WebUIMessageHandler {
+   // that will be caught and handled in the ts file.
+   void FireManagedDisclaimerUpdate(std::string disclaimer);
+ 
++  void HandleBrowseokayDiscoverBrowsers(const base::ListValue& args);
++  void OnBrowseokayBrowsersDiscovered(
++      std::string callback_id,
++      std::vector<browseokay::DiscoveredBrowser> items);
++  void HandleBrowseokayImportBrowserData(const base::ListValue& args);
++  void OnBrowseokayImportFinished(std::string callback_id,
++                                  browseokay::ImportResult result);
++  void HandleBrowseokayGetCliStatus(const base::ListValue& args);
++  void HandleBrowseokayInstallCli(const base::ListValue& args);
++#if BUILDFLAG(IS_MAC)
++  void OnBrowseokayCliInstalled(std::string callback_id,
++                                browseokay::CliInstallResult result);
++#endif
++
+   const base::RepeatingCallback<void(IntroChoice)> intro_callback_;
+   base::OnceCallback<void(DefaultBrowserChoice)> default_browser_callback_;
+   const bool is_device_managed_ = false;
+@@ -78,6 +101,8 @@ class IntroHandler : public content::WebUIMessageHandler {
+ 
+   // Name of the WebUIDataSource to update.
+   std::string source_name_;
++
++  base::WeakPtrFactory<IntroHandler> weak_factory_{this};
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_WEBUI_INTRO_INTRO_HANDLER_H_

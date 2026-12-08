@@ -1,0 +1,43 @@
+diff --git a/chrome/browser/ui/startup/first_run_service.cc b/chrome/browser/ui/startup/first_run_service.cc
+index 7e1709c6744f6..08765edb08a23 100644
+--- a/chrome/browser/ui/startup/first_run_service.cc
++++ b/chrome/browser/ui/startup/first_run_service.cc
+@@ -96,35 +96,10 @@ void FirstRunService::TryMarkFirstRunAlreadyFinished(
+     base::OnceClosure callback) {
+   DCHECK(ShouldOpenFirstRun());  // Caller should check.
+ 
+-  // The method has multiple exit points, this ensures `callback` gets called.
++  // Browseokay always shows its unified first-run welcome onboarding regardless
++  // of Google sign-in availability or Finch `PreFirstRunDesktopRefresh` state.
+   base::ScopedClosureRunner scoped_closure_runner(std::move(callback));
+-
+-  // If `IsPreFirstRunDesktopRefreshEnabled` holds, we should NOT skip the First
+-  // Run. It contains a Welcome screen (e.g. with metrics enabling opt-in) that
+-  // should always be presented to users.
+-  //
+-  // Policy evaluation (to whether the rest of the flow should be skipped) will
+-  // be evaluated in `FirstRunFlowController`.
+-  if (switches::IsPreFirstRunDesktopRefreshEnabled()) {
+-    return;
+-  }
+-
+-  // If the FRE is already open, it is obviously not finished and we also don't
+-  // want to preemptively mark it completed. Skip all the below, the profile
+-  // picker can handle being called while already shown.
+-  if (ProfilePicker::IsFirstRunOpen()) {
+-    return;
+-  }
+-
+-  if (const std::optional<ProfilePicker::FirstRunFinishReason> skip_reason =
+-          ProfilePicker::ComputeFirstRunSkipReason(*profile_);
+-      skip_reason.has_value()) {
+-    FinishFirstRun(*skip_reason);
+-    return;
+-  }
+-
+-  // Fallthrough: let the FRE be shown when the user opens a browser UI for the
+-  // first time.
++  return;
+ }
+ 
+ // `resume_task_callback_` should be run to allow the caller to resume what

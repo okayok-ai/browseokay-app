@@ -46,6 +46,31 @@ std::string GetProductVersionString();
 // |callback| for the chrome://settings/help About page.
 void CheckForUpdateStatus(UpdateStatusCallback callback);
 
+struct CliInstallStatus {
+  bool installed = false;
+  bool needs_update = false;
+  std::string link_path;
+  std::string target_path;
+};
+
+struct CliInstallResult {
+  bool ok = false;
+  bool canceled = false;
+  std::string link_path;
+  std::string target_path;
+  std::string error;
+};
+
+// Inspects /usr/local/bin/browseokay against the running app bundle.
+CliInstallStatus GetCliInstallStatus();
+
+// Installs /usr/local/bin/browseokay ->
+// <app>/Contents/Helpers/browseokay-agent/browseokay. Tries unprivileged
+// symlink first and falls back to macOS administrator authorization via
+// osascript when /usr/local/bin is not writable. Invokes |callback| on the UI
+// thread.
+void InstallCliInPath(base::OnceCallback<void(CliInstallResult)> callback);
+
 }  // namespace browseokay
 
 #endif  // CHROME_BROWSER_BROWSEOKAY_UPDATE_UPDATE_CHECK_H_

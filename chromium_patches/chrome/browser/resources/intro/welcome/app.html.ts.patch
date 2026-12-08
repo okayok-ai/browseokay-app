@@ -1,0 +1,231 @@
+diff --git a/chrome/browser/resources/intro/welcome/app.html.ts b/chrome/browser/resources/intro/welcome/app.html.ts
+index f2d4803d34eb6..8a467d7898458 100644
+--- a/chrome/browser/resources/intro/welcome/app.html.ts
++++ b/chrome/browser/resources/intro/welcome/app.html.ts
+@@ -9,32 +9,204 @@ import type {WelcomeAppElement} from './app.js';
+ export function getHtml(this: WelcomeAppElement) {
+   // clang-format off
+   return html`<!--_html_template_start_-->
+-<div id="content">
+-  <img id="product-logo" src="images/product-logo.svg"
+-      alt="$i18n{productLogoAltText}">
+-
+-  <h1 class="title">$i18n{welcomeTitle}</h1>
+-
+-  ${this.showDefaultBrowserToggle_ ? html`
+-    <div id="default-browser-container">
+-      <span id="default-browser-label">$i18n{welcomeSetDefaultBrowser}</span>
+-      <cr-toggle id="default-browser-toggle"
+-          aria-labelledby="default-browser-label"
+-          ?checked="${!!this.setDefaultBrowser_}"
++<canvas id="auroraCanvas" aria-hidden="true"></canvas>
++
++<button type="button"
++    class="arrow-nav prev ${this.isFirstStep_() ? 'is-hidden' : ''}"
++    aria-label="$i18n{browseokayBackButton}"
++    ?disabled="${this.isFirstStep_()}"
++    @click="${this.onPrevClick_}">
++  <svg viewBox="0 0 16 16" aria-hidden="true">
++    <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor"
++        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
++    </path>
++  </svg>
++</button>
++
++<button type="button"
++    class="arrow-nav next ${this.isLastStep_() ? 'is-hidden' : ''}"
++    aria-label="$i18n{browseokayNextButton}"
++    title="$i18n{browseokaySkipButton}"
++    ?disabled="${this.isLastStep_()}"
++    @click="${this.onNextClick_}">
++  <svg viewBox="0 0 16 16" aria-hidden="true">
++    <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor"
++        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
++    </path>
++  </svg>
++</button>
++
++<div class="viewport">
++  <div class="track"
++      data-count="${this.getVisibleStepCount_()}"
++      data-index="${this.getCurrentStepIndex_()}">
++    <!-- Step 1: Import browser data -->
++    <section class="slide ${this.step_ === 1 ? 'active' : ''}" data-step="1">
++      <img class="brand-logo" src="images/product-logo.svg"
++          alt="$i18n{productLogoAltText}">
++      <h1 class="step-title">$i18n{browseokayImportTitle}</h1>
++
++      <div class="card">
++        ${!this.browsersLoaded_ ? html`
++          <div class="card-placeholder">$i18n{browseokayImportScanning}</div>
++        ` : ''}
++        ${this.browsersLoaded_ && this.browsers_.length === 0 ? html`
++          <div class="card-placeholder">$i18n{browseokayImportEmpty}</div>
++        ` : ''}
++        ${this.browsersLoaded_ && this.browsers_.length > 0 ? html`
++          ${this.browsers_.map(item => html`
++            <button type="button" class="card-row" data-id="${item.id}"
++                aria-pressed="${this.isBrowserSelected_(item.id)}"
++                @click="${this.onBrowserRowClick_}">
++              <span class="row-left">
++                <img class="browser-icon"
++                    src="${this.browserIconUrl_(item.id)}"
++                    alt="${this.shortBrowserName_(item)}">
++                <span class="row-text">
++                  <span class="row-title">${this.shortBrowserName_(item)}</span>
++                  ${item.profileName && item.profileName !== 'Default' ? html`
++                    <span class="row-meta">${item.profileName}</span>
++                  ` : ''}
++                </span>
++              </span>
++              <span class="check-box ${this.isBrowserSelected_(item.id) ? 'checked' : ''}">
++                <svg viewBox="0 0 12 12" aria-hidden="true">
++                  <path d="M2.5 6.3 4.8 8.6 9.5 3.6" fill="none"
++                      stroke="currentColor" stroke-width="1.8"
++                      stroke-linecap="round" stroke-linejoin="round">
++                  </path>
++                </svg>
++              </span>
++            </button>
++          `)}
++        ` : ''}
++      </div>
++
++      <div class="scope-meta">
++        <div class="scope-line">
++          <span>${this.getScopeSummaryText_()}</span>
++          <span>·</span>
++          <button type="button" class="link-btn"
++              aria-expanded="${this.scopeOpen_}"
++              @click="${this.onScopeToggleClick_}">
++            ${this.getScopeToggleLabel_()}
++          </button>
++        </div>
++        <div class="scope-checks" ?hidden="${!this.scopeOpen_}">
++          <button type="button" class="scope-opt"
++              aria-pressed="${this.wantCookies_}"
++              @click="${this.onToggleScopeCookiesClick_}">
++            <span class="mini-box ${this.wantCookies_ ? 'checked' : ''}">
++              <svg viewBox="0 0 12 12" aria-hidden="true">
++                <path d="M2.5 6.3 4.8 8.6 9.5 3.6" fill="none"
++                    stroke="currentColor" stroke-width="1.8"
++                    stroke-linecap="round" stroke-linejoin="round">
++                </path>
++              </svg>
++            </span>
++            <span>$i18n{browseokayImportScopeCookies}</span>
++          </button>
++          <button type="button" class="scope-opt"
++              aria-pressed="${this.wantBookmarks_}"
++              @click="${this.onToggleScopeBookmarksClick_}">
++            <span class="mini-box ${this.wantBookmarks_ ? 'checked' : ''}">
++              <svg viewBox="0 0 12 12" aria-hidden="true">
++                <path d="M2.5 6.3 4.8 8.6 9.5 3.6" fill="none"
++                    stroke="currentColor" stroke-width="1.8"
++                    stroke-linecap="round" stroke-linejoin="round">
++                </path>
++              </svg>
++            </span>
++            <span>$i18n{browseokayImportScopeBookmarks}</span>
++          </button>
++          <button type="button" class="scope-opt"
++              aria-pressed="${this.wantHistory_}"
++              @click="${this.onToggleScopeHistoryClick_}">
++            <span class="mini-box ${this.wantHistory_ ? 'checked' : ''}">
++              <svg viewBox="0 0 12 12" aria-hidden="true">
++                <path d="M2.5 6.3 4.8 8.6 9.5 3.6" fill="none"
++                    stroke="currentColor" stroke-width="1.8"
++                    stroke-linecap="round" stroke-linejoin="round">
++                </path>
++              </svg>
++            </span>
++            <span>$i18n{browseokayImportScopeHistory}</span>
++          </button>
++        </div>
++      </div>
++
++      <cr-button class="action-button primary-cta"
++          ?disabled="${!this.canSubmitImport_()}"
++          @click="${this.onImportPrimaryClick_}">
++        ${this.getImportPrimaryLabel_()}
++      </cr-button>
++      <div class="feedback ${this.importStatusKind_}">${this.importStatusText_}</div>
++    </section>
++
++    <!-- Step 2: Install CLI -->
++    ${!this.cliInitiallyInstalled_ ? html`
++      <section class="slide ${this.step_ === 2 ? 'active' : ''}" data-step="2">
++        <img class="brand-logo" src="images/product-logo.svg"
++            alt="$i18n{productLogoAltText}">
++        <h1 class="step-title">$i18n{browseokayCliTitle}</h1>
++        <p class="step-subtitle">$i18n{browseokayCliSubtitle}</p>
++
++        <div class="card">
++          <div class="card-row static">
++            <span class="mono-path">${this.cliLinkPath_}</span>
++            <span class="${this.getCliChipClass_()}">
++              ${this.getCliChipLabel_()}
++            </span>
++          </div>
++        </div>
++
++        <div class="note-line">$i18n{browseokayCliHint}</div>
++
++        <cr-button class="action-button primary-cta"
++            ?disabled="${this.cliInstalling_}"
++            @click="${this.onCliPrimaryClick_}">
++          ${this.getCliPrimaryLabel_()}
++        </cr-button>
++        <div class="feedback ${this.cliStatusKind_}">${this.cliStatusText_}</div>
++      </section>
++    ` : ''}
++
++    <!-- Step 3: Native welcome / start Browseokay -->
++    <section class="slide ${this.step_ === 3 ? 'active' : ''}" data-step="3">
++      <img class="brand-logo" src="images/product-logo.svg"
++          alt="$i18n{productLogoAltText}">
++      <h1 class="step-title">$i18n{welcomeTitle}</h1>
++
++      ${this.showDefaultBrowserToggle_ ? html`
++        <div id="default-browser-container">
++          <span id="default-browser-label">$i18n{welcomeSetDefaultBrowser}</span>
++          <cr-toggle id="default-browser-toggle"
++              aria-labelledby="default-browser-label"
++              ?checked="${!!this.setDefaultBrowser_}"
++              ?disabled="${this.shouldDisableButtons_()}"
++              @checked-changed="${this.onDefaultBrowserCheckedChanged_}">
++          </cr-toggle>
++        </div>
++      ` : ''}
++
++      <cr-button id="acceptButton" class="action-button primary-cta"
+           ?disabled="${this.shouldDisableButtons_()}"
+-          @checked-changed="${this.onDefaultBrowserCheckedChanged_}">
+-      </cr-toggle>
+-    </div>
+-  ` : ''}
++          @click="${this.onAcceptButtonClick_}">
++        $i18n{welcomeStartButtonLabel}
++      </cr-button>
++    </section>
++  </div>
++</div>
+ 
+-  <cr-button id="acceptButton" class="action-button"
+-      ?disabled="${this.shouldDisableButtons_()}"
+-      @click="${this.onAcceptButtonClick_}">
+-    $i18n{welcomeStartButtonLabel}
+-  </cr-button>
++<div class="progress-bar" aria-hidden="true">
++  <span class="progress-seg ${this.step_ === 1 ? 'active' : ''}"></span>
++  ${!this.cliInitiallyInstalled_ ? html`
++    <span class="progress-seg ${this.step_ === 2 ? 'active' : ''}"></span>
++  ` : ''}
++  <span class="progress-seg ${this.step_ === 3 ? 'active' : ''}"></span>
+ </div>
+ 
+-${this.showMetricsOptIn_ ? html`
++${this.step_ === 3 && this.showMetricsOptIn_ ? html`
+   <p id="footer" class="footer">
+     <localized-link .linkDisabled="${this.shouldDisableButtons_()}"
+         .localizedString="${this.getMetricsLabel_()}"

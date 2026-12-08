@@ -40,8 +40,8 @@
 namespace browseokay {
 namespace {
 
-constexpr int kDialogWidth = 880;
-constexpr int kDialogHeight = 560;
+constexpr int kDialogWidth = 500;
+constexpr int kDialogHeight = 520;
 constexpr float kCornerRadius = 18.0f;
 
 GURL UrlForMode(const std::string& mode) {

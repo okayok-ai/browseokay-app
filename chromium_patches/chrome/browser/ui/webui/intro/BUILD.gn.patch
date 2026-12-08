@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/webui/intro/BUILD.gn b/chrome/browser/ui/webui/intro/BUILD.gn
+index 5be258f80a6ba..3b34acf330bc1 100644
+--- a/chrome/browser/ui/webui/intro/BUILD.gn
++++ b/chrome/browser/ui/webui/intro/BUILD.gn
+@@ -45,6 +45,7 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/app/theme:chrome_unscaled_resources",
+       "//chrome/browser:browser_process",
+       "//chrome/browser:shell_integration",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/enterprise/browser_management:management_identity",
+       "//chrome/browser/metrics",
+       "//chrome/browser/policy",
+@@ -88,6 +89,7 @@ if (is_win || is_mac || is_linux) {
+       "//base/test:test_support",
+       "//chrome/browser:browser_process",
+       "//chrome/browser:shell_integration",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/enterprise/browser_management:management_identity",
+       "//chrome/browser/policy",
+       "//chrome/browser/profiles:profile",

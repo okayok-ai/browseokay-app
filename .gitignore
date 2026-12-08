@@ -9,3 +9,7 @@ $RECYCLE.BIN/
 
 # Local notarization issuer. Never commit.
 scripts/notarize.local.env
+
+# Python bytecode
+__pycache__/
+*.pyc

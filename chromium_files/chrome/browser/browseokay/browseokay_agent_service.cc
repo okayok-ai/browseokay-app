@@ -54,8 +54,9 @@ BrowseokayAgentService::~BrowseokayAgentService() {
 
 // static
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
-  // design §5.2: 默认关. An agent cannot attach until the user turns this on.
-  registry->RegisterBooleanPref(kAgentChannelEnabledPref, false);
+  // Default on so local CLI / AI agents can connect out of the box;
+  // users can disable it in Settings -> System.
+  registry->RegisterBooleanPref(kAgentChannelEnabledPref, true);
   RegisterShellLocalStatePrefs(registry);
 }
 

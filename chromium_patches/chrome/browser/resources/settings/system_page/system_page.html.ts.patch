@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/system_page/system_page.html.ts b/chrome/browser/resources/settings/system_page/system_page.html.ts
-index 55d344cd54754..b270c06478678 100644
+index 55d344cd54754..de3aa2d7221b0 100644
 --- a/chrome/browser/resources/settings/system_page/system_page.html.ts
 +++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
-@@ -137,6 +137,24 @@ export function getHtml(this: SettingsSystemPageElement) {
+@@ -137,6 +137,40 @@ export function getHtml(this: SettingsSystemPageElement) {
      </relaunch-confirmation-dialog>
    ` : ''}
  </settings-section>
@@ -13,6 +13,22 @@ index 55d344cd54754..b270c06478678 100644
 +      pref-key="browseokay.agent_channel.enabled"
 +      label="$i18n{allowLocalAgentLabel}">
 +  </settings-toggle-button>
++<if expr="is_macosx">
++  <div class="cr-row hr" id="browseokayCliRow">
++    <div class="flex cr-padded-text">
++      <div>$i18n{browseokayCliLabel}</div>
++      <div class="secondary">${this.getCliSubLabel_()}</div>
++      ${this.cliError_ ? html`
++        <div class="secondary cli-error">${this.cliError_}</div>
++      ` : ''}
++    </div>
++    <cr-button id="installBrowseokayCliButton"
++        ?disabled="${this.cliInstalled_ || this.cliInstalling_}"
++        @click="${this.onInstallCliClick_}">
++      ${this.getCliButtonLabel_()}
++    </cr-button>
++  </div>
++</if>
 +  <settings-toggle-button class="hr" id="showAgentCursor"
 +      pref-key="browseokay.agent_sprite.enabled"
 +      label="$i18n{showAgentCursorLabel}"

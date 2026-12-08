@@ -1,0 +1,18 @@
+diff --git a/chrome/browser/resources/intro/BUILD.gn b/chrome/browser/resources/intro/BUILD.gn
+index 8e397780cd4c7..efe2218da30aa 100644
+--- a/chrome/browser/resources/intro/BUILD.gn
++++ b/chrome/browser/resources/intro/BUILD.gn
+@@ -37,6 +37,13 @@ build_webui("build") {
+     "images/default_browser_frame.svg",
+     "images/default_browser_frame_dark.svg",
+     "images/refresh_showcase_illustration_chromium.png",
++    "images/browser_chrome.svg",
++    "images/browser_safari.svg",
++    "images/browser_arc.svg",
++    "images/browser_edge.svg",
++    "images/browser_brave.svg",
++    "images/browser_ego.svg",
++    "images/browser_default.svg",
+     "intro.html",
+     "intro_refresh.html",
+     "welcome/welcome.html",

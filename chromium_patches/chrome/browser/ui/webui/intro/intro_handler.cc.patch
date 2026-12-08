@@ -1,0 +1,207 @@
+diff --git a/chrome/browser/ui/webui/intro/intro_handler.cc b/chrome/browser/ui/webui/intro/intro_handler.cc
+index 654ef6a813ad3..e6f66968aebee 100644
+--- a/chrome/browser/ui/webui/intro/intro_handler.cc
++++ b/chrome/browser/ui/webui/intro/intro_handler.cc
+@@ -5,7 +5,10 @@
+ #include "chrome/browser/ui/webui/intro/intro_handler.h"
+ 
+ #include "base/functional/bind.h"
++#include "base/values.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/ui/webui/intro/intro_ui.h"
+ #include "chrome/browser/ui/webui/intro/policy_store_observer.h"
+ #include "chrome/grit/branded_strings.h"
+@@ -49,6 +52,22 @@ void IntroHandler::RegisterMessages() {
+       "skipDefaultBrowser",
+       base::BindRepeating(&IntroHandler::HandleSkipDefaultBrowser,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "browseokayDiscoverBrowsers",
++      base::BindRepeating(&IntroHandler::HandleBrowseokayDiscoverBrowsers,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "browseokayImportBrowserData",
++      base::BindRepeating(&IntroHandler::HandleBrowseokayImportBrowserData,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "browseokayGetCliStatus",
++      base::BindRepeating(&IntroHandler::HandleBrowseokayGetCliStatus,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "browseokayInstallCli",
++      base::BindRepeating(&IntroHandler::HandleBrowseokayInstallCli,
++                          base::Unretained(this)));
+ }
+ 
+ void IntroHandler::OnJavascriptAllowed() {
+@@ -59,6 +78,10 @@ void IntroHandler::OnJavascriptAllowed() {
+       &IntroHandler::FireManagedDisclaimerUpdate, base::Unretained(this)));
+ }
+ 
++void IntroHandler::OnJavascriptDisallowed() {
++  weak_factory_.InvalidateWeakPtrs();
++}
++
+ void IntroHandler::HandleContinueWithAccount(const base::ListValue& args) {
+   CHECK(args.empty());
+   intro_callback_.Run(IntroChoice::kContinueWithAccount);
+@@ -122,3 +145,157 @@ void IntroHandler::FireManagedDisclaimerUpdate(std::string disclaimer) {
+                       base::Value(std::move(disclaimer)));
+   }
+ }
++
++void IntroHandler::HandleBrowseokayDiscoverBrowsers(
++    const base::ListValue& args) {
++  CHECK_EQ(1U, args.size());
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  browseokay::DiscoverSourceBrowsersAsync(
++      base::BindOnce(&IntroHandler::OnBrowseokayBrowsersDiscovered,
++                     weak_factory_.GetWeakPtr(), callback_id));
++}
++
++void IntroHandler::OnBrowseokayBrowsersDiscovered(
++    std::string callback_id,
++    std::vector<browseokay::DiscoveredBrowser> items) {
++  if (!IsJavascriptAllowed()) {
++    return;
++  }
++  base::ListValue list;
++  for (const auto& item : items) {
++    base::DictValue d;
++    d.Set("id", item.id);
++    d.Set("browserName", item.browser_name);
++    d.Set("profileName", item.profile_name);
++    d.Set("profileDir", item.profile_dir);
++    d.Set("keychainService", item.keychain_service);
++    d.Set("keychainAccount", item.keychain_account);
++    d.Set("kind", item.kind);
++    d.Set("hasCookies", item.has_cookies);
++    d.Set("hasBookmarks", item.has_bookmarks);
++    d.Set("hasHistory", item.has_history);
++    list.Append(std::move(d));
++  }
++  ResolveJavascriptCallback(base::Value(callback_id), list);
++}
++
++void IntroHandler::HandleBrowseokayImportBrowserData(
++    const base::ListValue& args) {
++  CHECK_GE(args.size(), 2U);
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  browseokay::ImportOptions opts;
++  if (args[1].is_dict()) {
++    const base::DictValue& dict = args[1].GetDict();
++    if (const std::string* s = dict.FindString("browserName")) {
++      opts.browser_name = *s;
++    }
++    if (const std::string* s = dict.FindString("profileDir")) {
++      opts.profile_dir = *s;
++    }
++    if (const std::string* s = dict.FindString("kind")) {
++      opts.kind = *s;
++    }
++    if (const std::string* s = dict.FindString("keychainService")) {
++      opts.keychain_service = *s;
++    }
++    if (const std::string* s = dict.FindString("keychainAccount")) {
++      opts.keychain_account = *s;
++    }
++    opts.import_cookies = dict.FindBool("importCookies").value_or(true);
++    opts.import_bookmarks = dict.FindBool("importBookmarks").value_or(true);
++    opts.import_history = dict.FindBool("importHistory").value_or(false);
++  }
++
++  Profile* profile = Profile::FromWebUI(web_ui());
++  if (!profile || profile->IsSystemProfile() || profile->IsGuestSession()) {
++    if (g_browser_process && g_browser_process->profile_manager()) {
++      profile = g_browser_process->profile_manager()->GetLastUsedProfile();
++    }
++  }
++  browseokay::ImportBrowserData(
++      profile, std::move(opts),
++      base::BindOnce(&IntroHandler::OnBrowseokayImportFinished,
++                     weak_factory_.GetWeakPtr(), callback_id));
++}
++
++void IntroHandler::OnBrowseokayImportFinished(
++    std::string callback_id,
++    browseokay::ImportResult result) {
++  if (!IsJavascriptAllowed()) {
++    return;
++  }
++  base::DictValue d;
++  d.Set("ok", result.ok);
++  d.Set("keychainDenied", result.keychain_denied);
++  d.Set("cookiesImported", result.cookies_imported);
++  d.Set("cookiesFailed", result.cookies_failed);
++  d.Set("bookmarksImported", result.bookmarks_imported);
++  d.Set("historyImported", result.history_imported);
++  d.Set("error", result.error);
++  ResolveJavascriptCallback(base::Value(callback_id), d);
++}
++
++void IntroHandler::HandleBrowseokayGetCliStatus(const base::ListValue& args) {
++  CHECK_EQ(1U, args.size());
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  base::DictValue d;
++#if BUILDFLAG(IS_MAC)
++  const browseokay::CliInstallStatus status = browseokay::GetCliInstallStatus();
++  d.Set("installed", status.installed);
++  d.Set("needsUpdate", status.needs_update);
++  d.Set("linkPath", status.link_path);
++  d.Set("targetPath", status.target_path);
++#else
++  d.Set("installed", false);
++  d.Set("needsUpdate", false);
++  d.Set("linkPath", "");
++  d.Set("targetPath", "");
++#endif
++  ResolveJavascriptCallback(base::Value(callback_id), d);
++}
++
++void IntroHandler::HandleBrowseokayInstallCli(const base::ListValue& args) {
++  CHECK_EQ(1U, args.size());
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++#if BUILDFLAG(IS_MAC)
++  browseokay::InstallCliInPath(
++      base::BindOnce(&IntroHandler::OnBrowseokayCliInstalled,
++                     weak_factory_.GetWeakPtr(), callback_id));
++#else
++  base::DictValue d;
++  d.Set("ok", false);
++  d.Set("canceled", false);
++  d.Set("installed", false);
++  d.Set("needsUpdate", false);
++  d.Set("linkPath", "");
++  d.Set("targetPath", "");
++  d.Set("error", "Unsupported platform");
++  ResolveJavascriptCallback(base::Value(callback_id), d);
++#endif
++}
++
++#if BUILDFLAG(IS_MAC)
++void IntroHandler::OnBrowseokayCliInstalled(
++    std::string callback_id,
++    browseokay::CliInstallResult result) {
++  if (!IsJavascriptAllowed()) {
++    return;
++  }
++  const browseokay::CliInstallStatus status = browseokay::GetCliInstallStatus();
++  base::DictValue d;
++  d.Set("ok", result.ok);
++  d.Set("canceled", result.canceled);
++  d.Set("installed", status.installed);
++  d.Set("needsUpdate", status.needs_update);
++  d.Set("linkPath",
++        result.link_path.empty() ? status.link_path : result.link_path);
++  d.Set("targetPath",
++        result.target_path.empty() ? status.target_path : result.target_path);
++  d.Set("error", result.error);
++  ResolveJavascriptCallback(base::Value(callback_id), d);
++}
++#endif
