@@ -38,6 +38,7 @@ interface SpacesState {
   currentProfileId?: string;
   currentProfileName?: string;
   currentProfileColorIndex?: number;
+  profileCount?: number;
   otherProfilesRunning?: OtherProfileRunningEntry[];
   currentTabs?: CurrentTabEntry[];
   undoCount?: number;
@@ -311,13 +312,19 @@ function startInlineRename(nameEl: HTMLElement, space: SpaceEntry): void {
     }
     finished = true;
     ac.abort();
+    window.getSelection()?.removeAllRanges();
     nameEl.contentEditable = 'false';
-    const next = (nameEl.textContent || '').trim();
+    const next = (nameEl.textContent || '').replace(/\s+/g, ' ').trim();
     if (commit && next && next !== orig) {
+      nameEl.textContent = next;
       send('renameSpace', [space.id, next]);
     } else {
       nameEl.textContent = orig;
     }
+    nameEl.scrollLeft = 0;
+    requestAnimationFrame(() => {
+      nameEl.scrollLeft = 0;
+    });
   };
   nameEl.addEventListener('blur', () => finish(true), {signal: ac.signal});
   nameEl.addEventListener('keydown', (ke) => {
@@ -731,17 +738,11 @@ function openTabsPopover(anchor: HTMLElement, space: SpaceEntry): void {
 function spaceStatusTagInfo(space: SpaceEntry):
     {cls: string, label: string} | null {
   if (isAgentRunning(space)) {
-    return {cls: 'status-tag status-running', label: '运行中'};
+    return {cls: 'thumb-badge status-running', label: '运行中'};
   }
   if (space.status === 2 ||
       (space.ownership === 'agent' && space.userInControl)) {
-    return {cls: 'status-tag status-need-action', label: '待处理'};
-  }
-  if (space.status === 3) {
-    return {cls: 'status-tag status-done', label: '已完成'};
-  }
-  if (space.status === 4) {
-    return {cls: 'status-tag status-failed', label: '已终止'};
+    return {cls: 'thumb-badge status-need-action', label: '待处理'};
   }
   return null;
 }
@@ -775,7 +776,7 @@ function syncSpaceCard(
   if (tabBadge) {
     const tabsCount = Math.max(0, space.tabCount || 0);
     tabBadge.hidden = tabsCount <= 0;
-    const nextBadge = `${tabsCount} 页`;
+    const nextBadge = `${tabsCount} 个标签页`;
     if (tabsCount > 0 && tabBadge.textContent !== nextBadge) {
       tabBadge.textContent = nextBadge;
     }
@@ -803,35 +804,45 @@ function syncSpaceCard(
     closeSingleBtn.hidden = !canCloseSingle;
   }
 
-  const titleGroup = card.querySelector<HTMLElement>('.card-title-group');
-  const nameEl = card.querySelector<HTMLElement>('.card-name');
-  if (titleGroup && nameEl) {
-    const tagInfo = spaceStatusTagInfo(space);
-    let tagEl = titleGroup.querySelector<HTMLElement>('.status-tag');
+  const tagInfo = spaceStatusTagInfo(space);
+  const statusBadge = card.querySelector<HTMLElement>('.status-badge');
+  if (statusBadge) {
     if (tagInfo) {
-      if (!tagEl) {
-        tagEl = document.createElement('span');
-        titleGroup.prepend(tagEl);
+      statusBadge.hidden = false;
+      const nextCls = `${tagInfo.cls} status-badge`;
+      if (statusBadge.className !== nextCls) {
+        statusBadge.className = nextCls;
       }
-      if (tagEl.className !== tagInfo.cls) {
-        tagEl.className = tagInfo.cls;
+      if (statusBadge.textContent !== tagInfo.label) {
+        statusBadge.textContent = tagInfo.label;
       }
-      if (tagEl.textContent !== tagInfo.label) {
-        tagEl.textContent = tagInfo.label;
-      }
-    } else if (tagEl) {
-      tagEl.remove();
-    }
-
-    const nextTitle = space.name || 'Space';
-    if (!nameEl.isContentEditable && nameEl.textContent !== nextTitle) {
-      nameEl.textContent = nextTitle;
+    } else {
+      statusBadge.hidden = true;
     }
   }
 
   const detachedBadge = card.querySelector<HTMLElement>('.detached-badge');
   if (detachedBadge) {
     detachedBadge.hidden = !space.detached;
+  }
+
+  const thumbBadges = card.querySelector<HTMLElement>('.thumb-left-badges');
+  if (thumbBadges) {
+    thumbBadges.hidden = !tagInfo && !space.detached;
+  }
+
+  const nameEl = card.querySelector<HTMLElement>('.card-name');
+  if (nameEl) {
+    const nextTitle = space.name || 'Space';
+    if (!nameEl.isContentEditable) {
+      if (nameEl.textContent !== nextTitle) {
+        nameEl.textContent = nextTitle;
+      }
+      if (nameEl.scrollLeft !== 0) {
+        nameEl.scrollLeft = 0;
+      }
+      nameEl.title = `${nextTitle}（点击修改空间名称）`;
+    }
   }
 
   const subtitleEl = card.querySelector<HTMLElement>('.card-subtitle');
@@ -905,6 +916,20 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   const thumbShell = document.createElement('div');
   thumbShell.className = 'thumb-shell';
   thumbShell.appendChild(thumb);
+
+  const thumbBadges = document.createElement('div');
+  thumbBadges.className = 'thumb-left-badges';
+  const statusBadge = document.createElement('span');
+  statusBadge.className = 'thumb-badge status-badge';
+  statusBadge.hidden = true;
+  const detachedBadge = document.createElement('span');
+  detachedBadge.className = 'thumb-badge detached-badge';
+  detachedBadge.textContent = '独立窗口';
+  detachedBadge.title = '独立并排窗口（右键可收回主舞台）';
+  detachedBadge.hidden = !space.detached;
+  thumbBadges.appendChild(statusBadge);
+  thumbBadges.appendChild(detachedBadge);
+  thumbShell.appendChild(thumbBadges);
 
   const tabBadge = document.createElement('button');
   tabBadge.type = 'button';
@@ -983,14 +1008,7 @@ function buildSpaceCard(space: SpaceEntry, state: SpacesState): HTMLElement {
   });
   titleGroup.appendChild(nameEl);
 
-  const detachedBadge = document.createElement('span');
-  detachedBadge.className = 'detached-badge';
-  detachedBadge.textContent = '并排';
-  detachedBadge.title = '独立并排窗口（右键可收回主舞台）';
-  detachedBadge.hidden = !space.detached;
-
   meta.appendChild(titleGroup);
-  meta.appendChild(detachedBadge);
   card.appendChild(meta);
 
   const subtitleEl = document.createElement('div');
@@ -1720,7 +1738,8 @@ installPopoverTabDrag();
 
 function syncHeaderProfileInfo(state: SpacesState): void {
   const name = (state.currentProfileName || '').trim();
-  if (name) {
+  const profileCount = state.profileCount ?? 1;
+  if (profileCount > 1 && name) {
     profilePill.hidden = false;
     profilePillName.textContent = name;
     const cIdx = state.currentProfileColorIndex || 0;

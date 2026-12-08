@@ -821,45 +821,21 @@ body {
 .card-title-group {
   align-items: center;
   display: flex;
+  flex: 1;
   gap: 6px;
   min-width: 0;
-}
-
-.status-tag {
-  border-radius: 5px;
-  flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 18px;
-  padding: 0 6px;
-}
-
-.status-running {
-  background: #dbeafe;
-  color: #2563eb;
-}
-
-.status-need-action {
-  background: rgba(245, 158, 11, .16);
-  color: #b45309;
-}
-
-.status-done {
-  background: rgba(16, 185, 129, .14);
-  color: #047857;
-}
-
-.status-failed {
-  background: rgba(239, 68, 68, .14);
-  color: #dc2626;
 }
 
 .card-name {
   border-radius: 5px;
   color: var(--text);
   cursor: text;
+  display: block;
+  flex: 0 1 auto;
   font-size: 13px;
   font-weight: 500;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   padding: 1px 4px;
   text-overflow: ellipsis;
@@ -875,19 +851,12 @@ body {
 .card-name[contenteditable='true'] {
   background: #fff;
   box-shadow: 0 0 0 2px rgba(47, 125, 240, .38);
+  flex: 1 1 auto;
   outline: none;
+  overflow-x: auto;
   padding: 1px 6px;
-}
-
-.detached-badge {
-  background: rgba(15, 23, 42, .075);
-  border-radius: 5px;
-  color: #5b626e;
-  flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 18px;
-  padding: 0 6px;
+  scrollbar-width: none;
+  text-overflow: clip;
 }
 
 .card-subtitle {
@@ -904,6 +873,50 @@ body {
 .thumb-shell {
   position: relative;
   width: 100%;
+}
+
+.thumb-left-badges {
+  bottom: 8px;
+  display: flex;
+  gap: 5px;
+  left: 8px;
+  max-width: calc(100% - 96px);
+  pointer-events: none;
+  position: absolute;
+  z-index: 6;
+}
+
+.thumb-left-badges[hidden] {
+  display: none;
+}
+
+.thumb-badge {
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 20px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.thumb-badge[hidden] {
+  display: none;
+}
+
+.thumb-badge.status-running {
+  background: rgba(37, 99, 235, .86);
+}
+
+.thumb-badge.status-need-action {
+  background: rgba(217, 119, 6, .88);
+}
+
+.thumb-badge.detached-badge {
+  background: rgba(15, 23, 42, .68);
+  pointer-events: auto;
 }
 
 .tab-count-badge {
@@ -925,6 +938,7 @@ body {
   right: 8px;
   transition: background-color 180ms cubic-bezier(.22, 1, .36, 1),
       transform 160ms cubic-bezier(.22, 1, .36, 1);
+  white-space: nowrap;
   z-index: 6;
 }
 
@@ -1110,6 +1124,7 @@ body.dragging-space * {
 }
 
 .card.drag-placeholder .thumb > *,
+.card.drag-placeholder .thumb-left-badges,
 .card.drag-placeholder .tab-count-badge,
 .card.drag-placeholder .card-meta,
 .card.drag-placeholder .card-subtitle,
@@ -1138,6 +1153,7 @@ body.dragging-space * {
 .drag-ghost .card-pin-wrap,
 .drag-ghost .card-right-actions,
 .drag-ghost .clean-overlay,
+.drag-ghost .thumb-left-badges,
 .drag-ghost .tab-count-badge {
   display: none !important;
 }

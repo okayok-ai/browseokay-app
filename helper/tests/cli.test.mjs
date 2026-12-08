@@ -386,6 +386,67 @@ test("help lists nodejs and skill and version is reported", async () => {
   assert.equal(importList.status, 0);
 });
 
+test("nodejs flushes SDK status before closing channel and sets Browseokay env isolation", async () => {
+  const dir = tempDir();
+  const sock = path.join(dir, "agent.sock");
+  const eventsFile = path.join(dir, "events.log");
+  const stubSdk = `
+import fs from "node:fs";
+if (globalThis.ego) globalThis.ego.helpers = {};
+export function installEgoSdk(target = globalThis) {
+  if (target.ego) target.ego.helpers = {};
+  return target;
+}
+export async function finalizeAndFlushOutput(_stream, thrown) {
+  const ver = await globalThis.ego.getBrowserVersion();
+  fs.appendFileSync(${JSON.stringify(eventsFile)}, JSON.stringify({
+    event: "finalize",
+    thrown,
+    verOk: Boolean(ver),
+    cliBrand: process.env.EGO_BROWSER_CLI_BRAND,
+    appBrand: process.env.EGO_BROWSER_APP_BRAND,
+    stateDir: process.env.EGO_BROWSER_STATE_DIR,
+    instanceId: process.env.EGO_BROWSER_INSTANCE_ID,
+  }) + "\\n");
+}
+export async function disposeEgoSdk() {
+  fs.appendFileSync(${JSON.stringify(eventsFile)}, JSON.stringify({ event: "dispose" }) + "\\n");
+}
+`;
+  const fixture = makeSdkFixture({ sdkSource: stubSdk });
+  const fake = await startFakeAgentChannelServer({ socketPath: sock });
+  try {
+    const r1 = await runCli(["nodejs", "--sdk-path", fixture.sdkPath, "-e", "console.log('ok');"], {
+      env: { BROWSEOKAY_AGENT_SOCK: sock },
+    });
+    assert.equal(r1.status, 0, r1.stderr);
+
+    const r2 = await runCli(["nodejs", "--sdk-path", fixture.sdkPath, "-e", "throw new Error('boom');"], {
+      env: { BROWSEOKAY_AGENT_SOCK: sock },
+    });
+    assert.equal(r2.status, 1);
+
+    const lines = fs.readFileSync(eventsFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(lines[0].event, "finalize");
+    assert.equal(lines[0].thrown, false);
+    assert.equal(lines[0].verOk, true);
+    assert.equal(lines[0].cliBrand, "browseokay");
+    assert.equal(lines[0].appBrand, "Browseokay");
+    assert.equal(lines[0].stateDir, path.join(dir, "agent-state"));
+    assert.match(lines[0].instanceId, /^browseokay-\d+-\d+$/);
+    assert.equal(lines[1].event, "dispose");
+
+    assert.equal(lines[2].event, "finalize");
+    assert.equal(lines[2].thrown, true);
+    assert.equal(lines[2].instanceId, lines[0].instanceId);
+    assert.equal(lines[3].event, "dispose");
+  } finally {
+    await fake.close();
+    fs.rmSync(fixture.root, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Keep a pure-string assertion over the fixture stubs so a future edit cannot
 // accidentally leave an invalid module (the CLI tests above import them).
 test("fixture SDK stubs are valid modules", () => {

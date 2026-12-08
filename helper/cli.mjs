@@ -26,7 +26,7 @@ import {
 import { compileUserScript } from "./user-script.mjs";
 
 const HELPER_DIR = path.dirname(fileURLToPath(import.meta.url));
-const HELPER_VERSION = "0.1.0.7";
+const HELPER_VERSION = "0.1.0.8";
 
 const USAGE = `Usage:
   browseokay nodejs [--sdk-path <index.js>] [-e <script>] < script.js
@@ -218,9 +218,31 @@ async function runNodejs(opts) {
 
   const resolved = resolveSdk(opts.sdkPath);
 
-  const client = await connectAgentChannel(
-    defaultSocketPath(typeof opts.serverName === "string" ? opts.serverName : undefined),
+  const sockPath = defaultSocketPath(
+    typeof opts.serverName === "string" ? opts.serverName : undefined,
   );
+  const client = await connectAgentChannel(sockPath);
+
+  // Configure Browseokay-specific runtime isolation and branding before the
+  // SDK initializes its ledger and update/page notices.
+  if (!process.env.EGO_BROWSER_CLI_BRAND) {
+    process.env.EGO_BROWSER_CLI_BRAND = "browseokay";
+  }
+  if (!process.env.EGO_BROWSER_APP_BRAND) {
+    process.env.EGO_BROWSER_APP_BRAND = "Browseokay";
+  }
+  if (!process.env.EGO_BROWSER_STATE_DIR) {
+    process.env.EGO_BROWSER_STATE_DIR = path.join(path.dirname(sockPath), "agent-state");
+  }
+  if (!process.env.EGO_BROWSER_INSTANCE_ID) {
+    try {
+      const st = fs.statSync(sockPath);
+      process.env.EGO_BROWSER_INSTANCE_ID = `browseokay-${st.ino}-${Math.trunc(st.ctimeMs)}`;
+    } catch {
+      /* fall back to SDK default when socket stat is unavailable */
+    }
+  }
+
   const installed = installEgoBindings(client, {
     currentVersion: HELPER_VERSION,
   });
@@ -237,6 +259,13 @@ async function runNodejs(opts) {
     writeRuntimeError(error);
     exitCode = 1;
   } finally {
+    try {
+      if (sdk && typeof sdk.finalizeAndFlushOutput === "function") {
+        await sdk.finalizeAndFlushOutput(process.stdout, exitCode !== 0);
+      }
+    } catch {
+      /* never let status flush mask the script result */
+    }
     try {
       if (sdk && typeof sdk.disposeEgoSdk === "function") {
         await sdk.disposeEgoSdk();

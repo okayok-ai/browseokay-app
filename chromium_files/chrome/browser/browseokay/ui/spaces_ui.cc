@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "base/callback_list.h"
-#include "base/environment.h"
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/utf_string_conversions.h"
@@ -79,18 +78,14 @@ std::string CleanProfileName(const std::string& raw) {
       raw != "您的 Browseokay") {
     return raw;
   }
-  if (auto env = base::Environment::Create()) {
-    if (auto user = env->GetVar("USER"); user && !user->empty()) {
-      return *user;
-    }
-  }
-  return "Default";
+  return "默认资料";
 }
 
 struct ProfileMetaInfo {
   std::string id = "Default";
-  std::string name = "Default";
+  std::string name = "默认资料";
   int color_index = 0;
+  int profile_count = 1;
 };
 
 ProfileMetaInfo ResolveProfileMeta(Profile* profile) {
@@ -100,24 +95,28 @@ ProfileMetaInfo ResolveProfileMeta(Profile* profile) {
   }
   Profile* orig = profile->GetOriginalProfile();
   meta.id = orig->GetPath().BaseName().AsUTF8Unsafe();
-  meta.name = meta.id;
+  meta.name = CleanProfileName(meta.id == "Default" ? "" : meta.id);
   if (!g_browser_process || !g_browser_process->profile_manager()) {
     return meta;
   }
   ProfileAttributesStorage& storage =
       g_browser_process->profile_manager()->GetProfileAttributesStorage();
+  const auto entries = storage.GetAllProfilesAttributesSortedByNameWithCheck();
+  int count = 0;
   int idx = 0;
-  for (ProfileAttributesEntry* entry :
-       storage.GetAllProfilesAttributesSortedByNameWithCheck()) {
+  for (ProfileAttributesEntry* entry : entries) {
     if (!entry) {
       continue;
     }
+    ++count;
     if (entry->GetPath() == orig->GetPath()) {
       meta.name = CleanProfileName(base::UTF16ToUTF8(entry->GetName()));
       meta.color_index = idx % 6;
-      break;
     }
     ++idx;
+  }
+  if (count > 0) {
+    meta.profile_count = count;
   }
   return meta;
 }
@@ -311,6 +310,7 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
     state.Set("currentProfileId", profile_meta.id);
     state.Set("currentProfileName", profile_meta.name);
     state.Set("currentProfileColorIndex", profile_meta.color_index);
+    state.Set("profileCount", profile_meta.profile_count);
     state.Set("otherProfilesRunning", std::move(other_running));
     state.Set("currentTabs", std::move(current_tabs));
     state.Set("undoCount", undo.count);
