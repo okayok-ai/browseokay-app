@@ -1,0 +1,16 @@
+diff --git a/chrome/browser/ui/toolbar/toolbar_pref_names.h b/chrome/browser/ui/toolbar/toolbar_pref_names.h
+index 184c252c24f86..653c1e6df5f1e 100644
+--- a/chrome/browser/ui/toolbar/toolbar_pref_names.h
++++ b/chrome/browser/ui/toolbar/toolbar_pref_names.h
+@@ -34,6 +34,11 @@ inline constexpr char kPinnedCastMigrationComplete[] =
+ inline constexpr char kTtcAutoPinnedMigration[] =
+     "toolbar.ttc_auto_pinned_migration";
+ 
++// Indicates whether the Browseokay Customize Chrome toolbar button has been
++// auto-pinned for existing profiles.
++inline constexpr char kBrowseokayCustomizePinnedMigration[] =
++    "toolbar.browseokay_customize_pinned_migration";
++
+ }  // namespace prefs
+ 
+ namespace toolbar {

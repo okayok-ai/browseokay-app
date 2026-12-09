@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-index ca628e702953f..c5bdc96c0a772 100644
+index ca628e702953f..d3e3af02e7a89 100644
 --- a/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
 +++ b/chrome/browser/resources/settings/people_page/import_data_browser_proxy.ts
-@@ -21,6 +21,39 @@ export interface BrowserProfile {
+@@ -21,6 +21,53 @@ export interface BrowserProfile {
    autofillFormData: boolean;
  }
  
@@ -25,10 +25,13 @@ index ca628e702953f..c5bdc96c0a772 100644
 +  readingList: number;
 +  settings: number;
 +  extensions: number;
++  passwords: number;
++  autofill: number;
 +}
 +
 +export interface BrowseokaySyncState {
 +  syncing: boolean;
++  transportState: string;
 +  lastSyncedAt: string;
 +  lastError: string;
 +  bookmarksEnabled: boolean;
@@ -36,13 +39,24 @@ index ca628e702953f..c5bdc96c0a772 100644
 +  readingListEnabled: boolean;
 +  settingsEnabled: boolean;
 +  extensionsEnabled: boolean;
++  passwordsEnabled: boolean;
++  autofillEnabled: boolean;
++  usingCustomPassphrase: boolean;
++  encryptEverything: boolean;
++  passphraseRequired: boolean;
++  passphraseType: string;
 +  counts: BrowseokaySyncCounts;
++}
++
++export interface BrowseokayPassphraseResult {
++  ok: boolean;
++  error: string;
 +}
 +
  /**
   * These string values must be kept in sync with the C++ ImportDataHandler.
   */
-@@ -50,6 +83,17 @@ export interface ImportDataBrowserProxy {
+@@ -50,6 +97,21 @@ export interface ImportDataBrowserProxy {
     * Prompts the user to choose a bookmarks file to import bookmarks from.
     */
    importFromBookmarksFile(): void;
@@ -56,11 +70,15 @@ index ca628e702953f..c5bdc96c0a772 100644
 +  getBrowseokaySyncState(): Promise<BrowseokaySyncState>;
 +  setBrowseokaySyncTypeEnabled(type: string, enabled: boolean): void;
 +  triggerBrowseokaySyncNow(): void;
++  setBrowseokaySyncPassphrase(
++      passphrase: string): Promise<BrowseokayPassphraseResult>;
++  enterBrowseokaySyncPassphrase(
++      passphrase: string): Promise<BrowseokayPassphraseResult>;
 +  clearBrowseokayCloudSyncData(): void;
  }
  
  export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
-@@ -66,6 +110,46 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
+@@ -66,6 +128,56 @@ export class ImportDataBrowserProxyImpl implements ImportDataBrowserProxy {
      chrome.send('importFromBookmarksFile');
    }
  
@@ -98,6 +116,16 @@ index ca628e702953f..c5bdc96c0a772 100644
 +
 +  triggerBrowseokaySyncNow() {
 +    chrome.send('triggerBrowseokaySyncNow');
++  }
++
++  setBrowseokaySyncPassphrase(passphrase: string) {
++    return sendWithPromise<BrowseokayPassphraseResult>(
++        'setBrowseokaySyncPassphrase', passphrase);
++  }
++
++  enterBrowseokaySyncPassphrase(passphrase: string) {
++    return sendWithPromise<BrowseokayPassphraseResult>(
++        'enterBrowseokaySyncPassphrase', passphrase);
 +  }
 +
 +  clearBrowseokayCloudSyncData() {

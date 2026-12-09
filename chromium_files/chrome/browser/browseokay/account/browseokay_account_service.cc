@@ -17,6 +17,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/browseokay/sync/browseokay_sync_auth_provider.h"
 #include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -25,8 +26,14 @@
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
 #include "components/prefs/pref_service.h"
+#include "components/signin/public/identity_manager/access_token_info.h"
+#include "components/signin/public/identity_manager/account_managed_status_finder_outcome.h"
+#include "components/sync/service/sync_auth_manager.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/storage_partition.h"
+#include "google_apis/gaia/core_account_id.h"
+#include "google_apis/gaia/gaia_id.h"
+#include "google_apis/gaia/google_service_auth_error.h"
 #include "net/base/url_util.h"
 #include "net/http/http_status_code.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
@@ -58,6 +65,10 @@ constexpr char kSyncDashboardUrlEn[] =
     "https://browseokay.okayok.ai/settings/sync?from=app";
 constexpr char kSyncDashboardUrlZh[] =
     "https://browseokay.okayok.ai/zh/settings/sync?from=app";
+constexpr char kCreditsDashboardUrlEn[] =
+    "https://browseokay.okayok.ai/settings/credits?from=app";
+constexpr char kCreditsDashboardUrlZh[] =
+    "https://browseokay.okayok.ai/zh/settings/credits?from=app";
 constexpr char kHandoffApiUrl[] =
     "https://browseokay.okayok.ai/api/auth/desktop-handoff";
 constexpr char kGetSessionUrl[] =
@@ -168,7 +179,59 @@ BrowseokayAccountService* BrowseokayAccountService::GetInstance() {
   return instance.get();
 }
 
-BrowseokayAccountService::BrowseokayAccountService() = default;
+BrowseokayAccountService::BrowseokayAccountService() {
+  BrowseokaySyncAuthProvider::RegisterHooks(
+      base::BindRepeating(
+          [](BrowseokayAccountService* self,
+             Profile* profile) -> syncer::SyncAccountInfo {
+            const AccountState state = self->GetState(profile);
+            if (!state.signed_in || state.user_id.empty()) {
+              return syncer::SyncAccountInfo();
+            }
+            syncer::SyncAccountInfo info;
+            info.account_info.gaia = GaiaId(state.user_id);
+            info.account_info.account_id =
+                CoreAccountId::FromGaiaId(info.account_info.gaia);
+            info.account_info.email = state.email;
+            info.is_sync_consented = true;
+            info.managed_status =
+                signin::AccountManagedStatusFinderOutcome::kConsumerNotWellKnown;
+            return info;
+          },
+          base::Unretained(this)),
+      base::BindRepeating(
+          [](BrowseokayAccountService* self,
+             Profile* profile,
+             base::OnceCallback<void(GoogleServiceAuthError,
+                                     signin::AccessTokenInfo)> callback) {
+            self->GetBearerToken(
+                profile,
+                base::BindOnce(
+                    [](base::OnceCallback<void(GoogleServiceAuthError,
+                                               signin::AccessTokenInfo)> cb,
+                       std::string token) {
+                      if (token.empty()) {
+                        std::move(cb).Run(
+                            GoogleServiceAuthError::
+                                FromInvalidGaiaCredentialsReason(
+                                    GoogleServiceAuthError::
+                                        InvalidGaiaCredentialsReason::
+                                            CREDENTIALS_MISSING),
+                            signin::AccessTokenInfo());
+                        return;
+                      }
+                      std::move(cb).Run(
+                          GoogleServiceAuthError::AuthErrorNone(),
+                          signin::AccessTokenInfo(
+                              std::move(token),
+                              base::Time::Now() + base::Hours(1),
+                              std::string()));
+                    },
+                    std::move(callback)));
+          },
+          base::Unretained(this)));
+}
+
 BrowseokayAccountService::~BrowseokayAccountService() = default;
 
 void BrowseokayAccountService::AddObserver(Observer* observer) {
@@ -273,10 +336,12 @@ void BrowseokayAccountService::SetError(Profile* profile,
 }
 
 void BrowseokayAccountService::NotifyObservers(Profile* profile) {
-  const AccountState state = GetState(profile);
+  Profile* target = ResolveTargetProfile(profile);
+  const AccountState state = GetState(target);
   for (Observer& obs : observers_) {
     obs.OnAccountChanged(state);
   }
+  BrowseokaySyncAuthProvider::NotifyAccountStateChanged(target);
 }
 
 void BrowseokayAccountService::StartSignIn(Profile* profile) {
@@ -332,9 +397,12 @@ void BrowseokayAccountService::OpenAccountPage(Profile* profile,
     return;
   }
   const bool is_zh = IsChineseLocale();
-  const char* dest = section == "sync"
-                         ? (is_zh ? kSyncDashboardUrlZh : kSyncDashboardUrlEn)
-                         : (is_zh ? kAccountPageUrlZh : kAccountPageUrlEn);
+  const char* dest = is_zh ? kAccountPageUrlZh : kAccountPageUrlEn;
+  if (section == "sync") {
+    dest = is_zh ? kSyncDashboardUrlZh : kSyncDashboardUrlEn;
+  } else if (section == "credits") {
+    dest = is_zh ? kCreditsDashboardUrlZh : kCreditsDashboardUrlEn;
+  }
   NavigateParams params(target, GURL(dest), ui::PAGE_TRANSITION_LINK);
   params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
   Navigate(&params);

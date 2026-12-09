@@ -1,0 +1,223 @@
+diff --git a/components/sync/service/sync_auth_manager.cc b/components/sync/service/sync_auth_manager.cc
+index 931356eac5f6a..551d762b97220 100644
+--- a/components/sync/service/sync_auth_manager.cc
++++ b/components/sync/service/sync_auth_manager.cc
+@@ -101,6 +101,15 @@ void SyncAuthManager::ActiveAccount::StartDeterminingAccountType() {
+     managed_status_finder_.reset();
+     return;
+   }
++  if (!identity_manager_) {
++    managed_status_finder_.reset();
++    if (account_info_.managed_status ==
++        signin::AccountManagedStatusFinderOutcome::kPending) {
++      account_info_.managed_status =
++          signin::AccountManagedStatusFinderOutcome::kConsumerNotWellKnown;
++    }
++    return;
++  }
+   // If there wasn't an account previously, or the account has changed,
+   // recreate the managed-status finder.
+   if (!managed_status_finder_ ||
+@@ -140,8 +149,10 @@ void SyncAuthManager::ActiveAccount::AccountTypeDeterminedAsynchronously() {
+ SyncAuthManager::SyncAuthManager(
+     signin::IdentityManager* identity_manager,
+     Delegate* delegate,
+-    base::TimeDelta account_managed_status_finder_timeout)
++    base::TimeDelta account_managed_status_finder_timeout,
++    std::unique_ptr<CustomAuthProvider> custom_auth_provider)
+     : identity_manager_(identity_manager),
++      custom_auth_provider_(std::move(custom_auth_provider)),
+       delegate_(delegate),
+       sync_account_(
+           identity_manager,
+@@ -151,11 +162,19 @@ SyncAuthManager::SyncAuthManager(
+       request_access_token_backoff_(
+           &kIgnoreFirstErrorRequestAccessTokenBackoffPolicy) {
+   CHECK(delegate_);
+-  // `identity_manager_` can be null if local Sync is enabled.
++  // `identity_manager_` can be null if local Sync or custom auth is enabled.
++}
++
++bool SyncAuthManager::UsesCustomAuthProvider() const {
++  return custom_auth_provider_ != nullptr;
+ }
+ 
+ SyncAuthManager::~SyncAuthManager() {
+-  if (registered_for_auth_notifications_) {
++  if (custom_auth_provider_) {
++    custom_auth_provider_->SetAccountStateChangedCallback(
++        base::RepeatingClosure());
++  }
++  if (registered_for_auth_notifications_ && identity_manager_) {
+     identity_manager_observation_.Reset();
+   }
+ }
+@@ -164,9 +183,18 @@ void SyncAuthManager::RegisterForAuthNotifications() {
+   DCHECK(!registered_for_auth_notifications_);
+   DCHECK(sync_account_.Get().account_info.account_id.empty());
+ 
+-  identity_manager_observation_.Observe(identity_manager_);
+   registered_for_auth_notifications_ = true;
+ 
++  if (custom_auth_provider_) {
++    custom_auth_provider_->SetAccountStateChangedCallback(base::BindRepeating(
++        &SyncAuthManager::OnCustomAuthAccountStateChanged,
++        weak_ptr_factory_.GetWeakPtr()));
++    sync_account_.Set(custom_auth_provider_->GetActiveAccount());
++    return;
++  }
++
++  identity_manager_observation_.Observe(identity_manager_);
++
+   // Initialize the sync account, without (immediately) notifying the delegate
+   // aka the SyncService. (If the account's managed-ness isn't known yet and
+   // gets determined later, that should and will notify the delegate.)
+@@ -185,6 +213,9 @@ void SyncAuthManager::RegisterForAuthNotifications() {
+ }
+ 
+ bool SyncAuthManager::IsActiveAccountInfoFullyLoaded() const {
++  if (custom_auth_provider_) {
++    return true;
++  }
+   // The result of DetermineAccountToUse() is influenced by refresh tokens being
+   // loaded due to how IdentityManager::ComputeUnconsentedPrimaryAccountInfo()
+   // is implemented, which requires a refresh token.
+@@ -270,7 +301,7 @@ void SyncAuthManager::ConnectionOpened() {
+   // At this point, we must not already have an access token or an attempt to
+   // get one.
+   DCHECK(access_token_info_.token.empty());
+-  DCHECK(!ongoing_access_token_fetch_);
++  DCHECK(!ongoing_access_token_fetch_ && !custom_access_token_fetch_in_flight_);
+   DCHECK(!request_access_token_retry_timer_.IsRunning());
+ 
+   RequestAccessToken();
+@@ -303,7 +334,7 @@ void SyncAuthManager::ConnectionStatusChanged(ConnectionStatus status) {
+       // error until GAIA succeeds at sending a new token, and we won't request
+       // a new token unless sync reports a token failure. But to be safe, don't
+       // schedule request if this happens.
+-      if (ongoing_access_token_fetch_) {
++      if (ongoing_access_token_fetch_ || custom_access_token_fetch_in_flight_) {
+         // A request is already in flight; nothing further needs to be done at
+         // this point.
+         DCHECK(access_token_info_.token.empty());
+@@ -347,9 +378,11 @@ void SyncAuthManager::InvalidateAccessToken() {
+     return;
+   }
+ 
+-  identity_manager_->RemoveAccessTokenFromCache(
+-      sync_account_.Get().account_info.account_id,
+-      signin::OAuthConsumerId::kSync, access_token_info_.token);
++  if (identity_manager_) {
++    identity_manager_->RemoveAccessTokenFromCache(
++        sync_account_.Get().account_info.account_id,
++        signin::OAuthConsumerId::kSync, access_token_info_.token);
++  }
+ 
+   access_token_info_ = signin::AccessTokenInfo();
+   delegate_->SyncAuthCredentialsChanged();
+@@ -359,13 +392,14 @@ void SyncAuthManager::ClearAccessTokenAndRequest() {
+   access_token_info_ = signin::AccessTokenInfo();
+   request_access_token_retry_timer_.Stop();
+   ongoing_access_token_fetch_.reset();
++  custom_access_token_fetch_in_flight_ = false;
+   weak_ptr_factory_.InvalidateWeakPtrs();
+   NotifyAccessTokenCallbacks(signin::AccessTokenInfo());
+ }
+ 
+ void SyncAuthManager::ScheduleAccessTokenRequest() {
+   DCHECK(access_token_info_.token.empty());
+-  DCHECK(!ongoing_access_token_fetch_);
++  DCHECK(!ongoing_access_token_fetch_ && !custom_access_token_fetch_in_flight_);
+   DCHECK(!request_access_token_retry_timer_.IsRunning());
+ 
+   request_access_token_retry_timer_.Start(
+@@ -438,12 +472,13 @@ void SyncAuthManager::OnRefreshTokenUpdatedForAccount(
+     if (connection_open_) {
+       RequestAccessToken();
+     }
++  // If we already have an access token or previously failed to retrieve one
++  // (and hence the retry timer is running), then request a fresh access token
++  // now. This will also drop the current access token.
+   } else if (!access_token_info_.token.empty() ||
+              request_access_token_retry_timer_.IsRunning()) {
+-    // If we already have an access token or previously failed to retrieve one
+-    // (and hence the retry timer is running), then request a fresh access token
+-    // now. This will also drop the current access token.
+-    DCHECK(!ongoing_access_token_fetch_);
++    DCHECK(!ongoing_access_token_fetch_ &&
++           !custom_access_token_fetch_in_flight_);
+     RequestAccessToken();
+   }
+ }
+@@ -502,10 +537,17 @@ void SyncAuthManager::ResetRequestAccessTokenBackoffForTest() {
+   request_access_token_backoff_.Reset();
+ }
+ 
++void SyncAuthManager::OnCustomAuthAccountStateChanged() {
++  DCHECK(registered_for_auth_notifications_);
++  UpdateSyncAccountIfNecessary();
++}
++
+ bool SyncAuthManager::UpdateSyncAccountIfNecessary() {
+   DCHECK(registered_for_auth_notifications_);
+ 
+-  const SyncAccountInfo new_account = DetermineAccountToUse(identity_manager_);
++  const SyncAccountInfo new_account =
++      custom_auth_provider_ ? custom_auth_provider_->GetActiveAccount()
++                            : DetermineAccountToUse(identity_manager_);
+ 
+   if (sync_account_.Get().account_info.account_id !=
+       new_account.account_info.account_id) {
+@@ -556,7 +598,7 @@ void SyncAuthManager::RequestAccessToken() {
+   DCHECK(connection_open_);
+ 
+   // Only one active request at a time.
+-  if (ongoing_access_token_fetch_) {
++  if (ongoing_access_token_fetch_ || custom_access_token_fetch_in_flight_) {
+     DCHECK(access_token_info_.token.empty());
+     DCHECK(!request_access_token_retry_timer_.IsRunning());
+     return;
+@@ -575,6 +617,13 @@ void SyncAuthManager::RequestAccessToken() {
+   // Finally, kick off a new access token fetch.
+   partial_token_status_.token_request_time = base::Time::Now();
+   partial_token_status_.token_response_time = base::Time();
++  if (custom_auth_provider_) {
++    custom_access_token_fetch_in_flight_ = true;
++    custom_auth_provider_->FetchAccessToken(
++        base::BindOnce(&SyncAuthManager::OnCustomAccessTokenFetched,
++                       weak_ptr_factory_.GetWeakPtr()));
++    return;
++  }
+   ongoing_access_token_fetch_ =
+       identity_manager_->CreateAccessTokenFetcherForAccount(
+           sync_account_.Get().account_info.account_id,
+@@ -584,6 +633,29 @@ void SyncAuthManager::RequestAccessToken() {
+           signin::AccessTokenFetcher::Mode::kWaitUntilRefreshTokenAvailable);
+ }
+ 
++void SyncAuthManager::OnCustomAccessTokenFetched(
++    GoogleServiceAuthError error,
++    signin::AccessTokenInfo access_token_info) {
++  DCHECK(registered_for_auth_notifications_);
++  DCHECK(custom_access_token_fetch_in_flight_);
++  custom_access_token_fetch_in_flight_ = false;
++  DCHECK(!request_access_token_retry_timer_.IsRunning());
++
++  access_token_info_ = access_token_info;
++  partial_token_status_.token_response_time = base::Time::Now();
++  partial_token_status_.last_get_token_error = error;
++
++  if (error.IsTransientError()) {
++    request_access_token_backoff_.InformOfRequest(false);
++    ScheduleAccessTokenRequest();
++  } else {
++    SetLastAuthError(error);
++  }
++
++  NotifyAccessTokenCallbacks(access_token_info_);
++  delegate_->SyncAuthCredentialsChanged();
++}
++
+ void SyncAuthManager::AccessTokenFetched(
+     GoogleServiceAuthError error,
+     signin::AccessTokenInfo access_token_info) {

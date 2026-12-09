@@ -235,6 +235,19 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref(kSyncCountsJsonPref, "{}");
   registry->RegisterStringPref(kAiAsrModelPref, "local:sensevoice-int8");
   registry->RegisterStringPref(kAiTranslateModelPref, std::string());
+  registry->RegisterStringPref(kAiVisionModelPref, std::string());
+  registry->RegisterStringPref(kAiChatModelPref, std::string());
+  registry->RegisterBooleanPref(kTotpRequireTouchIdPref, true);
+  registry->RegisterStringPref(kNtpWallpaperJsonPref, std::string());
+  registry->RegisterIntegerPref(kNtpDimPref, 18);
+  registry->RegisterIntegerPref(kNtpBlurPref, 0);
+  registry->RegisterBooleanPref(kNtpMinimalModePref, false);
+  registry->RegisterBooleanPref(kNtpShowClockPref, true);
+  registry->RegisterBooleanPref(kNtpDailyWallpaperPref, false);
+  registry->RegisterStringPref(kNtpDailyLastDatePref, std::string());
+  registry->RegisterStringPref(kNtpConfigJsonPref, "{}");
+  registry->RegisterStringPref(kNtpSitesJsonPref, std::string());
+  registry->RegisterStringPref(kNtpPendingActionJsonPref, std::string());
 }
 
 bool AmbientEffectsEnabled() {

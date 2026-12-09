@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 3bf46e7c9929f..393f17185710f 100644
+index 3bf46e7c9929f..2e259e0ee2b34 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -312,10 +312,6 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
@@ -27,7 +27,22 @@ index 3bf46e7c9929f..393f17185710f 100644
  
    html_source->AddString("managementPage",
                           GetDeviceManagedUiHelpLabel(profile));
-@@ -1240,6 +1243,9 @@ void AddResetStrings(content::WebUIDataSource* html_source, Profile* profile) {
+@@ -528,10 +531,14 @@ void AddAiStrings(content::WebUIDataSource* html_source) {
+ #endif
+   };
+   html_source->AddLocalizedStrings(kLocalizedStrings);
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   html_source->AddLocalizedString("aiPageTitle",
+                                   features::IsWebuiRefresh2026Enabled()
+                                       ? IDS_SETTINGS_AI_PAGE_TITLE
+                                       : IDS_SETTINGS_AI_INNOVATIONS_PAGE_TITLE);
++#else
++  html_source->AddString("aiPageTitle", "Browseokay AI");
++#endif
+   html_source->AddLocalizedString(
+       "aiSuggestionsConsider1",
+       contextual_cueing::kUsePrivateAi.Get()
+@@ -1240,6 +1247,9 @@ void AddResetStrings(content::WebUIDataSource* html_source, Profile* profile) {
  
  #if !BUILDFLAG(IS_CHROMEOS)
  void AddImportDataStrings(content::WebUIDataSource* html_source) {
@@ -37,7 +52,7 @@ index 3bf46e7c9929f..393f17185710f 100644
    static constexpr webui::LocalizedString kLocalizedStrings[] = {
        {"importTitle", IDS_SETTINGS_IMPORT_SETTINGS_TITLE},
        {"importFromLabel", IDS_SETTINGS_IMPORT_FROM_LABEL},
-@@ -1257,6 +1263,10 @@ void AddImportDataStrings(content::WebUIDataSource* html_source) {
+@@ -1257,6 +1267,10 @@ void AddImportDataStrings(content::WebUIDataSource* html_source) {
        {"importSuccess", IDS_SETTINGS_IMPORT_SUCCESS},
    };
    html_source->AddLocalizedStrings(kLocalizedStrings);
@@ -48,7 +63,7 @@ index 3bf46e7c9929f..393f17185710f 100644
  }
  #endif
  
-@@ -2525,6 +2535,15 @@ void AddPeopleStrings(content::WebUIDataSource* html_source, Profile* profile) {
+@@ -2525,6 +2539,15 @@ void AddPeopleStrings(content::WebUIDataSource* html_source, Profile* profile) {
         IDS_SETTINGS_SYNC_DISCONNECT_DELETE_PROFILE_WARNING_WITHOUT_COUNTS},
    };
    html_source->AddLocalizedStrings(kLocalizedStrings);
@@ -64,7 +79,7 @@ index 3bf46e7c9929f..393f17185710f 100644
  
  #if !BUILDFLAG(IS_CHROMEOS)
    html_source->AddLocalizedString(
-@@ -4441,11 +4460,27 @@ void AddSiteDataPageStrings(content::WebUIDataSource* html_source,
+@@ -4441,11 +4464,27 @@ void AddSiteDataPageStrings(content::WebUIDataSource* html_source,
  
  #if !BUILDFLAG(IS_CHROMEOS)
  void AddSystemStrings(content::WebUIDataSource* html_source) {
@@ -92,7 +107,7 @@ index 3bf46e7c9929f..393f17185710f 100644
        {"hardwareAccelerationLabel",
         IDS_SETTINGS_SYSTEM_HARDWARE_ACCELERATION_LABEL},
  #if BUILDFLAG(IS_WIN)
-@@ -4458,6 +4493,37 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
+@@ -4458,6 +4497,37 @@ void AddSystemStrings(content::WebUIDataSource* html_source) {
  #endif  // BUILDFLAG(IS_WIN) && BUILDFLAG(GOOGLE_CHROME_BRANDING)
    };
    html_source->AddLocalizedStrings(kLocalizedStrings);

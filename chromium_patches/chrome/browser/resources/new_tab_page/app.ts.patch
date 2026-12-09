@@ -1,0 +1,383 @@
+diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
+index 99af7f1aa2ef3..307ca72f08d15 100644
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++import './browseokay_sites_grid.js';
+ import './logo.js';
+ import './ntp_composebox.js';
+ import './ntp_searchbox.js';
+@@ -10,6 +11,7 @@ import 'chrome://new-tab-page/shared/customize_buttons/customize_buttons.js';
+ import 'chrome://resources/cr_components/composebox/threads_rail.js';
+ import 'chrome://resources/cr_components/composebox/composebox_voice_search.js';
+ import 'chrome://resources/cr_components/search/animated_glow.js';
++import 'chrome://resources/cr_elements/cr_auto_img/cr_auto_img.js';
+ 
+ import {SearchboxBrowserProxy} from '//resources/cr_components/searchbox/searchbox_browser_proxy.js';
+ import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
+@@ -41,6 +43,9 @@ import {ActionChipsRetrievalState} from './action_chips/action_chips.js';
+ import {getCss} from './app.css.js';
+ import {getHtml} from './app.html.js';
+ import {BackgroundManager} from './background_manager.js';
++import type {BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySite, BrowseokayWallpaperItem} from './browseokay_ntp_shared.js';
++import {DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, getBrowseokayNtpState, listenBrowseokayNtpState, mergeBoConfig, openBrowseokayCustomize, saveBrowseokayNtpState, toWebUiImageUrl} from './browseokay_ntp_shared.js';
++import type {BrowseokaySitesGridElement} from './browseokay_sites_grid.js';
+ import type {CustomizeButtonsDocumentCallbackRouter, CustomizeButtonsHandlerRemote} from './customize_buttons.mojom-webui.js';
+ import {SidePanelOpenTrigger} from './customize_buttons.mojom-webui.js';
+ import {CustomizeButtonsProxy} from './customize_buttons_proxy.js';
+@@ -371,6 +376,20 @@ export class AppElement extends AppElementBase {
+       energyEffectAnimationEnabled_: {type: Boolean, reflect: true},
+       energyEffectVariant_: {type: String, reflect: true},
+       showCustomizeButton_: {type: Boolean},
++
++      hasBrowseokayWallpaper: {type: Boolean, reflect: true},
++      browseokayWallpaperDark: {type: Boolean, reflect: true},
++      boWallpaper_: {type: Object},
++      boDim_: {type: Number},
++      boBlur_: {type: Number},
++      boDailyWallpaper_: {type: Boolean},
++      boConfig_: {type: Object},
++      boSites_: {type: Array},
++      boTimeText_: {type: String},
++      boDateText_: {type: String},
++      boContextMenuOpen_: {type: Boolean},
++      boContextMenuX_: {type: Number},
++      boContextMenuY_: {type: Number},
+     };
+   }
+ 
+@@ -498,6 +517,22 @@ export class AppElement extends AppElementBase {
+   protected contextMenuAnimationLimitingEnabled_: boolean =
+       loadTimeData.getBoolean('contextMenuAnimationLimitingEnabled');
+   protected accessor searchboxCallbackRouter_: SearchboxPageCallbackRouter;
++  accessor hasBrowseokayWallpaper: boolean = false;
++  accessor browseokayWallpaperDark: boolean = false;
++  protected accessor boWallpaper_: BrowseokayWallpaperItem|null = null;
++  protected accessor boDim_: number = 18;
++  protected accessor boBlur_: number = 0;
++  protected accessor boDailyWallpaper_: boolean = false;
++  protected accessor boConfig_: BrowseokayNtpConfig = DEFAULT_BO_CONFIG;
++  protected accessor boSites_: BrowseokaySite[] = DEFAULT_BO_SITES;
++  protected accessor boTimeText_: string = '';
++  protected accessor boDateText_: string = '';
++  protected accessor boContextMenuOpen_: boolean = false;
++  protected accessor boContextMenuX_: number = 0;
++  protected accessor boContextMenuY_: number = 0;
++  private boClockTimer_: number|null = null;
++  private boUnlistenState_: (() => void)|null = null;
++  private boLastSitesJson_: string = '';
+ 
+   private voiceSearchActivatedByKeyboard_: boolean = false;
+   private accessor selectedCustomizeDialogPage_: string|null = null;
+@@ -694,10 +729,27 @@ export class AppElement extends AppElementBase {
+     }
+ 
+     this.initializeContextMenuAnimationState_();
++    this.updateBrowseokayClock_();
++    this.boClockTimer_ = window.setInterval(() => {
++      this.updateBrowseokayClock_();
++    }, 15000);
++    this.eventTracker_.add(
++        this, 'contextmenu', this.onHostContextMenu_.bind(this));
++    this.boUnlistenState_ = listenBrowseokayNtpState(
++        (state: BrowseokayNtpState) => this.applyBrowseokayState_(state));
++    void this.loadBrowseokayNtpState_();
+   }
+ 
+   override disconnectedCallback() {
+     super.disconnectedCallback();
++    if (this.boClockTimer_ !== null) {
++      window.clearInterval(this.boClockTimer_);
++      this.boClockTimer_ = null;
++    }
++    if (this.boUnlistenState_) {
++      this.boUnlistenState_();
++      this.boUnlistenState_ = null;
++    }
+     realboxCanShowSecondarySideMediaQueryList.removeEventListener(
+         'change', this.onRealboxCanShowSecondarySideChanged_);
+ 
+@@ -732,6 +784,9 @@ export class AppElement extends AppElementBase {
+       this.colorSourceIsBaseline = this.computeColorSourceIsBaseline();
+       this.logoColor_ = this.computeLogoColor_();
+       this.singleColoredLogo_ = this.computeSingleColoredLogo_();
++    } else if (changedPrivateProperties.has('browseokayWallpaperDark')) {
++      this.logoColor_ = this.computeLogoColor_();
++      this.singleColoredLogo_ = this.computeSingleColoredLogo_();
+     }
+ 
+     // theme_, showLensUploadDialog_
+@@ -853,7 +908,9 @@ export class AppElement extends AppElementBase {
+ 
+     if (changedPrivateProperties.has('oneGoogleBarLoaded_') ||
+         changedPrivateProperties.has('theme_') ||
+-        changedPrivateProperties.has('showComposebox_')) {
++        changedPrivateProperties.has('showComposebox_') ||
++        changedPrivateProperties.has('browseokayWallpaperDark') ||
++        changedPrivateProperties.has('hasBrowseokayWallpaper')) {
+       this.updateOneGoogleBarAppearance_();
+     }
+ 
+@@ -902,15 +959,20 @@ export class AppElement extends AppElementBase {
+ 
+   // Called to update the OGB of relevant NTP state changes.
+   private updateOneGoogleBarAppearance_() {
+-    if (this.oneGoogleBarLoaded_) {
+-      const isNtpDarkTheme =
+-          this.theme_ && (!!this.theme_.backgroundImage || this.theme_.isDark);
+-      $$<IframeElement>(this, '#oneGoogleBar')!.postMessage({
+-        type: 'updateAppearance',
+-        // We should be using a light OGB for dark themes and vice versa.
+-        applyLightTheme: isNtpDarkTheme,
+-      });
++    if (!this.oneGoogleBarLoaded_) {
++      return;
++    }
++    const oneGoogleBar = $$<IframeElement>(this, '#oneGoogleBar');
++    if (!oneGoogleBar) {
++      return;
+     }
++    const isNtpDarkTheme = this.browseokayWallpaperDark ||
++        (!!this.theme_ && (!!this.theme_.backgroundImage || this.theme_.isDark));
++    oneGoogleBar.postMessage({
++      type: 'updateAppearance',
++      // We should be using a light OGB for dark themes and vice versa.
++      applyLightTheme: isNtpDarkTheme,
++    });
+   }
+ 
+   private computeShowCustomizeChromeText_(): boolean {
+@@ -960,7 +1022,8 @@ export class AppElement extends AppElementBase {
+   }
+ 
+   private maybeRegisterCustomizeButtonHelpBubble_(): boolean {
+-    if (this.showCustomizeButton_ && !this.isFooterVisible_) {
++    if (this.showCustomizeButton_ && !this.isFooterVisible_ &&
++        this.shadowRoot.querySelector('ntp-customize-buttons')) {
+       this.registerHelpBubble(
+           CUSTOMIZE_CHROME_BUTTON_ELEMENT_ID,
+           ['ntp-customize-buttons', '#customizeButton'], {fixed: true});
+@@ -1300,6 +1363,12 @@ export class AppElement extends AppElementBase {
+     // <if expr="is_macosx">
+     ctrlKeyPressed = ctrlKeyPressed || e.metaKey;
+     // </if>
++    if (e.key === 'Escape') {
++      this.boContextMenuOpen_ = false;
++      this.shadowRoot
++          .querySelector<BrowseokaySitesGridElement>('#browseokaySitesGrid')
++          ?.exitEditMode();
++    }
+     if (e.key === 'Escape' && this.showComposebox_) {
+       const composebox =
+           this.shadowRoot.querySelector<NtpComposeboxElement>('#composebox');
+@@ -1397,6 +1466,9 @@ export class AppElement extends AppElementBase {
+   }
+ 
+   private computeLogoColor_(): SkColor|null {
++    if (this.browseokayWallpaperDark) {
++      return hexColorToSkColor('#ffffff');
++    }
+     if (!this.theme_) {
+       return null;
+     }
+@@ -1406,6 +1478,9 @@ export class AppElement extends AppElementBase {
+   }
+ 
+   private computeSingleColoredLogo_(): boolean {
++    if (this.browseokayWallpaperDark) {
++      return true;
++    }
+     return !!this.theme_ && (!!this.theme_.logoColor || this.theme_.isDark);
+   }
+ 
+@@ -1615,6 +1690,16 @@ export class AppElement extends AppElementBase {
+   }
+ 
+   private onWindowClick_(e: Event) {
++    const path = e.composedPath();
++    const ctxMenu = this.shadowRoot.querySelector('#boContextMenu');
++    if (this.boContextMenuOpen_ && (!ctxMenu || !path.includes(ctxMenu))) {
++      this.boContextMenuOpen_ = false;
++    }
++    const grid = this.shadowRoot.querySelector<BrowseokaySitesGridElement>(
++        '#browseokaySitesGrid');
++    if (grid && !path.includes(grid)) {
++      grid.exitEditMode();
++    }
+     if (this.ntpRealboxNextEnabled_) {
+       const searchbox = this.shadowRoot.querySelector('ntp-searchbox');
+       const isClickOnBubble = e.composedPath().some(
+@@ -1865,6 +1950,170 @@ export class AppElement extends AppElementBase {
+   private hasRealboxOverride(action?: FuseboxAction): boolean {
+     return !!action && action?.searchboxOverride === SearchboxOverride.kRealbox;
+   }
++
++  private updateBrowseokayClock_() {
++    const now = new Date();
++    const hh = String(now.getHours()).padStart(2, '0');
++    const mm = String(now.getMinutes()).padStart(2, '0');
++    this.boTimeText_ = `${hh}:${mm}`;
++    const hour = now.getHours();
++    let greeting = '夜深了';
++    if (hour >= 5 && hour < 12) {
++      greeting = '早上好';
++    } else if (hour >= 12 && hour < 18) {
++      greeting = '下午好';
++    } else if (hour >= 18 && hour < 23) {
++      greeting = '晚上好';
++    }
++    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五',
++                      '星期六'];
++    this.boDateText_ = `${greeting} · ${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
++  }
++
++  private syncBrowseokayHostFlags_() {
++    this.hasBrowseokayWallpaper = this.boWallpaper_ !== null;
++    if (!this.boWallpaper_) {
++      this.browseokayWallpaperDark = false;
++      return;
++    }
++    this.browseokayWallpaperDark =
++        this.boWallpaper_.tone === 'dark' || this.boDim_ >= 35;
++  }
++
++  private getTodayYmd_(): string {
++    const now = new Date();
++    const y = now.getFullYear();
++    const m = String(now.getMonth() + 1).padStart(2, '0');
++    const d = String(now.getDate()).padStart(2, '0');
++    return `${y}-${m}-${d}`;
++  }
++
++  private applyBrowseokayState_(state: BrowseokayNtpState) {
++    this.boWallpaper_ = state.wallpaper || null;
++    this.boDim_ = typeof state.dim === 'number' ? state.dim : 18;
++    this.boBlur_ = typeof state.blur === 'number' ? state.blur : 0;
++    this.boDailyWallpaper_ = state.dailyWallpaper;
++    this.boConfig_ = mergeBoConfig(state.config);
++    if (!this.boConfig_.showOneGoogleBar) {
++      this.oneGoogleBarLoaded_ = false;
++    }
++    const nextSites = (Array.isArray(state.sites) && state.sites.length > 0)
++        ? state.sites
++        : DEFAULT_BO_SITES;
++    const nextSitesJson = JSON.stringify(nextSites);
++    if (this.boLastSitesJson_ && nextSitesJson !== this.boLastSitesJson_) {
++      (this.shadowRoot.querySelector('#browseokaySitesGrid') as
++           {exitEditMode?: () => void} | null)?.exitEditMode?.();
++    }
++    this.boLastSitesJson_ = nextSitesJson;
++    this.boSites_ = nextSites;
++    this.syncBrowseokayHostFlags_();
++  }
++
++  private async loadBrowseokayNtpState_() {
++    try {
++      const state = await getBrowseokayNtpState();
++      this.applyBrowseokayState_(state);
++
++      const today = this.getTodayYmd_();
++      if (this.boDailyWallpaper_ && state.dailyLastDate !== today) {
++        const res = await fetchBrowseokayDailyWallpaper();
++        if (res.ok && res.data?.item) {
++          this.boWallpaper_ = res.data.item;
++          this.syncBrowseokayHostFlags_();
++          await saveBrowseokayNtpState({
++            wallpaper: this.boWallpaper_,
++            dailyLastDate: today,
++          });
++        }
++      }
++    } catch {
++      // Ignore handler unavailable in non-Chrome unit test contexts.
++    }
++  }
++
++  protected getBrowseokayWallpaperImgSrc_(): string {
++    return toWebUiImageUrl(this.boWallpaper_?.url);
++  }
++
++  protected getSearchboxContainerStyle_(): string {
++    const widthPx =
++        Math.round(561 * ((this.boConfig_.searchSize || 60) / 60));
++    const clampedWidth = `min(92vw, ${Math.max(320, Math.min(760, widthPx))}px)`;
++    const radius = `${this.boConfig_.searchRadius ?? 28}px`;
++    const alpha = ((this.boConfig_.searchOpacity ?? 94) / 100).toFixed(2);
++    const bg = this.hasBrowseokayWallpaper
++        ? (this.isThemeDark_()
++               ? `rgba(28, 28, 32, ${alpha})`
++               : `rgba(255, 255, 255, ${alpha})`)
++        : '';
++    const parts = [
++      `--ntp-search-box-width: ${clampedWidth}`,
++      `--cr-searchbox-min-width: ${clampedWidth}`,
++      `--cr-searchbox-border-radius: ${radius}`,
++    ];
++    if (bg) {
++      parts.push(`--color-searchbox-background: ${bg}`);
++    }
++    return parts.join('; ');
++  }
++
++  protected async onBrowseokayPickRandomClick_() {
++    try {
++      const res = await fetchBrowseokayRandomWallpaper();
++      if (res.ok && res.data?.item) {
++        this.boWallpaper_ = res.data.item;
++        this.syncBrowseokayHostFlags_();
++        await saveBrowseokayNtpState({wallpaper: this.boWallpaper_});
++      }
++    } catch {
++      // Ignore network failure gracefully.
++    }
++  }
++
++  private onHostContextMenu_(e: MouseEvent) {
++    const path = e.composedPath();
++    const grid = this.shadowRoot.querySelector('#browseokaySitesGrid');
++    const searchbox = this.shadowRoot.querySelector('#searchboxContainer');
++    const modules = this.shadowRoot.querySelector('#modules');
++    if ((grid && path.includes(grid)) ||
++        (searchbox && path.includes(searchbox)) ||
++        (modules && path.includes(modules))) {
++      return;
++    }
++    e.preventDefault();
++    this.boContextMenuX_ =
++        Math.min(e.clientX, Math.max(8, window.innerWidth - 168));
++    this.boContextMenuY_ =
++        Math.min(e.clientY, Math.max(8, window.innerHeight - 96));
++    this.boContextMenuOpen_ = true;
++  }
++
++  protected onBoContextCustomizeClick_() {
++    this.boContextMenuOpen_ = false;
++    void openBrowseokayCustomize({action: 'overview'});
++  }
++
++  protected onBoContextRandomClick_() {
++    this.boContextMenuOpen_ = false;
++    void this.onBrowseokayPickRandomClick_();
++  }
++
++  protected onBoEditSite_(e: CustomEvent<{index: number}>) {
++    void openBrowseokayCustomize({action: 'edit-site', index: e.detail.index});
++  }
++
++  protected onBoAddSite_() {
++    void openBrowseokayCustomize({action: 'add-site', index: -1});
++  }
++
++  protected onBoRemoveSite_(e: CustomEvent<{index: number}>) {
++    const idx = e.detail.index;
++    const nextSites = this.boSites_.filter((_, i) => i !== idx);
++    this.boLastSitesJson_ = JSON.stringify(nextSites);
++    this.boSites_ = nextSites;
++    void saveBrowseokayNtpState({sites: nextSites});
++  }
+ }
+ 
+ declare global {

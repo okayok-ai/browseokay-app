@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 61c244e9dba8a..1fc235ed576ed 100644
+index 61c244e9dba8a..0bc09d3011859 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -20,8 +20,13 @@
@@ -16,7 +16,33 @@ index 61c244e9dba8a..1fc235ed576ed 100644
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
  #include "chrome/browser/contextual_cueing/contextual_cueing_controller.h"
  #include "chrome/browser/contextual_cueing/features.h"
-@@ -2246,6 +2251,161 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -438,6 +443,14 @@ void BrowserActions::InitializeSidePanelActions() {
+                                                         : kReadingListOldIcon,
+                       kActionSidePanelShowReadingList, bwi, true)
+           .Build());
++  root_action_item_->AddChild(
++      SidePanelAction(SidePanelEntryId::kBrowseokayAi, IDS_READ_LATER_TITLE,
++                      IDS_READ_LATER_TITLE, vector_icons::kChatSparkIcon,
++                      kActionSidePanelShowBrowseokayAi, bwi,
++                      /*is_pinnable=*/true)
++          .SetText(u"Browseokay AI")
++          .SetTooltipText(u"Browseokay AI")
++          .Build());
+   root_action_item_->AddChild(
+       SidePanelAction(SidePanelEntryId::kAboutThisSite,
+                       IDS_PAGE_INFO_ABOUT_THIS_PAGE_TITLE,
+@@ -452,7 +465,9 @@ void BrowserActions::InitializeSidePanelActions() {
+                       features::IsRoundedIconsEnabled()
+                           ? kEditIcon
+                           : vector_icons::kEditChromeRefreshOldIcon,
+-                      kActionSidePanelShowCustomizeChrome, bwi, false)
++                      kActionSidePanelShowCustomizeChrome, bwi, true)
++          .SetText(u"自定义 Browseokay")
++          .SetTooltipText(u"自定义 Browseokay")
+           .Build());
+   root_action_item_->AddChild(
+       SidePanelAction(SidePanelEntryId::kShoppingInsights,
+@@ -2246,6 +2261,161 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
                ui::kColorIcon))
            .SetAccelerator(GetAcceleratorForCommandId(IDC_NEW_WINDOW))
            .Build());

@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/side_panel/side_panel_entry_id.h b/chrome/browser/ui/side_panel/side_panel_entry_id.h
+index 534627028f59e..e17a80a99eb08 100644
+--- a/chrome/browser/ui/side_panel/side_panel_entry_id.h
++++ b/chrome/browser/ui/side_panel/side_panel_entry_id.h
+@@ -20,6 +20,7 @@
+   /* Global Entries */                                                        \
+   V(kReadingList, kActionSidePanelShowReadingList, "ReadingList")             \
+   V(kBookmarks, kActionSidePanelShowBookmarks, "Bookmarks")                   \
++  V(kBrowseokayAi, kActionSidePanelShowBrowseokayAi, "BrowseokayAi")          \
+   V(kHistoryClusters, kActionSidePanelShowHistoryCluster, "HistoryClusters")  \
+   V(kHistory, kActionSidePanelShowHistory, "History")                         \
+   V(kReadAnything, kActionSidePanelShowReadAnything, "ReadAnything")          \

@@ -1,8 +1,24 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 56b674218c55e..1ae6195c43241 100644
+index 56b674218c55e..3641c2540ba43 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
-@@ -639,10 +639,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+@@ -63,6 +63,7 @@
+ #include "chrome/browser/ui/webui/settings/accessibility_main_handler.h"
+ #include "chrome/browser/ui/webui/settings/appearance_handler.h"
+ #include "chrome/browser/ui/webui/settings/browser_lifetime_handler.h"
++#include "chrome/browser/ui/webui/settings/browseokay_ai_handler.h"
+ #include "chrome/browser/ui/webui/settings/dictation_handler.h"
+ #include "chrome/browser/ui/webui/settings/downloads_handler.h"
+ #include "chrome/browser/ui/webui/settings/font_handler.h"
+@@ -250,6 +251,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+                                                      features::kAXTreeFixing));
+ 
+   AddSettingsPageUIHandler(std::make_unique<AccessibilityMainHandler>());
++  AddSettingsPageUIHandler(std::make_unique<BrowseokayAiHandler>());
+   AddSettingsPageUIHandler(std::make_unique<BrowserLifetimeHandler>());
+   AddSettingsPageUIHandler(
+       std::make_unique<ClearBrowsingDataHandler>(web_ui, profile));
+@@ -639,10 +641,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
  
    // Show the AI features section in the AI page if any of the AI features are
    // enabled.
@@ -13,7 +29,7 @@ index 56b674218c55e..1ae6195c43241 100644
    }
  
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
-@@ -652,17 +650,13 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+@@ -652,17 +652,13 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
    bool show_on_device_ai_settings =
        base::FeatureList::IsEnabled(features::kShowOnDeviceAiSettings);
    html_source->AddBoolean("showOnDeviceAiSettings", show_on_device_ai_settings);
@@ -28,17 +44,18 @@ index 56b674218c55e..1ae6195c43241 100644
 -                              enable_ai_mode_search || show_geic_section);
 -  html_source->AddBoolean("showAiPageAiFeatureSection",
 -                          show_ai_features_section);
-+  html_source->AddBoolean("showAiPage", false);
-+  html_source->AddBoolean("showAiPageAiFeatureSection", false);
++  html_source->AddBoolean("showAiPage", true);
++  html_source->AddBoolean("showAiPageAiFeatureSection", true);
  
    html_source->AddBoolean("replaceSyncPromosWithSignInPromos",
                            syncer::IsReplaceSyncPromosWithSignInPromosEnabled());
-@@ -916,7 +910,7 @@ void SettingsUI::UpdateShowGlicState() {
+@@ -915,9 +911,6 @@ void SettingsUI::UpdateShowGlicState() {
+   base::DictValue update;
    update.Set("showGlicSettings", show_glic);
    update.Set("glicDisallowedByAdmin", enablement.DisallowedByAdmin());
-   if (show_glic) {
+-  if (show_glic) {
 -    update.Set("showAiPage", true);
-+    update.Set("showAiPage", false);
-   }
+-  }
  
    content::WebUIDataSource::Update(
+       web_ui()->GetWebContents()->GetBrowserContext(),

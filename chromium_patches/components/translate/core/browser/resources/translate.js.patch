@@ -1,5 +1,5 @@
 diff --git a/components/translate/core/browser/resources/translate.js b/components/translate/core/browser/resources/translate.js
-index 71381eaec140b..2810658b59dc4 100644
+index 71381eaec140b..09b5a7755e336 100644
 --- a/components/translate/core/browser/resources/translate.js
 +++ b/components/translate/core/browser/resources/translate.js
 @@ -1,37 +1,13 @@
@@ -45,7 +45,7 @@ index 71381eaec140b..2810658b59dc4 100644
    const ERROR = {
      'NONE': 0,
      'INITIALIZATION_ERROR': 2,
-@@ -43,396 +19,1179 @@ cr.googleTranslate = (function() {
+@@ -43,396 +19,1544 @@ cr.googleTranslate = (function() {
      'SCRIPT_LOAD_ERROR': 10,
    };
  
@@ -85,12 +85,25 @@ index 71381eaec140b..2810658b59dc4 100644
 +
 +  const TRANSLATABLE_ATTRS = ['placeholder', 'title'];
 +
-+  const MAX_BATCH_ITEMS = 32;
-+  const MAX_BATCH_CHARS = 5000;
-+  const MAX_CONCURRENCY = 4;
-+  const MAX_BLOCK_SERIALIZED_CHARS = 1200;
-+  const MAX_BLOCK_INLINE_TAGS = 12;
-+  const VIEWPORT_MARGIN_PX = 450;
++  const MAX_FIRST_BATCH_ITEMS = 4;
++  const MAX_BATCH_ITEMS = 16;
++  const MAX_BATCH_CHARS = 2200;
++  const MAX_BG_BATCH_ITEMS = 32;
++  const MAX_BG_BATCH_CHARS = 4800;
++  const MAX_HIGH_CONCURRENCY = 5;
++  const MAX_BG_CONCURRENCY = 5;
++  const MAX_TOTAL_CONCURRENCY = 8;
++  const MAX_BLOCK_SERIALIZED_CHARS = 2400;
++  const MAX_BLOCK_INLINE_TAGS = 32;
++  const SCREEN1_TOP_MARGIN_PX = 250;
++  const SCREEN1_BOTTOM_MARGIN_PX = 900;
++  const VIEWPORT_TOP_MARGIN_PX = 1200;
++  const VIEWPORT_BOTTOM_MARGIN_PX = 2600;
++  const BG_PREFETCH_ABOVE_PX = 2400;
++  const BG_PREFETCH_AHEAD_PX = 8000;
++  const BG_PREFETCH_MAX_WINDOW_UNITS = 240;
++  const SCROLL_THROTTLE_MS = 100;
++  const LAZY_DEBOUNCE_MS = 100;
  
 -  /**
 -   * Counts how many times the checkLibReady function is called. The function
@@ -138,13 +151,18 @@ index 71381eaec140b..2810658b59dc4 100644
 +
 +  let activeSourceLang = 'auto';
 +  let activeTargetLang = '';
++  let pageSessionId = '';
 +  let billingStopReason = null;
 +  let isApplyingDom = false;
 +
 +  let activeControllers = [];
 +  let intersectionObserver = null;
++  let scrollListener = null;
++  let scrollThrottleTimer = null;
 +  let mutationTimer = null;
 +  let lazyTimer = null;
++  let bgPrefetchTimer = null;
++  let initialBatchDone = false;
 +  let lazyPendingUnits = [];
 +
 +  const observers = [];
@@ -160,20 +178,100 @@ index 71381eaec140b..2810658b59dc4 100644
 +  const appliedBlockText = new WeakMap();// Element -> string
 +  const appliedAttr = new WeakMap();     // Element -> Map<attrName, string>
 +  let trackedNodes = new WeakSet();      // Node already queued/observed in current gen
-+  const observerUnitMap = new WeakMap(); // Element -> unit
++  let fallbackAttemptedBlocks = new WeakSet();
++  const observerUnitMap = new WeakMap(); // Element -> unit[]
 +
-+  // Per-translation session deduplication cache: sourceString -> translatedString.
-+  const translationCache = new Map();
++  // Per-translation session deduplication cache and priority scheduler state.
++  const translationCache = new Map();    // trimmedSource -> translated
++  const unitWaiters = new Map();         // trimmedSource -> Set<unit>
++  const inFlightKeys = new Set();        // trimmedSource currently over network
++  const highKeySet = new Set();
++  let highKeyQueue = [];
++  const bgKeySet = new Set();
++  let bgKeyQueue = [];
++  const offscreenUnits = new Set();
++  let activeHighWorkers = 0;
++  let activeBgWorkers = 0;
++  let hasDispatchedFirstBatch = false;
++  let initialResolve = null;
 +
 +  function getAuthToken() {
 +    return (typeof __browseokayAuthToken === 'string') ? __browseokayAuthToken : '';
 +  }
 +
-+  function removeNoticeToast() {
-+    const existing = document.getElementById('__browseokay_translate_notice__');
-+    if (existing) {
-+      existing.remove();
++  function newPageSessionId() {
++    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
++      return crypto.randomUUID();
 +    }
++    return 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
++  }
++
++  function getEndpointUrl() {
++    const base = (typeof securityOrigin === 'string' && securityOrigin)
++      ? securityOrigin
++      : 'https://api.browseokay.okayok.ai/';
++    return base.replace(/\/+$/, '') + '/v1/translate';
++  }
++
++  function isSkippedElement(el) {
++    let cur = el;
++    while (cur && cur.nodeType === Node.ELEMENT_NODE) {
++      if (cur.tagName && SKIP_TAGS.has(cur.tagName)) {
++        return true;
++      }
++      if (cur.isContentEditable ||
++          cur.getAttribute('translate') === 'no' ||
++          cur.classList?.contains('notranslate')) {
++        return true;
++      }
++      cur = cur.parentElement;
++    }
++    return false;
++  }
++
++  function isSelfSkipped(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return false;
++    }
++    return SKIP_TAGS.has(el.tagName) ||
++      el.isContentEditable ||
++      el.getAttribute('translate') === 'no' ||
++      el.classList?.contains('notranslate');
++  }
++
++  function isNonTranslatableText(raw) {
++    if (!raw) {
++      return true;
++    }
++    const trimmed = raw.trim();
++    if (!trimmed) {
++      return true;
++    }
++    // Pure numbers, punctuation, operators, symbols.
++    if (/^[\d\s.,:%+\-/*=_|~`^()[\]{}<>@#$&!?'"\\;]+$/.test(trimmed)) {
++      return true;
++    }
++    // Pure URL, email, or file name with common extension.
++    if (/^https?:\/\/\S+$/i.test(trimmed)) {
++      return true;
++    }
++    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
++      return true;
++    }
++    if (/^[\w\-. ()]+\.(pdf|png|jpe?g|gif|webp|svg|zip|tar|gz|dmg|pkg|exe|mp4|mov|mp3|wav|docx?|xlsx?|pptx?|csv|json|txt)$/i.test(trimmed)) {
++      return true;
++    }
++    // Pure git commit hash or lowercase code/path identifier (e.g. third_party, src/core/main).
++    if (/^[0-9a-f]{7,40}$/i.test(trimmed)) {
++      return true;
++    }
++    if (/^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+$/.test(trimmed)) {
++      return true;
++    }
++    if (/^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+$/.test(trimmed)) {
++      return true;
++    }
++    return false;
 +  }
  
 -  /**
@@ -205,122 +303,6 @@ index 71381eaec140b..2810658b59dc4 100644
 -      readyTime = performance.now();
 -      libReady = true;
 -      invokeReadyCallback();
-+  function showNoticeToast(message, ctaLabel, ctaUrl) {
-+    removeNoticeToast();
-+    const parent = document.body || document.documentElement;
-+    if (!parent) {
-       return;
-     }
--    if (checkReadyCount++ > 5) {
--      errorCode = ERROR['TRANSLATION_TIMEOUT'];
--      invokeReadyCallback();
-+    const host = document.createElement('div');
-+    host.id = '__browseokay_translate_notice__';
-+    host.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;';
-+    const root = host.attachShadow({ mode: 'open' });
-+    const style = document.createElement('style');
-+    style.textContent = `
-+      .toast { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #141416; color: #f4f4f5; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 10px; }
-+      .row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: 13px; line-height: 1.45; }
-+      .actions { display: flex; justify-content: flex-end; gap: 8px; }
-+      button { cursor: pointer; border-radius: 7px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.08); color: #f4f4f5; font-size: 12px; padding: 5px 10px; }
-+      .cta { background: #3b82f6; border-color: #2563eb; color: #fff; font-weight: 500; }
-+      .x { border: none; background: transparent; color: #a1a1aa; font-size: 16px; padding: 0; line-height: 1; }
-+    `;
-+    const toast = document.createElement('div');
-+    toast.className = 'toast';
-+    const row = document.createElement('div');
-+    row.className = 'row';
-+    const msgEl = document.createElement('span');
-+    msgEl.textContent = message;
-+    const xBtn = document.createElement('button');
-+    xBtn.className = 'x';
-+    xBtn.textContent = '×';
-+    xBtn.addEventListener('click', () => host.remove());
-+    row.appendChild(msgEl);
-+    row.appendChild(xBtn);
-+    const actions = document.createElement('div');
-+    actions.className = 'actions';
-+    if (ctaLabel && ctaUrl) {
-+      const ctaBtn = document.createElement('button');
-+      ctaBtn.className = 'cta';
-+      ctaBtn.textContent = ctaLabel;
-+      ctaBtn.addEventListener('click', () => {
-+        window.open(ctaUrl, '_blank', 'noopener');
-+      });
-+      actions.appendChild(ctaBtn);
-+    }
-+    const closeBtn = document.createElement('button');
-+    closeBtn.textContent = '\u5173\u95ed';
-+    closeBtn.addEventListener('click', () => host.remove());
-+    actions.appendChild(closeBtn);
-+    toast.appendChild(row);
-+    toast.appendChild(actions);
-+    root.appendChild(style);
-+    root.appendChild(toast);
-+    parent.appendChild(host);
-+  }
-+
-+  function getEndpointUrl() {
-+    const base = (typeof securityOrigin === 'string' && securityOrigin)
-+      ? securityOrigin
-+      : 'https://api.browseokay.okayok.ai/';
-+    return base.replace(/\/+$/, '') + '/v1/translate';
-+  }
-+
-+  function isSkippedElement(el) {
-+    let cur = el;
-+    while (cur && cur.nodeType === Node.ELEMENT_NODE) {
-+      if (cur.id === '__browseokay_translate_notice__' ||
-+          SKIP_TAGS.has(cur.tagName)) {
-+        return true;
-+      }
-+      if (cur.isContentEditable ||
-+          cur.getAttribute('translate') === 'no' ||
-+          cur.classList?.contains('notranslate')) {
-+        return true;
-+      }
-+      cur = cur.parentElement;
-+    }
-+    return false;
-+  }
-+
-+  function isSelfSkipped(el) {
-+    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
-+      return false;
-+    }
-+    return el.id === '__browseokay_translate_notice__' ||
-+      SKIP_TAGS.has(el.tagName) ||
-+      el.isContentEditable ||
-+      el.getAttribute('translate') === 'no' ||
-+      el.classList?.contains('notranslate');
-+  }
-+
-+  function isNonTranslatableText(raw) {
-+    if (!raw) {
-+      return true;
-+    }
-+    const trimmed = raw.trim();
-+    if (!trimmed) {
-+      return true;
-+    }
-+    // Pure numbers, punctuation, operators, symbols.
-+    if (/^[\d\s.,:%+\-/*=_|~`^()[\]{}<>@#$&!?'"\\;]+$/.test(trimmed)) {
-+      return true;
-+    }
-+    // Pure URL, email, or file name with common extension.
-+    if (/^https?:\/\/\S+$/i.test(trimmed)) {
-+      return true;
-+    }
-+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-+      return true;
-+    }
-+    if (/^[\w\-. ()]+\.(pdf|png|jpe?g|gif|webp|svg|zip|tar|gz|dmg|pkg|exe|mp4|mov|mp3|wav|docx?|xlsx?|pptx?|csv|json|txt)$/i.test(trimmed)) {
-+      return true;
-+    }
-+    return false;
-+  }
-+
 +  function escapeMicroHtmlText(str) {
 +    return str
 +      .replace(/&/g, '&amp;')
@@ -431,7 +413,9 @@ index 71381eaec140b..2810658b59dc4 100644
 +    if (blockSnapshots.has(blockEl)) {
        return;
      }
--    setTimeout(checkLibReady, 100);
+-    if (checkReadyCount++ > 5) {
+-      errorCode = ERROR['TRANSLATION_TIMEOUT'];
+-      invokeReadyCallback();
 +    const inlineChildren = new Map();
 +    const texts = new Map();
 +    function saveTexts(root) {
@@ -452,34 +436,8 @@ index 71381eaec140b..2810658b59dc4 100644
 +      inlineChildren,
 +      texts,
 +    });
-   }
- 
--  function onTranslateProgress(progress, opt_finished, opt_error) {
--    finished = opt_finished;
--    // opt_error can be 'undefined'.
--    if (typeof opt_error === 'boolean' && opt_error) {
--      // TODO(toyoshim): Remove boolean case once a server is updated.
--      errorCode = ERROR['TRANSLATION_ERROR'];
--      // We failed to translate, restore so the page is in a consistent state.
--      lib.restore();
--      invokeResultCallback();
--    } else if (typeof opt_error === 'number' && opt_error !== 0) {
--      errorCode = TRANSLATE_ERROR_TO_ERROR_CODE_MAP[opt_error];
--      lib.restore();
--      invokeResultCallback();
--    }
--    // Translate works differently depending on the prescence of the native
--    // IntersectionObserver APIs.
--    // If it is available, translate will occur incrementally as the user
--    // scrolls elements into view, and this method will be called continuously
--    // with |opt_finished| always set as true.
--    // On the other hand, if it is unavailable, the entire page will be
--    // translated at once in a piece meal manner, and this method may still be
--    // called several times, though only the last call will have |opt_finished|
--    // set as true.
--    if (finished) {
--      endTime = performance.now();
--      invokeResultCallback();
++  }
++
 +  function parseAndReconstruct(blockEl, translatedTrimmed, rawOriginal, inlineNodes, placeholders) {
 +    const tagRe = /<\/?(?:t|x)\d+\s*\/?>/g;
 +    const seenInline = new Set();
@@ -488,7 +446,7 @@ index 71381eaec140b..2810658b59dc4 100644
 +    childrenMap.set(blockEl, []);
 +    for (const el of inlineNodes) {
 +      childrenMap.set(el, []);
-     }
++    }
 +
 +    const stack = [{ el: blockEl, expectedIdx: -1 }];
 +    let lastIndex = 0;
@@ -534,9 +492,13 @@ index 71381eaec140b..2810658b59dc4 100644
 +    }
 +
 +    // Refuse structural mutation if the model dropped any interactive inline
-+    // element or placeholder (or left mismatched open tags).
++    // element or non-linebreak placeholder (or left mismatched open tags).
++    // Note: models legitimately omit responsive <br>/<wbr> tags in target languages.
++    const missingRequiredPlaceholder = placeholders.some(
++      (el, idx) => !seenPlaceholders.has(idx) && el.tagName !== 'BR' && el.tagName !== 'WBR'
++    );
 +    if (seenInline.size !== inlineNodes.length ||
-+        seenPlaceholders.size !== placeholders.length ||
++        missingRequiredPlaceholder ||
 +        stack.length !== 1) {
 +      return false;
 +    }
@@ -561,24 +523,16 @@ index 71381eaec140b..2810658b59dc4 100644
 +      appliedBlockText.set(blockEl, blockEl.textContent || '');
 +    });
 +    return true;
-   }
- 
--  function invokeReadyCallback() {
--    if (readyCallback) {
--      readyCallback();
--      readyCallback = null;
++  }
++
 +  function drainObserverRecords() {
 +    for (const obs of observers) {
 +      try {
 +        obs.takeRecords();
 +      } catch (_) {}
-     }
-   }
- 
--  function invokeResultCallback() {
--    if (resultCallback) {
--      resultCallback();
--      resultCallback = null;
++    }
++  }
++
 +  function withApplyingDom(fn) {
 +    const prev = isApplyingDom;
 +    isApplyingDom = true;
@@ -587,16 +541,14 @@ index 71381eaec140b..2810658b59dc4 100644
 +    } finally {
 +      drainObserverRecords();
 +      isApplyingDom = prev;
-     }
-   }
- 
--  window.addEventListener('pagehide', function(event) {
--    if (libReady && event.persisted) {
--      lib.restore();
++    }
++  }
++
 +  function collectElementAttrs(el, units) {
 +    if (!el || isSkippedElement(el)) {
-+      return;
-+    }
+       return;
+     }
+-    setTimeout(checkLibReady, 100);
 +    for (const attrName of TRANSLATABLE_ATTRS) {
 +      const val = el.getAttribute(attrName);
 +      if (val && !isNonTranslatableText(val)) {
@@ -618,8 +570,7 @@ index 71381eaec140b..2810658b59dc4 100644
 +          });
 +        }
 +      }
-     }
--  });
++    }
 +    if (el.tagName === 'INPUT') {
 +      const inputType = (el.getAttribute('type') || '').toLowerCase();
 +      if ((inputType === 'button' || inputType === 'submit') &&
@@ -643,17 +594,93 @@ index 71381eaec140b..2810658b59dc4 100644
 +        }
 +      }
 +    }
-+  }
+   }
  
--  // Public API.
--  return {
--    /**
--     * Setter for readyCallback. No op if already set.
--     * @param {function} callback The function to be invoked.
--     */
--    set readyCallback(callback) {
--      if (!readyCallback) {
--        readyCallback = callback;
+-  function onTranslateProgress(progress, opt_finished, opt_error) {
+-    finished = opt_finished;
+-    // opt_error can be 'undefined'.
+-    if (typeof opt_error === 'boolean' && opt_error) {
+-      // TODO(toyoshim): Remove boolean case once a server is updated.
+-      errorCode = ERROR['TRANSLATION_ERROR'];
+-      // We failed to translate, restore so the page is in a consistent state.
+-      lib.restore();
+-      invokeResultCallback();
+-    } else if (typeof opt_error === 'number' && opt_error !== 0) {
+-      errorCode = TRANSLATE_ERROR_TO_ERROR_CODE_MAP[opt_error];
+-      lib.restore();
+-      invokeResultCallback();
++  function isLinkListContainer(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return false;
+     }
+-    // Translate works differently depending on the prescence of the native
+-    // IntersectionObserver APIs.
+-    // If it is available, translate will occur incrementally as the user
+-    // scrolls elements into view, and this method will be called continuously
+-    // with |opt_finished| always set as true.
+-    // On the other hand, if it is unavailable, the entire page will be
+-    // translated at once in a piece meal manner, and this method may still be
+-    // called several times, though only the last call will have |opt_finished|
+-    // set as true.
+-    if (finished) {
+-      endTime = performance.now();
+-      invokeResultCallback();
++    const links = el.querySelectorAll ? el.querySelectorAll('a') : null;
++    if (!links || links.length < 3) {
++      return false;
+     }
++    for (let c = el.firstChild; c; c = c.nextSibling) {
++      if (c.nodeType === Node.TEXT_NODE) {
++        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.nodeValue || '')) {
++          return false;
++        }
++      } else if (c.nodeType === Node.ELEMENT_NODE && c.tagName !== 'A') {
++        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.textContent || '')) {
++          return false;
++        }
++      }
++    }
++    return true;
+   }
+ 
+-  function invokeReadyCallback() {
+-    if (readyCallback) {
+-      readyCallback();
+-      readyCallback = null;
++  function collectLeafTextUnits(rootEl) {
++    const leaves = [];
++    if (!rootEl) {
++      return leaves;
++    }
++    const w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
++    let n;
++    while ((n = w.nextNode())) {
++      const parentEl = n.parentElement;
++      if (!parentEl || isSkippedElement(parentEl) || isNonTranslatableText(n.nodeValue)) {
++        continue;
++      }
++      if (appliedText.get(n) === n.nodeValue) {
++        continue;
++      }
++      if (!textOriginals.has(n)) {
++        textOriginals.set(n, n.nodeValue);
++      }
++      const orig = textOriginals.get(n);
++      leaves.push({
++        kind: 'text',
++        node: n,
++        anchorEl: parentEl,
++        original: orig,
++        trimmed: orig.trim(),
++      });
+     }
++    return leaves;
+   }
+ 
+-  function invokeResultCallback() {
+-    if (resultCallback) {
+-      resultCallback();
+-      resultCallback = null;
 +  function collectUnitsFromRoot(root, units) {
 +    if (!root) {
 +      return;
@@ -663,16 +690,8 @@ index 71381eaec140b..2810658b59dc4 100644
 +      const node = queue.shift();
 +      if (!node) {
 +        continue;
-       }
--    },
- 
--    /**
--     * Setter for resultCallback. No op if already set.
--     * @param {function} callback The function to be invoked.
--     */
--    set resultCallback(callback) {
--      if (!resultCallback) {
--        resultCallback = callback;
++      }
++
 +      if (node.nodeType === Node.ELEMENT_NODE) {
 +        if (isSelfSkipped(node)) {
 +          continue;
@@ -689,7 +708,8 @@ index 71381eaec140b..2810658b59dc4 100644
 +        // Check if this element is an atomic inline-only block.
 +        if (node !== document.body &&
 +            node.parentNode &&
-+            hasOnlyInlineDescendants(node)) {
++            hasOnlyInlineDescendants(node) &&
++            !isLinkListContainer(node)) {
 +          // Skip if it already contains our translated block snapshot unchanged.
 +          const lastApplied = appliedBlockText.get(node);
 +          if (typeof lastApplied === 'string' && lastApplied === (node.textContent || '')) {
@@ -736,16 +756,8 @@ index 71381eaec140b..2810658b59dc4 100644
 +            continue;
 +          }
 +        }
-       }
--    },
- 
--    /**
--     * Setter for customJavaScriptLoader. No op if already set.
--     * @param {function(url: string): void} callback The function to be invoked.
--     */
--    set customJavaScriptLoader(callback) {
--      if (!customJavaScriptLoader) {
--        customJavaScriptLoader = callback;
++      }
++
 +      // Otherwise walk direct children (stray text nodes + child elements).
 +      for (let c = node.firstChild; c; c = c.nextSibling) {
 +        if (c.nodeType === Node.TEXT_NODE) {
@@ -773,20 +785,32 @@ index 71381eaec140b..2810658b59dc4 100644
 +        } else if (c.nodeType === Node.ELEMENT_NODE) {
 +          queue.push(c);
 +        }
-       }
--    },
-+    }
-+  }
-+
++      }
+     }
+   }
+ 
+-  window.addEventListener('pagehide', function(event) {
+-    if (libReady && event.persisted) {
+-      lib.restore();
 +  function preserveWhitespace(original, translated) {
 +    if (typeof translated !== 'string' || !translated.trim()) {
 +      return original;
-+    }
+     }
+-  });
 +    const leading = original.match(/^\s*/)?.[0] || '';
 +    const trailing = original.match(/\s*$/)?.[0] || '';
 +    return leading + translated.trim() + trailing;
 +  }
-+
+ 
+-  // Public API.
+-  return {
+-    /**
+-     * Setter for readyCallback. No op if already set.
+-     * @param {function} callback The function to be invoked.
+-     */
+-    set readyCallback(callback) {
+-      if (!readyCallback) {
+-        readyCallback = callback;
 +  function applyUnitTranslation(unit, translated) {
 +    if (typeof translated !== 'string' || !translated.trim()) {
 +      return;
@@ -800,7 +824,8 @@ index 71381eaec140b..2810658b59dc4 100644
 +    if (unit.kind === 'text') {
 +      if (!unit.node.isConnected) {
 +        return;
-+      }
+       }
+-    },
 +      const nextVal = preserveWhitespace(unit.original, translated);
 +      withApplyingDom(() => {
 +        unit.node.nodeValue = nextVal;
@@ -838,20 +863,42 @@ index 71381eaec140b..2810658b59dc4 100644
 +      for (const el of unit.placeholders) {
 +        if (!el.isConnected) return;
 +      }
-+      parseAndReconstruct(
++      const ok = parseAndReconstruct(
 +        unit.el,
 +        translated.trim(),
 +        unit.original,
 +        unit.inlineNodes,
 +        unit.placeholders
 +      );
++      if (!ok && !fallbackAttemptedBlocks.has(unit.el)) {
++        fallbackAttemptedBlocks.add(unit.el);
++        const leaves = collectLeafTextUnits(unit.el);
++        if (leaves.length > 0) {
++          enqueueUnits(leaves, 'high', generation);
++        }
++      }
 +    }
 +  }
-+
+ 
+-    /**
+-     * Setter for resultCallback. No op if already set.
+-     * @param {function} callback The function to be invoked.
+-     */
+-    set resultCallback(callback) {
+-      if (!resultCallback) {
+-        resultCallback = callback;
 +  function abortInflight() {
 +    if (intersectionObserver) {
 +      intersectionObserver.disconnect();
 +      intersectionObserver = null;
++    }
++    if (scrollListener) {
++      window.removeEventListener('scroll', scrollListener, { passive: true });
++      scrollListener = null;
++    }
++    if (scrollThrottleTimer !== null) {
++      clearTimeout(scrollThrottleTimer);
++      scrollThrottleTimer = null;
 +    }
 +    while (observers.length > 0) {
 +      const obs = observers.pop();
@@ -861,6 +908,7 @@ index 71381eaec140b..2810658b59dc4 100644
 +    }
 +    observedRoots = new WeakSet();
 +    trackedNodes = new WeakSet();
++    fallbackAttemptedBlocks = new WeakSet();
 +    pendingMutationRoots.clear();
 +    if (mutationTimer !== null) {
 +      clearTimeout(mutationTimer);
@@ -870,7 +918,27 @@ index 71381eaec140b..2810658b59dc4 100644
 +      clearTimeout(lazyTimer);
 +      lazyTimer = null;
 +    }
++    if (bgPrefetchTimer !== null) {
++      clearTimeout(bgPrefetchTimer);
++      bgPrefetchTimer = null;
++    }
 +    lazyPendingUnits = [];
++    highKeyQueue = [];
++    highKeySet.clear();
++    bgKeyQueue = [];
++    bgKeySet.clear();
++    offscreenUnits.clear();
++    inFlightKeys.clear();
++    unitWaiters.clear();
++    activeHighWorkers = 0;
++    activeBgWorkers = 0;
++    hasDispatchedFirstBatch = false;
++    initialBatchDone = false;
++    if (initialResolve) {
++      const r = initialResolve;
++      initialResolve = null;
++      r(0);
++    }
 +    for (const ctrl of activeControllers) {
 +      try {
 +        ctrl.abort();
@@ -879,39 +947,85 @@ index 71381eaec140b..2810658b59dc4 100644
 +    activeControllers = [];
 +  }
 +
-+  function buildBatchesForUniqueTexts(uniqueTexts) {
-+    const batches = [];
-+    let current = [];
++  function popNextBatch(queue, keySet, maxItems = MAX_BATCH_ITEMS, maxChars = MAX_BATCH_CHARS) {
++    const batch = [];
 +    let chars = 0;
-+    for (const text of uniqueTexts) {
-+      const len = text.length;
-+      if (current.length > 0 &&
-+          (current.length >= MAX_BATCH_ITEMS || chars + len > MAX_BATCH_CHARS)) {
-+        batches.push(current);
-+        current = [];
-+        chars = 0;
++    while (queue.length > 0) {
++      const key = queue[0];
++      if (!keySet.has(key) || inFlightKeys.has(key) || !unitWaiters.has(key)) {
++        queue.shift();
++        keySet.delete(key);
++        continue;
+       }
+-    },
++      const len = key.length;
++      if (batch.length > 0 &&
++          (batch.length >= maxItems || chars + len > maxChars)) {
++        break;
 +      }
-+      current.push(text);
++      queue.shift();
++      keySet.delete(key);
++      inFlightKeys.add(key);
++      batch.push(key);
 +      chars += len;
 +    }
-+    if (current.length > 0) {
-+      batches.push(current);
++    return batch;
++  }
+ 
+-    /**
+-     * Setter for customJavaScriptLoader. No op if already set.
+-     * @param {function(url: string): void} callback The function to be invoked.
+-     */
+-    set customJavaScriptLoader(callback) {
+-      if (!customJavaScriptLoader) {
+-        customJavaScriptLoader = callback;
++  function notifyKeyTranslated(key, translated) {
++    translationCache.set(key, translated);
++    const waiters = unitWaiters.get(key);
++    if (waiters) {
++      unitWaiters.delete(key);
++      for (const unit of waiters) {
++        applyUnitTranslation(unit, translated);
+       }
+-    },
 +    }
-+    return batches;
 +  }
 +
-+  async function translateBatchTexts(texts, sourceLang, targetLang, gen) {
++  function parseNDJSONLine(line, texts, onItem) {
++    const clean = line.trim();
++    if (!clean) return false;
++    try {
++      const obj = JSON.parse(clean);
++      if (!obj || typeof obj !== 'object') return false;
++      if (typeof obj.i === 'number' && typeof obj.t === 'string' && obj.t.trim()) {
++        const key = texts[obj.i];
++        if (typeof key === 'string') {
++          onItem(key, obj.t);
++          return true;
++        }
++      } else if (obj.done) {
++        if (typeof obj.detectedLang === 'string' && obj.detectedLang) {
++          detectedSourceLang = obj.detectedLang;
++        }
++      }
++    } catch (_) {}
++    return false;
++  }
+ 
+-    /**
+-     * Whether the library is ready.
+-     * The translate function should only be called when |libReady| is true.
+-     * @type {boolean}
+-     */
++  async function translateBatchTexts(texts, sourceLang, targetLang, gen, onItem) {
 +    if (billingStopReason || gen !== generation) {
 +      return false;
 +    }
 +    const token = getAuthToken();
 +    if (!token) {
 +      billingStopReason = 'auth';
-+      showNoticeToast(
-+        '\u767b\u5f55 Browseokay \u5373\u53ef\u4f7f\u7528 AI \u7f51\u9875\u7ffb\u8bd1\uff08\u65b0\u7528\u6237\u514d\u8d39\u9886 100 \u79ef\u5206\uff09\u3002',
-+        '\u767b\u5f55\u9886\u79ef\u5206',
-+        'https://browseokay.okayok.ai/login?source=browser'
-+      );
++      errorCode = ERROR['BAD_ORIGIN'];
++      finished = true;
 +      abortInflight();
 +      return false;
 +    }
@@ -923,7 +1037,11 @@ index 71381eaec140b..2810658b59dc4 100644
 +        from: sourceLang || 'auto',
 +        to: targetLang,
 +        texts,
++        stream: true,
 +      };
++      if (pageSessionId) {
++        payload.pageSessionId = pageSessionId;
++      }
 +      const titleCtx = (titleTarget || document.title || '').trim().slice(0, 160);
 +      if (titleCtx) {
 +        payload.pageTitle = titleCtx;
@@ -936,6 +1054,7 @@ index 71381eaec140b..2810658b59dc4 100644
 +        method: 'POST',
 +        headers: {
 +          'Content-Type': 'application/json',
++          'Accept': 'application/x-ndjson, application/json',
 +          'Authorization': 'Bearer ' + token,
 +        },
 +        credentials: 'omit',
@@ -945,34 +1064,50 @@ index 71381eaec140b..2810658b59dc4 100644
 +      if (!resp.ok) {
 +        if (resp.status === 401 && !billingStopReason) {
 +          billingStopReason = 'auth';
-+          let loginUrl = 'https://browseokay.okayok.ai/login?source=browser';
-+          try {
-+            const errJson = await resp.json();
-+            if (errJson?.loginUrl) loginUrl = errJson.loginUrl;
-+          } catch (_) {}
-+          showNoticeToast(
-+            '\u8bf7\u5148\u767b\u5f55 Browseokay \u8d26\u53f7\u4ee5\u4f7f\u7528 AI \u7ffb\u8bd1\uff08\u65b0\u7528\u6237\u9001 100 \u79ef\u5206\uff09\u3002',
-+            '\u53bb\u767b\u5f55',
-+            loginUrl
-+          );
++          errorCode = ERROR['BAD_ORIGIN'];
++          finished = true;
 +          abortInflight();
 +        } else if (resp.status === 402 && !billingStopReason) {
 +          billingStopReason = 'credits';
-+          let bal = 0;
-+          let topupUrl = 'https://browseokay.okayok.ai/settings/credits';
-+          try {
-+            const errJson = await resp.json();
-+            if (typeof errJson?.balance === 'number') bal = errJson.balance;
-+            if (errJson?.topupUrl) topupUrl = errJson.topupUrl;
-+          } catch (_) {}
-+          showNoticeToast(
-+            `\u5f53\u524d\u79ef\u5206\u4e0d\u8db3\uff08\u5269\u4f59 ${bal} \u79ef\u5206\uff09\uff0c\u65e0\u6cd5\u7ee7\u7eed AI \u7ffb\u8bd1\u3002`,
-+            '\u53bb\u5145\u503c\u79ef\u5206',
-+            topupUrl
-+          );
++          errorCode = ERROR['SCRIPT_LOAD_ERROR'];
++          finished = true;
 +          abortInflight();
 +        }
 +        return false;
++      }
++
++      const ct = (resp.headers.get('content-type') || '').toLowerCase();
++      if (ct.includes('application/x-ndjson') && resp.body && typeof resp.body.getReader === 'function') {
++        const reader = resp.body.getReader();
++        const decoder = new TextDecoder();
++        let buffer = '';
++        let gotAny = false;
++        while (true) {
++          const { value, done } = await reader.read();
++          if (gen !== generation || billingStopReason) {
++            try { await reader.cancel(); } catch (_) {}
++            return false;
++          }
++          if (done) {
++            buffer += decoder.decode();
++            break;
++          }
++          buffer += decoder.decode(value, { stream: true });
++          let nlIdx;
++          while ((nlIdx = buffer.indexOf('\n')) !== -1) {
++            const line = buffer.slice(0, nlIdx);
++            buffer = buffer.slice(nlIdx + 1);
++            if (parseNDJSONLine(line, texts, onItem)) {
++              gotAny = true;
++            }
++          }
++        }
++        if (buffer.trim()) {
++          if (parseNDJSONLine(buffer, texts, onItem)) {
++            gotAny = true;
++          }
++        }
++        return gotAny;
 +      }
 +
 +      const data = await resp.json();
@@ -983,17 +1118,18 @@ index 71381eaec140b..2810658b59dc4 100644
 +      if (!list) {
 +        return false;
 +      }
-+      removeNoticeToast();
 +      if (typeof data.detectedLang === 'string' && data.detectedLang) {
 +        detectedSourceLang = data.detectedLang;
 +      }
++      let gotAny = false;
 +      for (let i = 0; i < texts.length; i++) {
 +        const tr = list[i];
 +        if (typeof tr === 'string' && tr.trim()) {
-+          translationCache.set(texts[i], tr);
++          gotAny = true;
++          onItem(texts[i], tr);
 +        }
 +      }
-+      return true;
++      return gotAny;
 +    } catch (_) {
 +      return false;
 +    } finally {
@@ -1001,81 +1137,285 @@ index 71381eaec140b..2810658b59dc4 100644
 +    }
 +  }
 +
-+  async function processUnits(units, sourceLang, targetLang, gen) {
++  let initialSuccessCount = 0;
++
++  function maybeFinishInitial() {
++    if (!initialBatchDone &&
++        highKeyQueue.length === 0 &&
++        activeHighWorkers === 0) {
++      initialBatchDone = true;
++      if (initialResolve) {
++        const res = initialResolve;
++        initialResolve = null;
++        res(initialSuccessCount);
++      }
++    }
++  }
++
++  function pumpScheduler(gen) {
++    if (gen !== generation || billingStopReason) {
++      return;
++    }
++
++    while (activeHighWorkers < MAX_HIGH_CONCURRENCY && highKeyQueue.length > 0) {
++      const limit = !hasDispatchedFirstBatch ? MAX_FIRST_BATCH_ITEMS : MAX_BATCH_ITEMS;
++      const batch = popNextBatch(highKeyQueue, highKeySet, limit);
++      if (batch.length === 0) {
++        break;
++      }
++      hasDispatchedFirstBatch = true;
++      activeHighWorkers++;
++      translateBatchTexts(batch, activeSourceLang, activeTargetLang, gen, notifyKeyTranslated)
++        .then((ok) => {
++          if (ok && gen === generation) {
++            initialSuccessCount++;
++          }
++        })
++        .finally(() => {
++          for (const k of batch) {
++            inFlightKeys.delete(k);
++            if (gen === generation && !translationCache.has(k)) {
++              unitWaiters.delete(k);
++            }
++          }
++          if (gen === generation) {
++            activeHighWorkers = Math.max(0, activeHighWorkers - 1);
++            maybeFinishInitial();
++            pumpScheduler(gen);
++          }
++        });
++    }
++
++    // Start background lookahead immediately once Screen 1 batches are dispatched,
++    // using remaining HTTP/2 slots up to MAX_TOTAL_CONCURRENCY without stalling scroll.
++    while (hasDispatchedFirstBatch &&
++           highKeyQueue.length === 0 &&
++           activeBgWorkers < MAX_BG_CONCURRENCY &&
++           (activeHighWorkers + activeBgWorkers) < MAX_TOTAL_CONCURRENCY &&
++           bgKeyQueue.length > 0) {
++      const batch = popNextBatch(bgKeyQueue, bgKeySet, MAX_BG_BATCH_ITEMS, MAX_BG_BATCH_CHARS);
++      if (batch.length === 0) {
++        break;
++      }
++      activeBgWorkers++;
++      translateBatchTexts(batch, activeSourceLang, activeTargetLang, gen, notifyKeyTranslated)
++        .finally(() => {
++          for (const k of batch) {
++            inFlightKeys.delete(k);
++            if (gen === generation && !translationCache.has(k)) {
++              unitWaiters.delete(k);
++            }
++          }
++          if (gen === generation) {
++            activeBgWorkers = Math.max(0, activeBgWorkers - 1);
++            pumpScheduler(gen);
++          }
++        });
++    }
++
++    maybeFinishInitial();
++    if (highKeyQueue.length === 0 && bgKeyQueue.length === 0 && offscreenUnits.size > 0) {
++      scheduleBackgroundPrefetch(gen, 10);
++    }
++  }
++
++  function getViewportBottomMarginPx() {
++    const h = window.innerHeight || document.documentElement.clientHeight || 800;
++    return Math.max(VIEWPORT_BOTTOM_MARGIN_PX, Math.round(h * 2.5));
++  }
++
++  function getUnitAnchorRect(unit) {
++    const el = unit.anchorEl || unit.el;
++    if (!el || !el.getBoundingClientRect) {
++      return null;
++    }
++    const r = el.getBoundingClientRect();
++    if (r.width === 0 && r.height === 0 && (!el.getClientRects || el.getClientRects().length === 0)) {
++      return null;
++    }
++    return r;
++  }
++
++  function isNearViewport(el, topMarginPx, bottomMarginPx) {
++    if (!el || !el.getBoundingClientRect) {
++      return false;
++    }
++    const r = el.getBoundingClientRect();
++    if (r.width === 0 && r.height === 0 && (!el.getClientRects || el.getClientRects().length === 0)) {
++      return false;
++    }
++    const h = window.innerHeight || document.documentElement.clientHeight || 800;
++    const w = window.innerWidth || document.documentElement.clientWidth || 1200;
++    return r.bottom >= -topMarginPx && r.top <= h + bottomMarginPx &&
++      r.right >= -120 && r.left <= w + 120;
++  }
++
++  function enqueueUnits(units, priority, gen) {
 +    if (!units || units.length === 0 || gen !== generation || billingStopReason) {
 +      return 0;
 +    }
-+
-+    const byKey = new Map();
-+    const missTexts = [];
++    const ordered = [];
 +    for (const unit of units) {
++      if (unit.kind === 'title') {
++        ordered.push({ unit, top: -1e9 });
++        continue;
++      }
++      const key = unit.trimmed;
++      if (!key) continue;
++      if (translationCache.has(key)) {
++        applyUnitTranslation(unit, translationCache.get(key));
++        offscreenUnits.delete(unit);
++        continue;
++      }
++      const r = getUnitAnchorRect(unit);
++      ordered.push({ unit, top: r ? r.top : 1e8 });
++    }
++    ordered.sort((a, b) => a.top - b.top);
++
++    let added = 0;
++    for (const item of ordered) {
++      const unit = item.unit;
 +      const key = unit.trimmed;
 +      if (!key) continue;
 +      if (translationCache.has(key)) {
 +        applyUnitTranslation(unit, translationCache.get(key));
 +        continue;
 +      }
-+      let bucket = byKey.get(key);
-+      if (!bucket) {
-+        bucket = [];
-+        byKey.set(key, bucket);
-+        missTexts.push(key);
++      let waiters = unitWaiters.get(key);
++      if (!waiters) {
++        waiters = new Set();
++        unitWaiters.set(key, waiters);
 +      }
-+      bucket.push(unit);
-+    }
++      waiters.add(unit);
 +
-+    if (missTexts.length === 0) {
-+      return 1;
-+    }
- 
--    /**
--     * Whether the library is ready.
--     * The translate function should only be called when |libReady| is true.
--     * @type {boolean}
--     */
-+    const batches = buildBatchesForUniqueTexts(missTexts);
-+    let idx = 0;
-+    let successCount = 0;
-+
-+    async function worker() {
-+      while (idx < batches.length && gen === generation && !billingStopReason) {
-+        const batch = batches[idx++];
-+        const ok = await translateBatchTexts(batch, sourceLang, targetLang, gen);
-+        if (ok && gen === generation) {
-+          successCount++;
-+          for (const key of batch) {
-+            const tr = translationCache.get(key);
-+            if (!tr) continue;
-+            const targets = byKey.get(key);
-+            if (targets) {
-+              for (const unit of targets) {
-+                applyUnitTranslation(unit, tr);
-+              }
-+            }
-+          }
++      if (inFlightKeys.has(key)) {
++        continue;
++      }
++      if (priority === 'high') {
++        bgKeySet.delete(key);
++        if (!highKeySet.has(key)) {
++          highKeySet.add(key);
++          highKeyQueue.push(key);
++          added++;
++        }
++      } else {
++        if (!highKeySet.has(key) && !bgKeySet.has(key)) {
++          bgKeySet.add(key);
++          bgKeyQueue.push(key);
++          added++;
 +        }
 +      }
 +    }
-+
-+    const workers = [];
-+    const n = Math.min(MAX_CONCURRENCY, batches.length);
-+    for (let i = 0; i < n; i++) {
-+      workers.push(worker());
++    if (added > 0 || highKeyQueue.length > 0 || bgKeyQueue.length > 0) {
++      pumpScheduler(gen);
++    } else {
++      maybeFinishInitial();
 +    }
-+    await Promise.all(workers);
-+    return successCount;
++    return added;
 +  }
 +
-+  function isNearViewport(el, marginPx) {
-+    if (!el || !el.getBoundingClientRect) {
-+      return false;
++  function promoteViewportUnitsFromOffscreen(gen) {
++    if (gen !== generation || billingStopReason || offscreenUnits.size === 0) {
++      return;
 +    }
-+    const r = el.getBoundingClientRect();
-+    if (r.width === 0 && r.height === 0) {
-+      return false;
++    const bottomMargin = getViewportBottomMarginPx();
++    const promoted = [];
++    for (const unit of Array.from(offscreenUnits)) {
++      const anchor = unit.anchorEl || unit.el;
++      if (!anchor || !anchor.isConnected) {
++        offscreenUnits.delete(unit);
++        continue;
++      }
++      if (translationCache.has(unit.trimmed)) {
++        offscreenUnits.delete(unit);
++        intersectionObserver?.unobserve(anchor);
++        applyUnitTranslation(unit, translationCache.get(unit.trimmed));
++        continue;
++      }
++      if (isNearViewport(anchor, VIEWPORT_TOP_MARGIN_PX, bottomMargin)) {
++        offscreenUnits.delete(unit);
++        intersectionObserver?.unobserve(anchor);
++        promoted.push(unit);
++      }
 +    }
-+    const h = window.innerHeight || document.documentElement.clientHeight || 800;
-+    return r.bottom >= -marginPx && r.top <= h + marginPx;
++    if (promoted.length > 0) {
++      enqueueUnits(promoted, 'high', gen);
++    }
++  }
++
++  function scheduleBackgroundPrefetch(gen, delayMs = 20) {
++    if (gen !== generation || billingStopReason || (!hasDispatchedFirstBatch && !initialBatchDone)) {
++      return;
++    }
++    if (bgPrefetchTimer !== null || offscreenUnits.size === 0) {
++      return;
++    }
++    bgPrefetchTimer = setTimeout(() => {
++      bgPrefetchTimer = null;
++      if (gen !== generation || billingStopReason || offscreenUnits.size === 0) {
++        return;
++      }
++      const h = window.innerHeight || document.documentElement.clientHeight || 800;
++      const candidates = [];
++      for (const unit of Array.from(offscreenUnits)) {
++        const anchor = unit.anchorEl || unit.el;
++        if (!anchor || !anchor.isConnected) {
++          offscreenUnits.delete(unit);
++          continue;
++        }
++        if (translationCache.has(unit.trimmed)) {
++          offscreenUnits.delete(unit);
++          intersectionObserver?.unobserve(anchor);
++          applyUnitTranslation(unit, translationCache.get(unit.trimmed));
++          continue;
++        }
++        const r = getUnitAnchorRect(unit);
++        if (!r) continue;
++        if (r.bottom >= -BG_PREFETCH_ABOVE_PX && r.top <= h + BG_PREFETCH_AHEAD_PX) {
++          // Prioritize below-viewport content closest to current view, then above-viewport.
++          const score = r.top >= -100 ? r.top : (Math.abs(r.bottom) + 100000);
++          candidates.push({ unit, anchor, score });
++        }
++      }
++      if (candidates.length === 0) {
++        return;
++      }
++      candidates.sort((a, b) => a.score - b.score);
++      const picked = [];
++      const limit = Math.min(candidates.length, BG_PREFETCH_MAX_WINDOW_UNITS);
++      for (let i = 0; i < limit; i++) {
++        const c = candidates[i];
++        offscreenUnits.delete(c.unit);
++        intersectionObserver?.unobserve(c.anchor);
++        picked.push(c.unit);
++      }
++      if (picked.length > 0) {
++        enqueueUnits(picked, 'bg', gen);
++      }
++    }, delayMs);
++  }
++
++  function ensureScrollListener(gen) {
++    if (scrollListener) {
++      return;
++    }
++    scrollListener = () => {
++      if (gen !== generation || billingStopReason) {
++        return;
++      }
++      if (scrollThrottleTimer !== null) {
++        return;
++      }
++      scrollThrottleTimer = setTimeout(() => {
++        scrollThrottleTimer = null;
++        if (gen !== generation || billingStopReason) {
++          return;
++        }
++        promoteViewportUnitsFromOffscreen(gen);
++        scheduleBackgroundPrefetch(gen, 60);
++      }, SCROLL_THROTTLE_MS);
++    };
++    window.addEventListener('scroll', scrollListener, { passive: true });
 +  }
 +
 +  function scheduleLazyFlush(gen) {
@@ -1091,9 +1431,9 @@ index 71381eaec140b..2810658b59dc4 100644
 +      const batch = lazyPendingUnits;
 +      lazyPendingUnits = [];
 +      if (batch.length > 0) {
-+        processUnits(batch, activeSourceLang, activeTargetLang, gen);
++        enqueueUnits(batch, 'high', gen);
 +      }
-+    }, 60);
++    }, LAZY_DEBOUNCE_MS);
 +  }
 +
 +  function observeOffscreenUnit(unit, gen) {
@@ -1101,7 +1441,9 @@ index 71381eaec140b..2810658b59dc4 100644
 +    if (!target || target.nodeType !== Node.ELEMENT_NODE) {
 +      return false;
 +    }
++    offscreenUnits.add(unit);
 +    if (!intersectionObserver) {
++      const bottomMargin = getViewportBottomMarginPx();
 +      intersectionObserver = new IntersectionObserver((entries) => {
 +        if (gen !== generation || billingStopReason) {
 +          return;
@@ -1113,14 +1455,16 @@ index 71381eaec140b..2810658b59dc4 100644
 +          if (bucket && bucket.length > 0) {
 +            observerUnitMap.delete(entry.target);
 +            for (const u of bucket) {
-+              lazyPendingUnits.push(u);
++              if (offscreenUnits.delete(u)) {
++                lazyPendingUnits.push(u);
++              }
 +            }
 +          }
 +        }
 +        if (lazyPendingUnits.length > 0) {
 +          scheduleLazyFlush(gen);
 +        }
-+      }, { rootMargin: `${VIEWPORT_MARGIN_PX}px 0px ${VIEWPORT_MARGIN_PX}px 0px` });
++      }, { rootMargin: `${VIEWPORT_TOP_MARGIN_PX}px 0px ${bottomMargin}px 0px` });
 +    }
 +    let bucket = observerUnitMap.get(target);
 +    if (!bucket) {
@@ -1148,17 +1492,24 @@ index 71381eaec140b..2810658b59dc4 100644
 +    if (collected.length === 0) {
 +      return;
 +    }
++    const bottomMargin = getViewportBottomMarginPx();
 +    const immediate = [];
++    let addedOffscreen = false;
 +    for (const unit of collected) {
 +      const anchor = unit.anchorEl || unit.el;
-+      if (isNearViewport(anchor, VIEWPORT_MARGIN_PX)) {
++      if (isNearViewport(anchor, VIEWPORT_TOP_MARGIN_PX, bottomMargin)) {
 +        immediate.push(unit);
 +      } else if (!observeOffscreenUnit(unit, gen)) {
 +        immediate.push(unit);
++      } else {
++        addedOffscreen = true;
 +      }
 +    }
 +    if (immediate.length > 0) {
-+      processUnits(immediate, activeSourceLang, activeTargetLang, gen);
++      enqueueUnits(immediate, 'high', gen);
++    }
++    if (addedOffscreen && initialBatchDone) {
++      scheduleBackgroundPrefetch(gen, 80);
 +    }
 +  }
 +
@@ -1307,9 +1658,9 @@ index 71381eaec140b..2810658b59dc4 100644
 +      const gen = generation;
 +      activeSourceLang = sourceLang || 'auto';
 +      activeTargetLang = targetLang;
++      pageSessionId = newPageSessionId();
 +      billingStopReason = null;
 +      translationCache.clear();
-+      removeNoticeToast();
 +      abortInflight();
 +
        finished = false;
@@ -1328,8 +1679,7 @@ index 71381eaec140b..2810658b59dc4 100644
 -      }
 -      return true;
 -    },
-+      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
- 
+-
 -    /**
 -     * Reverts the page contents to its original value, effectively reverting
 -     * any performed translation.  Does nothing if the page was not translated.
@@ -1337,7 +1687,10 @@ index 71381eaec140b..2810658b59dc4 100644
 -    revert() {
 -      lib.restore();
 -    },
--
++      initialSuccessCount = 0;
++      initialBatchDone = false;
++      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
+ 
 -    /**
 -     * Called when an error is caught while executing script fetched in
 -     * translate_script.cc.
@@ -1385,7 +1738,11 @@ index 71381eaec140b..2810658b59dc4 100644
 -      // Flash.  Let's wait until it is ready.
 -      checkLibReady();
 -    },
--
++      if (document.body) {
++        collectUnitsFromRoot(document.body, allUnits);
++        ensureMutationObserver(document.body);
++      }
+ 
 -    /**
 -     * Entry point called by the Translate Element when it want to load an
 -     * external CSS resource into the page.
@@ -1399,9 +1756,11 @@ index 71381eaec140b..2810658b59dc4 100644
 -      element.href = url;
 -      document.head.appendChild(element);
 -    },
-+      if (document.body) {
-+        collectUnitsFromRoot(document.body, allUnits);
-+        ensureMutationObserver(document.body);
++      if (allUnits.length === 0) {
++        endTime = performance.now();
++        initialBatchDone = true;
++        finished = true;
++        return true;
 +      }
  
 -    /**
@@ -1415,16 +1774,6 @@ index 71381eaec140b..2810658b59dc4 100644
 -        console.error('Translate: ' + url + ' is not allowed to load.');
 -        errorCode = ERROR['BAD_ORIGIN'];
 -        return;
-+      if (allUnits.length === 0) {
-+        endTime = performance.now();
-+        finished = true;
-+        return true;
-       }
- 
--      // Use `customJavaScriptLoader` if set instead of `XMLHttpRequest` below.
--      if (customJavaScriptLoader) {
--        customJavaScriptLoader(url);
--        return;
 +      const immediateUnits = [];
 +      for (const unit of allUnits) {
 +        if (unit.kind === 'title') {
@@ -1432,23 +1781,36 @@ index 71381eaec140b..2810658b59dc4 100644
 +          continue;
 +        }
 +        const anchor = unit.anchorEl || unit.el;
-+        if (isNearViewport(anchor, VIEWPORT_MARGIN_PX)) {
++        if (isNearViewport(anchor, SCREEN1_TOP_MARGIN_PX, SCREEN1_BOTTOM_MARGIN_PX)) {
 +          immediateUnits.push(unit);
 +        } else if (!observeOffscreenUnit(unit, gen)) {
 +          immediateUnits.push(unit);
 +        }
        }
  
--      const xhr = new XMLHttpRequest();
--      xhr.open('GET', url, true);
--      xhr.onreadystatechange = function() {
--        if (this.readyState !== this.DONE) {
+-      // Use `customJavaScriptLoader` if set instead of `XMLHttpRequest` below.
+-      if (customJavaScriptLoader) {
+-        customJavaScriptLoader(url);
+-        return;
 +      // If everything is offscreen (e.g. headless tiny viewport), translate top slice anyway.
 +      const toTranslateNow = immediateUnits.length > 0
 +        ? immediateUnits
 +        : allUnits.slice(0, MAX_BATCH_ITEMS);
++      for (const u of toTranslateNow) {
++        offscreenUnits.delete(u);
+       }
+ 
+-      const xhr = new XMLHttpRequest();
+-      xhr.open('GET', url, true);
+-      xhr.onreadystatechange = function() {
+-        if (this.readyState !== this.DONE) {
++      ensureScrollListener(gen);
 +
-+      processUnits(toTranslateNow, activeSourceLang, activeTargetLang, gen).then((successCount) => {
++      new Promise((resolve) => {
++        initialResolve = resolve;
++        enqueueUnits(toTranslateNow, 'high', gen);
++        scheduleBackgroundPrefetch(gen, 150);
++      }).then((successCount) => {
 +        if (gen !== generation) {
            return;
          }
@@ -1456,9 +1818,10 @@ index 71381eaec140b..2810658b59dc4 100644
 -          errorCode = ERROR['SCRIPT_LOAD_ERROR'];
 -          return;
 +        endTime = performance.now();
-+        if (successCount === 0 && toTranslateNow.length > 0 && billingStopReason !== null) {
-+          errorCode = ERROR['TRANSLATION_ERROR'];
-+        } else if (successCount === 0 && toTranslateNow.length > 0) {
++        if (errorCode === ERROR['NONE'] &&
++            successCount === 0 &&
++            toTranslateNow.length > 0 &&
++            highKeyQueue.length === 0) {
 +          errorCode = ERROR['TRANSLATION_ERROR'];
          }
 -        // Execute translate script using an anonymous function on the window,
@@ -1468,15 +1831,15 @@ index 71381eaec140b..2810658b59dc4 100644
 -      };
 -      xhr.send();
 +        finished = true;
++        scheduleBackgroundPrefetch(gen, 20);
 +      });
 +      return true;
-     },
++    },
 +
 +    revert() {
 +      generation++;
 +      billingStopReason = null;
 +      abortInflight();
-+      removeNoticeToast();
 +
 +      withApplyingDom(() => {
 +        for (const [blockEl, snap] of blockSnapshots.entries()) {
@@ -1527,7 +1890,7 @@ index 71381eaec140b..2810658b59dc4 100644
 +
 +    onTranslateElementError() {
 +      errorCode = ERROR['UNEXPECTED_SCRIPT_ERROR'];
-+    },
+     },
 +
 +    onTranslateElementLoad() {},
 +    onLoadCSS() {},

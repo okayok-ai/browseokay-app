@@ -1,0 +1,20 @@
+diff --git a/components/sync/service/sync_service_impl.h b/components/sync/service/sync_service_impl.h
+index ba56598bb08e0..1d19db904c86e 100644
+--- a/components/sync/service/sync_service_impl.h
++++ b/components/sync/service/sync_service_impl.h
+@@ -104,6 +104,7 @@ class SyncServiceImpl : public SyncService,
+     std::string debug_identifier;
+     raw_ptr<os_crypt_async::OSCryptAsync> os_crypt_async = nullptr;
+     base::TimeDelta account_managed_status_finder_timeout = base::Seconds(5);
++    std::unique_ptr<SyncAuthManager::CustomAuthProvider> custom_auth_provider;
+   };
+ 
+   explicit SyncServiceImpl(InitParams init_params);
+@@ -148,6 +149,7 @@ class SyncServiceImpl : public SyncService,
+   void SetInvalidationsForSessionsEnabled(bool enabled) override;
+ #endif  // BUILDFLAG(IS_ANDROID)
+   void SendExplicitPassphraseToPlatformClient() override;
++  void ResetSyncDataForCustomAuth() override;
+   void AddObserver(SyncServiceObserver* observer) override;
+   void RemoveObserver(SyncServiceObserver* observer) override;
+   bool HasObserver(const SyncServiceObserver* observer) const override;

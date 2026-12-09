@@ -1,17 +1,80 @@
 diff --git a/chrome/browser/translate/chrome_translate_client.cc b/chrome/browser/translate/chrome_translate_client.cc
-index e25bbfa7bba4f..ec8b14c7f2aae 100644
+index e25bbfa7bba4f..8564b24336f4c 100644
 --- a/chrome/browser/translate/chrome_translate_client.cc
 +++ b/chrome/browser/translate/chrome_translate_client.cc
-@@ -87,6 +87,8 @@
+@@ -87,6 +87,11 @@
  #include "chrome/browser/ui/toasts/toast_controller.h"
  #include "chrome/browser/ui/toasts/toast_features.h"
  #include "chrome/browser/ui/views/translate/translate_bubble_controller.h"
 +#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/shell/local_shell.h"
++#include "chrome/browser/infobars/confirm_infobar_creator.h"
++#include "components/infobars/core/confirm_infobar_delegate.h"
++#include "components/infobars/core/infobar.h"
  #include "ui/base/l10n/l10n_util.h"
  #endif
  
-@@ -267,6 +269,36 @@ ChromeTranslateClient::ChromeTranslateClient(content::WebContents* web_contents)
+@@ -94,6 +99,59 @@ namespace {
+ using metrics::TranslateEventProto;
+ 
+ #if !BUILDFLAG(IS_ANDROID)
++class BrowseokayTranslateNoticeInfoBarDelegate
++    : public ConfirmInfoBarDelegate {
++ public:
++  enum class Kind {
++    kAuthRequired,
++    kCreditsExhausted,
++  };
++
++  BrowseokayTranslateNoticeInfoBarDelegate(Kind kind, Profile* profile)
++      : kind_(kind), profile_(profile) {}
++  ~BrowseokayTranslateNoticeInfoBarDelegate() override = default;
++
++  infobars::InfoBarDelegate::InfoBarIdentifier GetIdentifier() const override {
++    return infobars::InfoBarDelegate::TRANSLATE_INFOBAR_DELEGATE_NON_AURA;
++  }
++
++  std::u16string GetMessageText() const override {
++    return kind_ == Kind::kAuthRequired
++               ? u"登录 Browseokay 账号以使用 AI 网页翻译（新用户免费领 100 积分）"
++               : u"当前 AI 翻译额度已用完，请前往账户查看用量或充值";
++  }
++
++  int GetButtons() const override { return BUTTON_OK; }
++
++  std::u16string GetButtonLabel(InfoBarButton button) const override {
++    if (button == BUTTON_OK) {
++      return kind_ == Kind::kAuthRequired ? u"去登录" : u"查看用量与充值";
++    }
++    return ConfirmInfoBarDelegate::GetButtonLabel(button);
++  }
++
++  bool Accept() override {
++    if (profile_) {
++      if (kind_ == Kind::kAuthRequired) {
++        browseokay::BrowseokayAccountService::GetInstance()->StartSignIn(
++            profile_);
++      } else {
++        browseokay::BrowseokayAccountService::GetInstance()->OpenAccountPage(
++            profile_, "credits");
++      }
++    }
++    return true;
++  }
++
++  bool EqualsDelegate(infobars::InfoBarDelegate* delegate) const override {
++    return delegate->GetIdentifier() == GetIdentifier();
++  }
++
++ private:
++  Kind kind_;
++  raw_ptr<Profile> profile_;
++};
++
+ TranslateEventProto::EventType BubbleResultToTranslateEvent(
+     ShowTranslateBubbleResult result) {
+   switch (result) {
+@@ -267,6 +325,36 @@ ChromeTranslateClient::ChromeTranslateClient(content::WebContents* web_contents)
                ->GetPrimaryModel())) {
    translate_driver_->AddLanguageDetectionObserver(this);
    translate_driver_->set_translate_manager(translate_manager_.get());
@@ -48,3 +111,27 @@ index e25bbfa7bba4f..ec8b14c7f2aae 100644
  }
  
  ChromeTranslateClient::~ChromeTranslateClient() {
+@@ -407,6 +495,23 @@ bool ChromeTranslateClient::ShowTranslateUI(
+   translate_manager_->GetActiveTranslateMetricsLogger()->LogUIChange(true);
+ #else
+   DCHECK(TranslateService::IsTranslateBubbleEnabled());
++  if (step == translate::TRANSLATE_STEP_TRANSLATE_ERROR &&
++      (error_type == translate::TranslateErrors::BAD_ORIGIN ||
++       error_type == translate::TranslateErrors::SCRIPT_LOAD_ERROR)) {
++    if (auto* infobar_manager =
++            infobars::ContentInfoBarManager::FromWebContents(web_contents())) {
++      Profile* profile = Profile::FromBrowserContext(
++          web_contents()->GetBrowserContext());
++      const auto kind =
++          error_type == translate::TranslateErrors::BAD_ORIGIN
++              ? BrowseokayTranslateNoticeInfoBarDelegate::Kind::kAuthRequired
++              : BrowseokayTranslateNoticeInfoBarDelegate::Kind::kCreditsExhausted;
++      infobar_manager->AddInfoBar(CreateConfirmInfoBar(
++          std::make_unique<BrowseokayTranslateNoticeInfoBarDelegate>(kind,
++                                                                     profile)));
++    }
++    return true;
++  }
+   // Bubble UI.
+   if (step == translate::TRANSLATE_STEP_BEFORE_TRANSLATE &&
+       translate_manager_->ShouldSuppressBubbleUI(target_language)) {

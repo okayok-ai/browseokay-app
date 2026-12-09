@@ -1,0 +1,13 @@
+diff --git a/components/search/ntp_features.cc b/components/search/ntp_features.cc
+index 8d1904e34bd0b..c42edfd616a32 100644
+--- a/components/search/ntp_features.cc
++++ b/components/search/ntp_features.cc
+@@ -92,7 +92,7 @@ BASE_FEATURE(kNtpChromeCartModule,
+ #endif
+ 
+ // If enabled, customization of Chrome will be promoted on the NTP.
+-BASE_FEATURE(kNtpCustomizeChromeAutoOpen, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kNtpCustomizeChromeAutoOpen, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // If enabled, shows Customize Chrome button on Android.
+ BASE_FEATURE(kNtpCustomizeWebUiAndroid, base::FEATURE_DISABLED_BY_DEFAULT);

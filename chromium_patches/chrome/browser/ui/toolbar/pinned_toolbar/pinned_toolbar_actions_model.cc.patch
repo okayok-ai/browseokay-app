@@ -1,0 +1,16 @@
+diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
+index 89c09007178cb..b33b6d96a335f 100644
+--- a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
++++ b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
+@@ -252,6 +252,11 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
+     UpdatePinnedState(kActionTtcToolbar, true);
+     pref_service_->SetBoolean(prefs::kTtcAutoPinnedMigration, true);
+   }
++  if (!pref_service_->GetBoolean(prefs::kBrowseokayCustomizePinnedMigration)) {
++    UpdatePinnedState(kActionSidePanelShowCustomizeChrome, true);
++    pref_service_->SetBoolean(prefs::kBrowseokayCustomizePinnedMigration,
++                              true);
++  }
+ }
+ 
+ const std::vector<actions::ActionId>&

@@ -1,0 +1,184 @@
+diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
+index e5551534fb9af..4b1589888d28b 100644
+--- a/chrome/browser/resources/new_tab_page/app.css
++++ b/chrome/browser/resources/new_tab_page/app.css
+@@ -295,16 +295,175 @@ ntp-searchbox[shown] {
+ }
+ 
+ #customizeButtons {
++  position: static;
++}
++
++#browseokayWallpaperLayer {
++  inset: 0;
++  overflow: hidden;
++  pointer-events: none;
++  position: fixed;
++  z-index: 0;
++}
++
++#browseokayWallpaperImg,
++#browseokayWallpaperGradient {
++  height: 100%;
++  inset: 0;
++  object-fit: cover;
++  position: absolute;
++  transition: filter 180ms ease, transform 180ms ease;
++  width: 100%;
++}
++
++#browseokayWallpaperScrim {
++  inset: 0;
++  position: absolute;
++  transition: background 180ms ease;
++}
++
++#browseokayHeader {
++  align-items: center;
++  display: flex;
++  flex-direction: column;
++  justify-content: flex-end;
++  margin-bottom: 28px;
++  min-height: 112px;
++  text-align: center;
++  user-select: none;
++}
++
++#browseokayClock {
++  color: var(--color-new-tab-page-primary-foreground, #1e293b);
++  font-size: 62px;
++  font-variant-numeric: tabular-nums;
++  font-weight: 600;
++  letter-spacing: -1.5px;
++  line-height: 1.05;
++}
++
++#browseokayGreeting {
++  color: var(--color-new-tab-page-secondary-foreground, #64748b);
++  font-size: 14px;
++  font-weight: 500;
++  margin-top: 6px;
++}
++
++:host([has-browseokay-wallpaper]) #browseokayClock {
++  color: #0f172a;
++  text-shadow: 0 2px 16px rgba(255, 255, 255, 0.35);
++}
++
++:host([has-browseokay-wallpaper]) #browseokayGreeting {
++  color: rgba(15, 23, 42, 0.82);
++}
++
++:host([browseokay-wallpaper-dark]) #browseokayClock {
++  color: #fff;
++  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.42);
++}
++
++:host([browseokay-wallpaper-dark]) #browseokayGreeting {
++  color: rgba(255, 255, 255, 0.86);
++  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.38);
++}
++
++.bo-inline-icon {
++  flex-shrink: 0;
++  position: static;
++}
++
++:host([has-browseokay-wallpaper]) #searchboxContainer ntp-searchbox {
++  backdrop-filter: blur(18px) saturate(140%);
++  -webkit-backdrop-filter: blur(18px) saturate(140%);
++}
++
++:host([has-browseokay-wallpaper]) cr-most-visited {
++  --add-shortcut-background-color: rgba(255, 255, 255, 0.78);
++  --add-shortcut-foreground-color: #0f172a;
++  --most-visited-icon-border-radius: 16px;
++  --most-visited-icon-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
++}
++
++:host([browseokay-wallpaper-dark]) cr-most-visited {
++  --add-shortcut-background-color: rgba(255, 255, 255, 0.88);
++  --most-visited-text-color: #fff;
++  --most-visited-text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
++}
++
++#boRandomFab {
++  align-items: center;
++  backdrop-filter: blur(16px);
++  -webkit-backdrop-filter: blur(16px);
++  background: rgba(255, 255, 255, 0.78);
++  border: 1px solid rgba(15, 23, 42, 0.12);
++  border-radius: 50%;
+   bottom: 16px;
++  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
++  color: #1f1f1f;
++  cursor: pointer;
++  display: inline-flex;
++  height: 32px;
++  inset-inline-end: 16px;
++  justify-content: center;
++  opacity: 0.78;
++  padding: 0;
+   position: fixed;
++  transition: opacity 140ms ease, transform 140ms ease, background 140ms ease;
++  width: 32px;
++  z-index: 6;
+ }
+ 
+-:host-context([dir='ltr']) #customizeButtons {
+-  right: 16px;
++#boRandomFab:hover {
++  background: rgba(255, 255, 255, 0.96);
++  opacity: 1;
++  transform: translateY(-1px);
+ }
+ 
+-:host-context([dir='rtl']) #customizeButtons {
+-  left: 16px;
++:host([browseokay-wallpaper-dark]) #boRandomFab {
++  background: rgba(24, 24, 27, 0.66);
++  border-color: rgba(255, 255, 255, 0.18);
++  color: #f8fafc;
++}
++
++#boContextMenu {
++  background: var(--color-new-tab-page-background, #fff);
++  border: 1px solid rgba(127, 127, 127, 0.2);
++  border-radius: 10px;
++  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
++  display: flex;
++  flex-direction: column;
++  min-width: 152px;
++  padding: 5px;
++  position: fixed;
++  z-index: 50;
++}
++
++.bo-ctx-item {
++  background: transparent;
++  border: none;
++  border-radius: 7px;
++  color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
++  cursor: pointer;
++  font-family: inherit;
++  font-size: 13px;
++  padding: 8px 12px;
++  text-align: left;
++}
++
++.bo-ctx-item:hover {
++  background: rgba(127, 127, 127, 0.12);
++}
++
++@media (prefers-color-scheme: dark) {
++  #boContextMenu {
++    background: #27272a;
++    border-color: rgba(255, 255, 255, 0.12);
++  }
++
++  .bo-ctx-item {
++    color: #f4f4f5;
++  }
+ }
+ 
+ #contentBottomSpacer {

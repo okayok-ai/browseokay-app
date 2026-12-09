@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.h b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+index d45ba8e2ddcba..5472727588cd7 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -441,6 +441,10 @@ class RenderViewContextMenu
+   void ExecCopyLinkText();
+   void ExecCopyImageAt();
+   void ExecSearchLensForImage(int event_flags);
++  void ExecBrowseokayAiImage();
++  void ExecBrowseokayAiVideoFrame();
++  void ExecBrowseokayScan2faQr();
++  void ExecBrowseokayFill2faCode();
+   void ExecAddANote();
+   void ExecRegionSearch(int event_flags,
+                         bool is_google_default_search_provider);

@@ -1,0 +1,831 @@
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index 58c3f8242142d..1400e8c924dd8 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -14,14 +14,18 @@
+ #include <string>
+ #include <utility>
+ 
++#include "base/base64.h"
+ #include "base/check.h"
+ #include "base/command_line.h"
+ #include "base/containers/fixed_flat_map.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/i18n/break_iterator.h"
+ #include "base/i18n/rtl.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
+ #include "base/logging.h"
+ #include "base/metrics/field_trial.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -31,10 +35,12 @@
+ #include "base/observer_list.h"
+ #include "base/strings/escape.h"
+ #include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_tokenizer.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/system/sys_info.h"
++#include "base/values.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+@@ -158,6 +164,7 @@
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/chrome_isolated_world_ids.h"
+ #include "chrome/common/chrome_render_frame.mojom.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/content_restriction.h"
+@@ -242,7 +249,23 @@
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/spare_render_process_host_manager.h"
+ #include "content/public/browser/ssl_status.h"
++#include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
++#include "google_apis/google_api_keys.h"
++#include "base/strings/string_number_conversions.h"
++#include "chrome/browser/browseokay/account/browseokay_account_service.h"
++#include "chrome/browser/browseokay/shell/local_shell.h"
++#include "chrome/browser/browseokay/totp/browseokay_totp_service.h"
++#include "chrome/browser/browseokay/totp/totp_autofill_helper.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/browseokay/totp/totp_mac.h"
++#endif
++#include "ui/gfx/codec/png_codec.h"
++#include "net/http/http_response_headers.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/shared_url_loader_factory.h"
++#include "services/network/public/cpp/simple_url_loader.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
+ #include "content/public/common/buildflags.h"
+ #include "content/public/common/referrer.h"
+ #include "content/public/common/url_constants.h"
+@@ -669,13 +692,17 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+        {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 170},
+        {IDC_CONTENT_CONTEXT_CONTEXTUAL_TASKS_SUBMENU, 171},
+        {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 172},
++       {IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE, 173},
++       {IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME, 174},
++       {IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR, 175},
++       {IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE, 176},
+        // To add new items:
+        //   - Add one more line above this comment block, using the UMA value
+        //     from the line below this comment block.
+        //   - Increment the UMA value in that latter line.
+        //   - Add the new item to the RenderViewContextMenuItem enum in
+        //     tools/metrics/histograms/metadata/ui/enums.xml.
+-       {kUmaMaxValueKey, 173}});
++       {kUmaMaxValueKey, 177}});
+   // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:RenderViewContextMenuItem)
+ 
+   // LINT.IfChange(ContextMenuOptionDesktop)
+@@ -2337,6 +2364,20 @@ void RenderViewContextMenu::AppendImageItems() {
+   menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_COPYIMAGELOCATION,
+                                   IDS_CONTENT_CONTEXT_COPYIMAGELOCATION);
+ 
++  if (params_.src_url.is_valid() &&
++      (params_.src_url.SchemeIsHTTPOrHTTPS() ||
++       params_.src_url.SchemeIs("data"))) {
++    menu_model_.AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE,
++                        u"AI \u8bc6\u56fe\u4e0e\u63d0\u53d6\u6587\u5b57");
++  }
++  if (params_.has_image_contents ||
++      params_.media_type == ContextMenuDataMediaType::kImage ||
++      params_.media_type == ContextMenuDataMediaType::kCanvas) {
++    menu_model_.AddItem(
++        IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR,
++        u"\u8bc6\u522b\u4e8c\u7ef4\u7801\u5e76\u6dfb\u52a0\u5230\u9a8c\u8bc1\u5668");
++  }
++
+   // Don't double-add for linked images, which also add the item.
+   if (params_.link_url.is_empty()) {
+     AppendQRCodeGeneratorItem(/*for_image=*/true, /*draw_icon=*/false,
+@@ -2345,6 +2386,10 @@ void RenderViewContextMenu::AppendImageItems() {
+ }
+ 
+ void RenderViewContextMenu::AppendSearchWebForImageItems() {
++  if (!google_apis::HasAPIKeyConfigured()) {
++    return;
++  }
++
+   if (!params_.has_image_contents) {
+     return;
+   }
+@@ -2490,42 +2535,55 @@ void RenderViewContextMenu::AppendVideoItems() {
+   if (base::FeatureList::IsEnabled(media::kContextMenuSearchForVideoFrame) &&
+       IsSearchAllowedByPolicy()) {
+     const int search_for_video_frame_idc = GetSearchForVideoFrameIdc();
+-    auto* entry_point_controller =
+-        GetBrowser() ? lens::LensOverlayEntryPointController::From(GetBrowser())
+-                     : nullptr;
+-    bool item_added = false;
+-    ui::ImageModel icon = GetLensContextMenuIcon();
+-
+-    if (entry_point_controller && entry_point_controller->IsEnabled() &&
+-        lens::features::UseLensOverlayForVideoFrameSearch()) {
+-      // Add the item only if the entrypoint is visible.
+-      if (entry_point_controller->AreVisible()) {
+-        target_model->AddItemWithStringIdAndIcon(
+-            search_for_video_frame_idc,
+-            IDS_LENS_OVERLAY_VIDEO_ENTRYPOINT_LABEL_ALT3, icon);
+-        item_added = true;
+-      }
++    if (search_for_video_frame_idc ==
++            IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME &&
++        !google_apis::HasAPIKeyConfigured()) {
++      // Skip Google Lens video-frame item when Google API keys are absent.
+     } else {
+-      const auto* provider = GetImageSearchProvider();
+-      if (provider) {
+-        target_model->AddItemWithIcon(
+-            search_for_video_frame_idc,
+-            l10n_util::GetStringFUTF16(IDS_CONTENT_CONTEXT_SEARCHFORVIDEOFRAME,
+-                                       GetImageSearchProviderName(provider)),
+-            icon);
+-        item_added = true;
++      auto* entry_point_controller =
++          GetBrowser() ? lens::LensOverlayEntryPointController::From(GetBrowser())
++                       : nullptr;
++      bool item_added = false;
++      ui::ImageModel icon = GetLensContextMenuIcon();
++
++      if (entry_point_controller && entry_point_controller->IsEnabled() &&
++          lens::features::UseLensOverlayForVideoFrameSearch()) {
++        // Add the item only if the entrypoint is visible.
++        if (entry_point_controller->AreVisible()) {
++          target_model->AddItemWithStringIdAndIcon(
++              search_for_video_frame_idc,
++              IDS_LENS_OVERLAY_VIDEO_ENTRYPOINT_LABEL_ALT3, icon);
++          item_added = true;
++        }
++      } else {
++        const auto* provider = GetImageSearchProvider();
++        if (provider) {
++          target_model->AddItemWithIcon(
++              search_for_video_frame_idc,
++              l10n_util::GetStringFUTF16(IDS_CONTENT_CONTEXT_SEARCHFORVIDEOFRAME,
++                                         GetImageSearchProviderName(provider)),
++              icon);
++          item_added = true;
++        }
+       }
+-    }
+ 
+-    if (item_added) {
+-      // Used for interactive tests. See LensOverlayControllerCUJTest.
+-      target_model->SetElementIdentifierAt(target_model->GetItemCount() - 1,
+-                                           kSearchForVideoFrameItem);
++      if (item_added) {
++        // Used for interactive tests. See LensOverlayControllerCUJTest.
++        target_model->SetElementIdentifierAt(target_model->GetItemCount() - 1,
++                                             kSearchForVideoFrameItem);
+ 
+-      MaybePrepareForLensQuery();
++        MaybePrepareForLensQuery();
++      }
+     }
+   }
+ 
++  if ((params_.media_flags & ContextMenuData::kMediaEncrypted) == 0 &&
++      (params_.media_flags & ContextMenuData::kMediaHasReadableVideoFrame) !=
++          0) {
++    target_model->AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME,
++                          u"用 Browseokay AI 识别视频画面");
++  }
++
+   if (use_submenu && video_frame_submenu_model_.GetItemCount() > 0) {
+     menu_model_.AddSubMenu(
+         IDC_CONTENT_CONTEXT_VIDEO_FRAME,
+@@ -3114,6 +3172,13 @@ void RenderViewContextMenu::AppendOtherEditableItems() {
+     menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE,
+                                     IDS_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE);
+   }
++  if (Profile* profile = Profile::FromBrowserContext(browser_context_);
++      profile &&
++      browseokay::totp::BrowseokayTotpService::GetInstance()->HasEntriesForUrl(
++          profile, params_.page_url)) {
++    menu_model_.AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE,
++                        u"\u586b\u5165 2FA \u9a8c\u8bc1\u7801");
++  }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   // Insert a submenu of clipboard history descriptors.
+@@ -3588,6 +3653,24 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+     case IDC_CONTENT_CONTEXT_COPYIMAGELOCATION:
+       return params_.src_url.is_valid();
+ 
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE:
++      return params_.src_url.is_valid() &&
++             (params_.src_url.SchemeIsHTTPOrHTTPS() ||
++              params_.src_url.SchemeIs("data"));
++
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME:
++      return (params_.media_flags & ContextMenuData::kMediaEncrypted) == 0 &&
++             (params_.media_flags & ContextMenuData::kMediaHasReadableVideoFrame) !=
++                 0;
++
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR:
++      return params_.has_image_contents ||
++             params_.media_type == ContextMenuDataMediaType::kImage ||
++             params_.media_type == ContextMenuDataMediaType::kCanvas;
++
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE:
++      return params_.is_editable;
++
+     case IDC_CONTENT_CONTEXT_SAVEAVAS:
+     case IDC_CONTENT_CONTEXT_SAVEPLUGINAS:
+       return IsSaveAsEnabled();
+@@ -4002,6 +4085,22 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+       ExecSearchWebForImage();
+       break;
+ 
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE:
++      ExecBrowseokayAiImage();
++      break;
++
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME:
++      ExecBrowseokayAiVideoFrame();
++      break;
++
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR:
++      ExecBrowseokayScan2faQr();
++      break;
++
++    case IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE:
++      ExecBrowseokayFill2faCode();
++      break;
++
+     case IDC_CONTENT_CONTEXT_GLICSHAREIMAGE:
+       ExecGlicShareImage();
+       break;
+@@ -5509,6 +5608,564 @@ void RenderViewContextMenu::ExecSearchWebForImage() {
+   core_tab_helper->SearchByImage(render_frame_host, params().src_url);
+ }
+ 
++namespace {
++
++constexpr char kBrowseokayVisionEndpoint[] = "https://api.browseokay.okayok.ai/v1/vision";
++constexpr char kBrowseokayLoginUrl[] = "https://browseokay.okayok.ai/login?source=browser";
++constexpr char kBrowseokayCreditsUrl[] = "https://browseokay.okayok.ai/settings/credits";
++constexpr size_t kMaxVisionResponseBytes = 256 * 1024;
++
++constexpr net::NetworkTrafficAnnotationTag kBrowseokayVisionAnnotation =
++    net::DefineNetworkTrafficAnnotation("browseokay_ai_vision", R"(
++      semantics {
++        sender: "Browseokay AI Image Recognition"
++        description:
++          "Sends the right-clicked image URL or data URL to Browseokay's "
++          "vision endpoint to describe the image and extract text."
++        trigger:
++          "User clicks 'AI 识图与提取文字' in the image or video context menu."
++        data:
++          "Image URL or data URL."
++        destination: OTHER
++        destination_other: "api.browseokay.okayok.ai"
++      }
++      policy {
++        cookies_allowed: NO
++        setting: "Triggered only explicitly by user action."
++      })");
++
++void ShowBrowseokayAiOverlay(content::WebContents* web_contents,
++                             const std::string& status_text,
++                             const std::string& body_text,
++                             bool is_loading,
++                             const std::string& footer_note = "",
++                             const std::string& action_label = "",
++                             const std::string& action_url = "") {
++  if (!web_contents) {
++    return;
++  }
++  content::RenderFrameHost* rfh = web_contents->GetPrimaryMainFrame();
++  if (!rfh || !rfh->IsRenderFrameLive()) {
++    return;
++  }
++
++  std::string status_json =
++      base::WriteJson(base::Value(status_text)).value_or("\"\"");
++  std::string body_json =
++      base::WriteJson(base::Value(body_text)).value_or("\"\"");
++  std::string note_json =
++      base::WriteJson(base::Value(footer_note)).value_or("\"\"");
++  std::string action_label_json =
++      base::WriteJson(base::Value(action_label)).value_or("\"\"");
++  std::string action_url_json =
++      base::WriteJson(base::Value(action_url)).value_or("\"\"");
++
++  std::string script = base::StrCat({
++      R"JS((function(statusText, bodyText, isLoading, footerNote, actionLabel, actionUrl) {
++        const HOST_ID = '__browseokay_ai_vision_host__';
++        let host = document.getElementById(HOST_ID);
++        let root;
++        if (!host) {
++          host = document.createElement('div');
++          host.id = HOST_ID;
++          host.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;max-width:420px;min-width:280px;';
++          root = host.attachShadow({ mode: 'open' });
++          const style = document.createElement('style');
++          style.textContent = `
++            .card { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #141416; color: #f4f4f5; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,0.45); overflow: hidden; }
++            .hdr { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 13px; font-weight: 600; }
++            .body { padding: 12px 14px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.55; color: #e4e4e7; }
++            .ftr { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 14px 12px; border-top: 1px solid rgba(255,255,255,0.06); }
++            .note { font-size: 11px; color: #a1a1aa; }
++            .btns { display: flex; gap: 8px; margin-left: auto; }
++            button { cursor: pointer; border-radius: 7px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.08); color: #f4f4f5; font-size: 12px; padding: 5px 10px; }
++            button:hover { background: rgba(255,255,255,0.16); }
++            .cta { background: #3b82f6; border-color: #2563eb; color: #fff; font-weight: 500; }
++            .cta:hover { background: #2563eb; }
++            .close { border: none; background: transparent; color: #a1a1aa; font-size: 16px; padding: 0 4px; line-height: 1; }
++          `;
++          const card = document.createElement('div');
++          card.className = 'card';
++          const hdr = document.createElement('div');
++          hdr.className = 'hdr';
++          const title = document.createElement('span');
++          title.className = 'title';
++          const closeTop = document.createElement('button');
++          closeTop.className = 'close';
++          closeTop.textContent = '×';
++          closeTop.addEventListener('click', () => host.remove());
++          hdr.appendChild(title);
++          hdr.appendChild(closeTop);
++          const body = document.createElement('div');
++          body.className = 'body';
++          const ftr = document.createElement('div');
++          ftr.className = 'ftr';
++          const note = document.createElement('span');
++          note.className = 'note';
++          const btns = document.createElement('div');
++          btns.className = 'btns';
++          const ctaBtn = document.createElement('button');
++          ctaBtn.className = 'cta';
++          ctaBtn.addEventListener('click', () => {
++            const url = ctaBtn.dataset.url;
++            if (url) { window.open(url, '_blank', 'noopener'); }
++          });
++          const copyBtn = document.createElement('button');
++          copyBtn.className = 'copy';
++          copyBtn.textContent = '\u590d\u5236\u7ed3\u679c';
++          copyBtn.addEventListener('click', () => {
++            const text = body.textContent || '';
++            navigator.clipboard?.writeText(text).then(() => {
++              copyBtn.textContent = '\u5df2\u590d\u5236';
++              setTimeout(() => { copyBtn.textContent = '\u590d\u5236\u7ed3\u679c'; }, 1500);
++            }).catch(() => {});
++          });
++          const closeBtn = document.createElement('button');
++          closeBtn.textContent = '\u5173\u95ed';
++          closeBtn.addEventListener('click', () => host.remove());
++          btns.appendChild(ctaBtn);
++          btns.appendChild(copyBtn);
++          btns.appendChild(closeBtn);
++          ftr.appendChild(note);
++          ftr.appendChild(btns);
++          card.appendChild(hdr);
++          card.appendChild(body);
++          card.appendChild(ftr);
++          root.appendChild(style);
++          root.appendChild(card);
++          (document.body || document.documentElement).appendChild(host);
++        } else {
++          root = host.shadowRoot;
++        }
++        root.querySelector('.title').textContent = statusText;
++        root.querySelector('.body').textContent = bodyText;
++        root.querySelector('.note').textContent = footerNote || '';
++        const cta = root.querySelector('.cta');
++        if (actionLabel && actionUrl) {
++          cta.textContent = actionLabel;
++          cta.dataset.url = actionUrl;
++          cta.style.display = 'inline-block';
++        } else {
++          cta.style.display = 'none';
++        }
++        root.querySelector('.copy').style.display = (isLoading || (actionLabel && actionUrl)) ? 'none' : 'inline-block';
++      }))JS",
++      "(", status_json, ", ", body_json, ", ", is_loading ? "true" : "false",
++      ", ", note_json, ", ", action_label_json, ", ", action_url_json, ");"});
++
++  rfh->ExecuteJavaScriptInIsolatedWorld(base::UTF8ToUTF16(script),
++                                        base::NullCallback(),
++                                        ISOLATED_WORLD_ID_CHROME_INTERNAL);
++}
++
++void OnBrowseokayVisionComplete(
++    std::unique_ptr<network::SimpleURLLoader> loader,
++    base::WeakPtr<content::WebContents> web_contents,
++    std::string overlay_title,
++    std::optional<std::string> response_body) {
++  if (!web_contents) {
++    return;
++  }
++
++  int status_code = 0;
++  if (loader && loader->ResponseInfo() && loader->ResponseInfo()->headers) {
++    status_code = loader->ResponseInfo()->headers->response_code();
++  }
++
++  if (status_code == 401) {
++    ShowBrowseokayAiOverlay(
++        web_contents.get(), overlay_title,
++        "\u4f7f\u7528 AI \u8bc6\u56fe\u9700\u5148\u767b\u5f55 Browseokay \u8d26\u53f7\u3002\n"
++        "\u65b0\u7528\u6237\u6ce8\u518c\u5373\u514d\u8d39\u9886\u53d6 100 \u79ef\u5206\u3002",
++        /*is_loading=*/false, "",
++        "\u767b\u5f55\u9886\u53d6 100 \u79ef\u5206", kBrowseokayLoginUrl);
++    return;
++  }
++
++  if (status_code == 402) {
++    int balance = 0;
++    std::string topup_url = kBrowseokayCreditsUrl;
++    if (response_body) {
++      if (auto dict = base::JSONReader::ReadDict(*response_body,
++                                                 base::JSON_PARSE_RFC)) {
++        balance = dict->FindInt("balance").value_or(0);
++        if (const std::string* u = dict->FindString("topupUrl");
++            u && !u->empty()) {
++          topup_url = *u;
++        }
++      }
++    }
++    ShowBrowseokayAiOverlay(
++        web_contents.get(), overlay_title,
++        "\u5f53\u524d\u79ef\u5206\u4e0d\u8db3\uff08\u5269\u4f59 " +
++            base::NumberToString(balance) +
++            " \u79ef\u5206\uff0c\u8bc6\u56fe\u9700 5 \u79ef\u5206\uff09\u3002",
++        /*is_loading=*/false, "",
++        "\u53bb\u5145\u503c\u79ef\u5206", topup_url);
++    return;
++  }
++
++  if (!response_body || status_code >= 400 ||
++      (loader && loader->NetError() != net::OK && status_code == 0)) {
++    std::string err = "AI \u8bc6\u56fe\u8bf7\u6c42\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002";
++    if (status_code >= 400) {
++      err = "AI \u8bc6\u56fe\u670d\u52a1\u8fd4\u56de\u9519\u8bef (" +
++            base::NumberToString(status_code) + ")\u3002";
++    }
++    ShowBrowseokayAiOverlay(web_contents.get(), overlay_title, err,
++                            /*is_loading=*/false);
++    return;
++  }
++
++  std::optional<base::DictValue> dict =
++      base::JSONReader::ReadDict(*response_body, base::JSON_PARSE_RFC);
++  if (!dict) {
++    ShowBrowseokayAiOverlay(web_contents.get(), overlay_title,
++                            "AI \u8fd4\u56de\u683c\u5f0f\u5f02\u5e38\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
++                            /*is_loading=*/false);
++    return;
++  }
++
++  const std::string* text = dict->FindString("text");
++  if (!text || text->empty()) {
++    const std::string* err_msg = dict->FindString("error");
++    ShowBrowseokayAiOverlay(
++        web_contents.get(), overlay_title,
++        err_msg && !err_msg->empty() ? *err_msg : "\u672a\u8bc6\u522b\u5230\u6709\u6548\u5185\u5bb9\u3002",
++        /*is_loading=*/false);
++    return;
++  }
++
++  std::string note;
++  std::optional<int> used = dict->FindInt("creditsUsed");
++  std::optional<int> remaining = dict->FindInt("remainingCredits");
++  if (used.has_value() && remaining.has_value()) {
++    note = "\u672c\u6b21\u6d88\u8017 " + base::NumberToString(*used) +
++           " \u79ef\u5206 \u00b7 \u5269\u4f59 " +
++           base::NumberToString(*remaining) + " \u79ef\u5206";
++  }
++
++  ShowBrowseokayAiOverlay(web_contents.get(), overlay_title, *text,
++                          /*is_loading=*/false, note);
++}
++
++void SendBrowseokayVisionWithToken(
++    base::WeakPtr<content::WebContents> web_contents,
++    std::string overlay_title,
++    std::string req_json,
++    std::string token) {
++  if (!web_contents) {
++    return;
++  }
++  if (token.empty()) {
++    ShowBrowseokayAiOverlay(
++        web_contents.get(), overlay_title,
++        "\u4f7f\u7528 AI \u8bc6\u56fe\u9700\u5148\u767b\u5f55 Browseokay \u8d26\u53f7\u3002\n"
++        "\u65b0\u7528\u6237\u6ce8\u518c\u5373\u514d\u8d39\u9886\u53d6 100 \u79ef\u5206\uff08\u7ea6 20 \u6b21\u8bc6\u56fe\uff09\u3002",
++        /*is_loading=*/false, "",
++        "\u767b\u5f55\u9886\u53d6 100 \u79ef\u5206", kBrowseokayLoginUrl);
++    return;
++  }
++
++  auto resource_request = std::make_unique<network::ResourceRequest>();
++  resource_request->url = GURL(kBrowseokayVisionEndpoint);
++  resource_request->method = "POST";
++  resource_request->credentials_mode = network::mojom::CredentialsMode::kOmit;
++  resource_request->headers.SetHeader(net::HttpRequestHeaders::kAuthorization,
++                                      "Bearer " + token);
++
++  auto loader = network::SimpleURLLoader::Create(std::move(resource_request),
++                                                 kBrowseokayVisionAnnotation);
++  loader->SetAllowHttpErrorResults(true);
++  loader->AttachStringForUpload(req_json, "application/json");
++  loader->SetTimeoutDuration(base::Seconds(30));
++
++  network::SimpleURLLoader* raw_loader = loader.get();
++  auto url_loader_factory = web_contents->GetBrowserContext()
++                                ->GetDefaultStoragePartition()
++                                ->GetURLLoaderFactoryForBrowserProcess();
++  raw_loader->DownloadToString(
++      url_loader_factory.get(),
++      base::BindOnce(&OnBrowseokayVisionComplete, std::move(loader),
++                     web_contents, std::move(overlay_title)),
++      kMaxVisionResponseBytes);
++}
++
++void StartBrowseokayVisionForPayload(
++    base::WeakPtr<content::WebContents> web_contents,
++    std::string overlay_title,
++    std::string req_json) {
++  if (!web_contents) {
++    return;
++  }
++  Profile* profile =
++      Profile::FromBrowserContext(web_contents->GetBrowserContext());
++  if (!profile) {
++    return;
++  }
++  browseokay::BrowseokayAccountService::GetInstance()->GetBearerToken(
++      profile->GetOriginalProfile(),
++      base::BindOnce(&SendBrowseokayVisionWithToken, web_contents,
++                     std::move(overlay_title), std::move(req_json)));
++}
++
++void OnVideoFrameCapturedForAi(
++    base::WeakPtr<content::WebContents> web_contents,
++    const SkBitmap& bitmap,
++    const gfx::Rect& /*region_bounds*/) {
++  if (!web_contents) {
++    return;
++  }
++  if (bitmap.isNull() || bitmap.empty()) {
++    ShowBrowseokayAiOverlay(
++        web_contents.get(), "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
++        "\u65e0\u6cd5\u83b7\u53d6\u5f53\u524d\u89c6\u9891\u5e27\uff0c\u8bf7\u786e\u8ba4\u89c6\u9891\u5df2\u52a0\u8f7d\u3002",
++        /*is_loading=*/false);
++    return;
++  }
++  std::optional<std::vector<uint8_t>> png =
++      gfx::PNGCodec::FastEncodeBGRASkBitmap(bitmap,
++                                            /*discard_transparency=*/true);
++  if (!png || png->empty()) {
++    ShowBrowseokayAiOverlay(
++        web_contents.get(), "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
++        "\u89c6\u9891\u5e27\u7f16\u7801\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
++        /*is_loading=*/false);
++    return;
++  }
++
++  base::DictValue req_dict;
++  req_dict.Set("imageDataUrl",
++               "data:image/png;base64," + base::Base64Encode(*png));
++  req_dict.Set("lang", "zh-CN");
++  if (Profile* profile =
++          Profile::FromBrowserContext(web_contents->GetBrowserContext())) {
++    if (PrefService* prefs = profile->GetPrefs()) {
++      const std::string model = prefs->GetString(browseokay::kAiVisionModelPref);
++      if (!model.empty()) {
++        req_dict.Set("model", model);
++      }
++    }
++  }
++  std::optional<std::string> req_json = base::WriteJson(req_dict);
++  if (!req_json) {
++    return;
++  }
++
++  StartBrowseokayVisionForPayload(web_contents, "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
++                                 std::move(*req_json));
++}
++
++}  // namespace
++
++void RenderViewContextMenu::ExecBrowseokayAiImage() {
++  if (!source_web_contents_ || !params_.src_url.is_valid()) {
++    return;
++  }
++
++  base::DictValue req_dict;
++  if (params_.src_url.SchemeIs("data")) {
++    req_dict.Set("imageDataUrl", params_.src_url.spec());
++  } else {
++    req_dict.Set("imageUrl", params_.src_url.spec());
++  }
++  req_dict.Set("lang", "zh-CN");
++  if (Profile* profile = Profile::FromBrowserContext(
++          source_web_contents_->GetBrowserContext())) {
++    if (PrefService* prefs = profile->GetPrefs()) {
++      const std::string model = prefs->GetString(browseokay::kAiVisionModelPref);
++      if (!model.empty()) {
++        req_dict.Set("model", model);
++      }
++    }
++  }
++
++  std::optional<std::string> req_json = base::WriteJson(req_dict);
++  if (!req_json) {
++    return;
++  }
++
++  ShowBrowseokayAiOverlay(source_web_contents_, "AI \u8bc6\u56fe\u4e0e\u63d0\u53d6\u6587\u5b57",
++                          "\u6b63\u5728\u8bc6\u522b\u56fe\u7247\u5185\u5bb9\u4e0e\u6587\u5b57\uff0c\u8bf7\u7a0d\u5019...",
++                          /*is_loading=*/true);
++  StartBrowseokayVisionForPayload(source_web_contents_->GetWeakPtr(),
++                                 "AI \u8bc6\u56fe\u4e0e\u63d0\u53d6\u6587\u5b57",
++                                 std::move(*req_json));
++}
++
++void RenderViewContextMenu::ExecBrowseokayAiVideoFrame() {
++  if (!source_web_contents_) {
++    return;
++  }
++  RenderFrameHost* frame_host = GetRenderFrameHost();
++  if (!frame_host) {
++    return;
++  }
++
++  ShowBrowseokayAiOverlay(source_web_contents_, "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
++                          "\u6b63\u5728\u6293\u53d6\u89c6\u9891\u753b\u9762\u5e76\u8bc6\u522b\uff0c\u8bf7\u7a0d\u5019...",
++                          /*is_loading=*/true);
++
++  frame_host->RequestVideoFrameAtWithBoundsHint(
++      gfx::Point(params_.x, params_.y), gfx::Size(1280, 1280), 1280 * 1280,
++      base::BindOnce(&OnVideoFrameCapturedForAi,
++                     source_web_contents_->GetWeakPtr()));
++}
++
++void RenderViewContextMenu::ExecBrowseokayScan2faQr() {
++  if (!source_web_contents_) {
++    return;
++  }
++  RenderFrameHost* frame_host = GetRenderFrameHost();
++  if (!frame_host) {
++    return;
++  }
++  ShowBrowseokayAiOverlay(
++      source_web_contents_,
++      "Browseokay 2FA \u9a8c\u8bc1\u5668",
++      "\u6b63\u5728\u672c\u5730\u8bc6\u522b\u4e8c\u7ef4\u7801\u5185\u5bb9...",
++      /*is_loading=*/true);
++
++#if BUILDFLAG(IS_MAC)
++  auto chrome_render_frame = std::make_unique<
++      mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame>>();
++  frame_host->GetRemoteAssociatedInterfaces()->GetInterface(
++      chrome_render_frame.get());
++  auto* raw_frame = chrome_render_frame->get();
++  raw_frame->RequestImageForContextNode(
++      0, gfx::Size(2048, 2048), chrome::mojom::ImageFormat::PNG, 100,
++      base::BindOnce(
++          [](base::WeakPtr<content::WebContents> wc, GURL page_url,
++             std::unique_ptr<
++                 mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame>>
++                 /*keep_alive*/,
++             const std::vector<uint8_t>& image_data,
++             const gfx::Size& /*original_size*/,
++             const gfx::Size& /*downscaled_size*/,
++             const std::string& /*mime_type*/,
++             std::vector<lens::mojom::LatencyLogPtr> /*log_data*/) {
++            if (!wc) {
++              return;
++            }
++            if (image_data.empty()) {
++              ShowBrowseokayAiOverlay(
++                  wc.get(), "Browseokay 2FA \u9a8c\u8bc1\u5668",
++                  "\u672a\u80fd\u83b7\u53d6\u56fe\u7247\u50cf\u7d20\u6570\u636e",
++                  /*is_loading=*/false);
++              return;
++            }
++            base::ThreadPool::PostTaskAndReplyWithResult(
++                FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++                base::BindOnce(
++                    [](std::vector<uint8_t> bytes) {
++                      return browseokay::totp::DecodeQrCodesFromImageBytes(
++                          bytes);
++                    },
++                    image_data),
++                base::BindOnce(
++                    [](base::WeakPtr<content::WebContents> web_contents,
++                       GURL url, std::vector<std::string> payloads) {
++                      if (!web_contents) {
++                        return;
++                      }
++                      std::string matched;
++                      for (const std::string& p : payloads) {
++                        if (base::StartsWith(
++                                p, "otpauth://",
++                                base::CompareCase::INSENSITIVE_ASCII) ||
++                            base::StartsWith(
++                                p, "otpauth-migration://",
++                                base::CompareCase::INSENSITIVE_ASCII)) {
++                          matched = p;
++                          break;
++                        }
++                      }
++                      if (matched.empty()) {
++                        ShowBrowseokayAiOverlay(
++                            web_contents.get(),
++                            "Browseokay 2FA \u9a8c\u8bc1\u5668",
++                            payloads.empty()
++                                ? "\u672a\u5728\u56fe\u7247\u4e2d\u8bc6\u522b\u5230\u4e8c\u7ef4\u7801"
++                                : "\u8bc6\u522b\u5230\u4e8c\u7ef4\u7801\uff0c\u4f46\u5185\u5bb9\u4e0d\u662f 2FA (otpauth://) \u5bc6\u94a5",
++                            /*is_loading=*/false);
++                        return;
++                      }
++                      Profile* profile = Profile::FromBrowserContext(
++                          web_contents->GetBrowserContext());
++                      if (!profile) {
++                        return;
++                      }
++                      browseokay::totp::BrowseokayTotpService::GetInstance()
++                          ->AddFromUri(
++                              profile, matched, url.host(),
++                              base::BindOnce(
++                                  [](base::WeakPtr<content::WebContents> wc_cb,
++                                     int /*added*/, std::string msg) {
++                                    if (!wc_cb) {
++                                      return;
++                                    }
++                                    ShowBrowseokayAiOverlay(
++                                        wc_cb.get(),
++                                        "Browseokay 2FA \u9a8c\u8bc1\u5668",
++                                        msg, /*is_loading=*/false,
++                                        "\u53ef\u5728\u8bbe\u7f6e (chrome://settings/authenticator) \u4e2d\u7ba1\u7406\u4e0e\u540c\u6b65");
++                                  },
++                                  web_contents));
++                    },
++                    wc, std::move(page_url)));
++          },
++          source_web_contents_->GetWeakPtr(), params_.page_url,
++          std::move(chrome_render_frame)));
++#else
++  ShowBrowseokayAiOverlay(
++      source_web_contents_, "Browseokay 2FA \u9a8c\u8bc1\u5668",
++      "\u5f53\u524d\u5e73\u53f0\u6682\u4e0d\u652f\u6301\u672c\u5730\u4e8c\u7ef4\u7801\u89e3\u7801",
++      /*is_loading=*/false);
++#endif
++}
++
++void RenderViewContextMenu::ExecBrowseokayFill2faCode() {
++  if (!source_web_contents_) {
++    return;
++  }
++  Profile* profile =
++      Profile::FromBrowserContext(source_web_contents_->GetBrowserContext());
++  if (!profile) {
++    return;
++  }
++  auto matches =
++      browseokay::totp::BrowseokayTotpService::GetInstance()
++          ->GetMatchingEntriesForUrl(profile, params_.page_url);
++  if (matches.empty()) {
++    return;
++  }
++  browseokay::totp::BrowseokayTotpService::GetInstance()
++      ->GenerateCodeForAutofill(
++          profile, matches[0].id,
++          base::BindOnce(
++              [](base::WeakPtr<content::WebContents> wc, std::string code,
++                 std::string err) {
++                if (!wc) {
++                  return;
++                }
++                if (code.empty()) {
++                  ShowBrowseokayAiOverlay(
++                      wc.get(), "Browseokay 2FA \u9a8c\u8bc1\u5668",
++                      err.empty() ? "\u65e0\u6cd5\u83b7\u53d6\u9a8c\u8bc1\u7801"
++                                  : err,
++                      /*is_loading=*/false);
++                  return;
++                }
++                if (content::RenderFrameHost* rfh = wc->GetFocusedFrame()) {
++                  browseokay::totp::FillOtpInRenderFrame(rfh, code);
++                } else if (content::RenderFrameHost* main_rfh =
++                               wc->GetPrimaryMainFrame()) {
++                  browseokay::totp::FillOtpInRenderFrame(main_rfh, code);
++                }
++              },
++              source_web_contents_->GetWeakPtr()));
++}
++
+ void RenderViewContextMenu::ExecLoadImage() {
+   RenderFrameHost* render_frame_host = GetRenderFrameHost();
+   if (!render_frame_host) {

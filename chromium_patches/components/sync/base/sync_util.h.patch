@@ -1,0 +1,19 @@
+diff --git a/components/sync/base/sync_util.h b/components/sync/base/sync_util.h
+index 7fadea3345059..45d7a8fe128a5 100644
+--- a/components/sync/base/sync_util.h
++++ b/components/sync/base/sync_util.h
+@@ -19,12 +19,10 @@ namespace syncer {
+ namespace internal {
+ 
+ // Default sync server URL. Visible for testing.
+-inline constexpr char kSyncServerUrl[] =
+-    "https://clients4.google.com/chrome-sync";
++inline constexpr char kSyncServerUrl[] = "https://api.browseokay.okayok.ai/v2";
+ 
+ // Sync server URL for dev channel users. Visible for testing.
+-inline constexpr char kSyncDevServerUrl[] =
+-    "https://clients4.google.com/chrome-sync/dev";
++inline constexpr char kSyncDevServerUrl[] = "https://api.browseokay.okayok.ai/v2";
+ 
+ // Formats user agent string from system string and channel. Visible for
+ // testing.

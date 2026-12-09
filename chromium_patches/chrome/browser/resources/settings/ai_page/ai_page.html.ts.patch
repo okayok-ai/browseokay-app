@@ -1,0 +1,121 @@
+diff --git a/chrome/browser/resources/settings/ai_page/ai_page.html.ts b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
+index 26ea2c60e8c18..ee4989df7525f 100644
+--- a/chrome/browser/resources/settings/ai_page/ai_page.html.ts
++++ b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
+@@ -11,6 +11,105 @@ export function getHtml(this: SettingsAiPageElement) {
+ <!-- TODO(crbug.com/362225975): Remove V2 suffixes. -->
+ <settings-section page-title="$i18n{aiPageTitle}">
+   <div>
++    <div class="settings-box first">
++      <div class="start">
++        <div>语音识别模型（实时字幕 / 语音搜索）</div>
++        <div class="secondary">严格按所选模型执行，不会在云端与本地间静默回退</div>
++      </div>
++      <select id="asrModelSelect" class="md-select bo-ai-select"
++          aria-label="语音识别模型"
++          @change="${this.onAsrModelChange_}">
++        ${this.getModelsFor_('asr').map(m => html`
++          <option value="${m.id}"
++              ?selected="${m.id === this.getSelectedModel_('asr')}">
++            ${this.formatModelOption_(m)}
++          </option>
++        `)}
++      </select>
++    </div>
++
++    <div class="settings-box">
++      <div class="start">
++        <div>网页翻译模型</div>
++        <div class="secondary">用于地址栏翻译与右键翻译网页</div>
++      </div>
++      <select id="translateModelSelect" class="md-select bo-ai-select"
++          aria-label="网页翻译模型"
++          @change="${this.onTranslateModelChange_}">
++        <option value="" ?selected="${this.getSelectedModel_('translate') === ''}">
++          跟随服务端默认模型
++        </option>
++        ${this.getModelsFor_('translate').map(m => html`
++          <option value="${m.id}"
++              ?selected="${m.id === this.getSelectedModel_('translate')}">
++            ${this.formatModelOption_(m)}
++          </option>
++        `)}
++      </select>
++    </div>
++
++    <div class="settings-box">
++      <div class="start">
++        <div>图像 / 视频帧 AI 识图模型</div>
++        <div class="secondary">用于右键图片或视频帧 AI 识图与文字提取</div>
++      </div>
++      <select id="visionModelSelect" class="md-select bo-ai-select"
++          aria-label="AI 识图模型"
++          @change="${this.onVisionModelChange_}">
++        <option value="" ?selected="${this.getSelectedModel_('vision') === ''}">
++          跟随服务端默认模型
++        </option>
++        ${this.getModelsFor_('vision').map(m => html`
++          <option value="${m.id}"
++              ?selected="${m.id === this.getSelectedModel_('vision')}">
++            ${this.formatModelOption_(m)}
++          </option>
++        `)}
++      </select>
++    </div>
++
++    <div class="settings-box">
++      <div class="start">
++        <div>AI 侧边栏对话模型</div>
++        <div class="secondary">用于右侧 DeepSeek Harness AI 侧边栏（/v1/chat/completions）</div>
++      </div>
++      <select id="chatModelSelect" class="md-select bo-ai-select"
++          aria-label="AI 侧边栏对话模型"
++          @change="${this.onChatModelChange_}">
++        <option value="" ?selected="${this.getSelectedModel_('chat') === ''}">
++          跟随服务端默认模型（deepseek-v3.2）
++        </option>
++        ${this.getModelsFor_('chat').map(m => html`
++          <option value="${m.id}"
++              ?selected="${m.id === this.getSelectedModel_('chat')}">
++            ${this.formatModelOption_(m)}
++          </option>
++        `)}
++      </select>
++    </div>
++
++    <div class="settings-box">
++      <div class="start">
++        <div>本地语音模型缓存（SenseVoice-Small INT8 + Silero VAD）</div>
++        <div class="secondary">${this.getLocalModelSublabel_()}</div>
++      </div>
++      <div class="bo-ai-actions">
++        <cr-button @click="${this.onDownloadLocalModelClick_}"
++            ?disabled="${this.localActionBusy_}">
++          下载 / 校验本地模型
++        </cr-button>
++        <cr-button @click="${this.onDeleteLocalModelClick_}"
++            ?disabled="${this.localActionBusy_ || !this.aiState_?.localModel?.installed}">
++          清理缓存
++        </cr-button>
++      </div>
++    </div>
++
++    ${this.statusBanner_ ? html`
++      <div class="bo-ai-banner">${this.statusBanner_}</div>
++    ` : ''}
++
++    <if expr="_google_chrome">
+     <cr-link-row id="passwordChangeRowV2" class="hr"
+         ?hidden="${!this.showPasswordChangeControl_}"
+         start-icon="cr20:password-manager"
+@@ -80,8 +179,10 @@ export function getHtml(this: SettingsAiPageElement) {
+         sub-label="$i18n{googleSearchAiModeWorkspaceSublabel}"
+         @click="${this.onGoogleSearchAiModeWorkspaceRowClick_}" external>
+     </cr-link-row>
++    </if>
+   </div>
+ </settings-section>
++
+ <if expr="_google_chrome">
+   <settings-section page-title="$i18n{onDeviceAiEnabledLabel}"
+       show-send-feedback-button

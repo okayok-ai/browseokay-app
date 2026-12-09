@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
+index 47b4a045f3471..719961b5a4d02 100644
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -22,6 +22,7 @@ export interface SettingsRoutes {
+   AI_MODE_SEARCH: Route;
+   AI_SUGGESTIONS: Route;
+   APPEARANCE: Route;
++  AUTHENTICATOR: Route;
+   AUTOFILL: Route;
+   BASIC: Route;
+   CAPTIONS: Route;

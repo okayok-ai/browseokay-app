@@ -1,8 +1,16 @@
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index 6a0d7d37eb1f4..78197857371ef 100644
+index 6a0d7d37eb1f4..e34cdd1c66ab0 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
-@@ -580,7 +580,19 @@
+@@ -501,6 +501,7 @@
+   E(kActionSidePanelShowAboutThisSite) \
+   E(kActionSidePanelShowAssistant) \
+   E(kActionSidePanelShowBookmarks, IDC_SHOW_BOOKMARK_SIDE_PANEL) \
++  E(kActionSidePanelShowBrowseokayAi) \
+   E(kActionSidePanelShowComments, IDC_SHOW_COMMENTS_SIDE_PANEL) \
+   E(kActionSidePanelShowCustomizeChrome, IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL) \
+   E(kActionSidePanelShowCustomizeChromeFooter) \
+@@ -580,7 +581,19 @@
    E(kActionRecentTabsSubmenu, IDC_RECENT_TABS_MENU)                       \
    E(kActionDeveloperSubmenu, IDC_DEVELOPER_MENU)                               \
    E(kActionExtensionsSubmenu, IDC_EXTENSIONS_SUBMENU)                          \

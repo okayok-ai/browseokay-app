@@ -1,0 +1,716 @@
+// Copyright 2026 Okayok AI
+
+#include "chrome/browser/ui/webui/new_tab_page/browseokay_ntp_handler.h"
+
+#include <algorithm>
+#include <cctype>
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/no_destructor.h"
+#include "base/strings/escape.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_util.h"
+#include "base/time/time.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/tab_list/tab_list_interface.h"
+#include "chrome/browser/ui/customize_chrome/side_panel_controller.h"
+#include "chrome/browser/ui/side_panel/side_panel_enums.h"
+#include "chrome/browser/ui/views/side_panel/browseokay_ai/browseokay_ai_side_panel_coordinator.h"
+#include "chrome/browser/ui/webui/webui_embedding_context.h"
+#include "components/prefs/pref_service.h"
+#include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_ui.h"
+#include "net/base/net_errors.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/cpp/shared_url_loader_factory.h"
+#include "services/network/public/cpp/simple_url_loader.h"
+#include "services/network/public/mojom/url_response_head.mojom.h"
+#include "url/gurl.h"
+
+namespace {
+
+constexpr char kWallpapersBaseUrl[] =
+    "https://api.browseokay.okayok.ai/v1/wallpapers";
+constexpr size_t kMaxWallpaperResponseBytes = 512 * 1024;
+constexpr size_t kMaxSiteMetaResponseBytes = 64 * 1024;
+constexpr base::TimeDelta kCollectionsCacheTtl = base::Minutes(10);
+
+constexpr net::NetworkTrafficAnnotationTag kWallpapersTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_ntp_wallpapers", R"(
+      semantics {
+        sender: "Browseokay New Tab Page"
+        description:
+          "Fetches curated wallpaper metadata and optional Pixabay search "
+          "results from api.browseokay.okayok.ai for the New Tab Page."
+        trigger: "User opens the New Tab Page or Customize side panel."
+        data: "Collection/tone/query parameters; no user credentials sent."
+        destination: OTHER
+        destination_other: "api.browseokay.okayok.ai"
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Configured via Browseokay Customize Chrome side panel."
+      })");
+
+constexpr net::NetworkTrafficAnnotationTag kSiteMetaTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_ntp_site_meta", R"(
+      semantics {
+        sender: "Browseokay New Tab Page"
+        description:
+          "Fetches the HTML <title> when adding a custom site shortcut."
+        trigger: "User adds or edits a custom site URL in the side panel."
+        data: "User-entered website URL; no credentials sent."
+        destination: WEBSITE
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "User-initiated custom site addition."
+      })");
+
+struct CollectionsCache {
+  std::optional<base::DictValue> data;
+  base::TimeTicks fetched_at;
+};
+
+CollectionsCache& GetCollectionsCache() {
+  static base::NoDestructor<CollectionsCache> cache;
+  return *cache;
+}
+
+std::string ExtractHtmlTitle(const std::string& html) {
+  std::string lower = base::ToLowerASCII(html);
+  size_t open_pos = lower.find("<title");
+  if (open_pos == std::string::npos) {
+    return std::string();
+  }
+  size_t start = lower.find('>', open_pos);
+  if (start == std::string::npos) {
+    return std::string();
+  }
+  start += 1;
+  size_t end = lower.find("</title>", start);
+  if (end == std::string::npos || end <= start) {
+    return std::string();
+  }
+  std::string raw = html.substr(start, std::min<size_t>(end - start, 256));
+  base::ReplaceSubstringsAfterOffset(&raw, 0, "&amp;", "&");
+  base::ReplaceSubstringsAfterOffset(&raw, 0, "&lt;", "<");
+  base::ReplaceSubstringsAfterOffset(&raw, 0, "&gt;", ">");
+  base::ReplaceSubstringsAfterOffset(&raw, 0, "&quot;", "\"");
+  base::ReplaceSubstringsAfterOffset(&raw, 0, "&#39;", "'");
+  base::ReplaceSubstringsAfterOffset(&raw, 0, "&nbsp;", " ");
+  base::TrimWhitespaceASCII(raw, base::TRIM_ALL, &raw);
+  return raw;
+}
+
+}  // namespace
+
+BrowseokayNtpHandler::BrowseokayNtpHandler() = default;
+
+BrowseokayNtpHandler::~BrowseokayNtpHandler() = default;
+
+void BrowseokayNtpHandler::RegisterMessages() {
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpGetState",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleGetState,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpSaveState",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleSaveState,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpResetAll",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleResetAll,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpFetchCollections",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleFetchCollections,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpFetchDaily",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleFetchDaily,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpFetchRandom",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleFetchRandom,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpSearchWallpapers",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleSearchWallpapers,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpOpenAiSidePanel",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleOpenAiSidePanel,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpOpenCustomize",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleOpenCustomize,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpClearPendingAction",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleClearPendingAction,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpFetchSiteTitle",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleFetchSiteTitle,
+                          base::Unretained(this)));
+}
+
+void BrowseokayNtpHandler::OnJavascriptAllowed() {
+  Profile* profile = Profile::FromWebUI(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+  if (!prefs) {
+    return;
+  }
+  pref_registrar_.Reset();
+  pref_registrar_.Init(prefs);
+  auto callback = base::BindRepeating(&BrowseokayNtpHandler::OnNtpPrefChanged,
+                                      base::Unretained(this));
+  pref_registrar_.Add(browseokay::kNtpWallpaperJsonPref, callback);
+  pref_registrar_.Add(browseokay::kNtpDimPref, callback);
+  pref_registrar_.Add(browseokay::kNtpBlurPref, callback);
+  pref_registrar_.Add(browseokay::kNtpMinimalModePref, callback);
+  pref_registrar_.Add(browseokay::kNtpShowClockPref, callback);
+  pref_registrar_.Add(browseokay::kNtpDailyWallpaperPref, callback);
+  pref_registrar_.Add(browseokay::kNtpDailyLastDatePref, callback);
+  pref_registrar_.Add(browseokay::kNtpConfigJsonPref, callback);
+  pref_registrar_.Add(browseokay::kNtpSitesJsonPref, callback);
+  pref_registrar_.Add(browseokay::kNtpPendingActionJsonPref, callback);
+}
+
+void BrowseokayNtpHandler::OnJavascriptDisallowed() {
+  pref_registrar_.RemoveAll();
+  active_loaders_.clear();
+  weak_factory_.InvalidateWeakPtrs();
+}
+
+base::DictValue BrowseokayNtpHandler::BuildStateDict() {
+  Profile* profile = Profile::FromWebUI(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+
+  base::DictValue state;
+  base::Value wallpaper_val;
+  base::Value config_val;
+  base::Value sites_val;
+  base::Value pending_action_val;
+  int dim = 18;
+  int blur = 0;
+  bool minimal_mode = false;
+  bool show_clock = true;
+  bool daily_wallpaper = false;
+  std::string daily_last_date;
+
+  if (prefs) {
+    const std::string& wallpaper_json =
+        prefs->GetString(browseokay::kNtpWallpaperJsonPref);
+    if (!wallpaper_json.empty()) {
+      if (auto parsed =
+              base::JSONReader::ReadDict(wallpaper_json, base::JSON_PARSE_RFC)) {
+        wallpaper_val = base::Value(std::move(*parsed));
+      }
+    }
+    const std::string& config_json =
+        prefs->GetString(browseokay::kNtpConfigJsonPref);
+    if (!config_json.empty()) {
+      if (auto parsed =
+              base::JSONReader::ReadDict(config_json, base::JSON_PARSE_RFC)) {
+        config_val = base::Value(std::move(*parsed));
+      }
+    }
+    const std::string& sites_json =
+        prefs->GetString(browseokay::kNtpSitesJsonPref);
+    if (!sites_json.empty()) {
+      if (auto parsed =
+              base::JSONReader::ReadList(sites_json, base::JSON_PARSE_RFC)) {
+        sites_val = base::Value(std::move(*parsed));
+      }
+    }
+    const std::string& pending_json =
+        prefs->GetString(browseokay::kNtpPendingActionJsonPref);
+    if (!pending_json.empty()) {
+      if (auto parsed =
+              base::JSONReader::ReadDict(pending_json, base::JSON_PARSE_RFC)) {
+        pending_action_val = base::Value(std::move(*parsed));
+      }
+    }
+
+    dim = std::clamp(prefs->GetInteger(browseokay::kNtpDimPref), 0, 70);
+    blur = std::clamp(prefs->GetInteger(browseokay::kNtpBlurPref), 0, 20);
+    minimal_mode = prefs->GetBoolean(browseokay::kNtpMinimalModePref);
+    show_clock = prefs->GetBoolean(browseokay::kNtpShowClockPref);
+    daily_wallpaper = prefs->GetBoolean(browseokay::kNtpDailyWallpaperPref);
+    daily_last_date = prefs->GetString(browseokay::kNtpDailyLastDatePref);
+  }
+
+  state.Set("wallpaper", std::move(wallpaper_val));
+  state.Set("config", std::move(config_val));
+  state.Set("sites", std::move(sites_val));
+  state.Set("pendingAction", std::move(pending_action_val));
+  state.Set("dim", dim);
+  state.Set("blur", blur);
+  state.Set("minimalMode", minimal_mode);
+  state.Set("showClock", show_clock);
+  state.Set("dailyWallpaper", daily_wallpaper);
+  state.Set("dailyLastDate", daily_last_date);
+  return state;
+}
+
+void BrowseokayNtpHandler::OnNtpPrefChanged() {
+  if (is_saving_ || !IsJavascriptAllowed()) {
+    return;
+  }
+  NotifyStateChanged();
+}
+
+void BrowseokayNtpHandler::NotifyStateChanged() {
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+  FireWebUIListener("browseokay-ntp-state-changed", BuildStateDict());
+}
+
+void BrowseokayNtpHandler::HandleGetState(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  ResolveJavascriptCallback(base::Value(callback_id), BuildStateDict());
+}
+
+void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_dict()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const base::DictValue& payload = args[1].GetDict();
+
+  Profile* profile = Profile::FromWebUI(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+  if (prefs) {
+    is_saving_ = true;
+    if (const base::Value* wallpaper = payload.Find("wallpaper")) {
+      if (wallpaper->is_dict()) {
+        std::string serialized;
+        if (base::JSONWriter::Write(*wallpaper, &serialized)) {
+          prefs->SetString(browseokay::kNtpWallpaperJsonPref, serialized);
+        }
+      } else if (wallpaper->is_none()) {
+        prefs->ClearPref(browseokay::kNtpWallpaperJsonPref);
+      }
+    }
+    if (const base::Value* config = payload.Find("config")) {
+      if (config->is_dict()) {
+        std::string serialized;
+        if (base::JSONWriter::Write(*config, &serialized)) {
+          prefs->SetString(browseokay::kNtpConfigJsonPref, serialized);
+        }
+      } else if (config->is_none()) {
+        prefs->ClearPref(browseokay::kNtpConfigJsonPref);
+      }
+    }
+    if (const base::Value* sites = payload.Find("sites")) {
+      if (sites->is_list()) {
+        std::string serialized;
+        if (base::JSONWriter::Write(*sites, &serialized)) {
+          prefs->SetString(browseokay::kNtpSitesJsonPref, serialized);
+        }
+      } else if (sites->is_none()) {
+        prefs->ClearPref(browseokay::kNtpSitesJsonPref);
+      }
+    }
+    if (const base::Value* pending = payload.Find("pendingAction")) {
+      if (pending->is_dict()) {
+        std::string serialized;
+        if (base::JSONWriter::Write(*pending, &serialized)) {
+          prefs->SetString(browseokay::kNtpPendingActionJsonPref, serialized);
+        }
+      } else if (pending->is_none()) {
+        prefs->ClearPref(browseokay::kNtpPendingActionJsonPref);
+      }
+    }
+    if (std::optional<int> dim = payload.FindInt("dim")) {
+      prefs->SetInteger(browseokay::kNtpDimPref, std::clamp(*dim, 0, 70));
+    }
+    if (std::optional<int> blur = payload.FindInt("blur")) {
+      prefs->SetInteger(browseokay::kNtpBlurPref, std::clamp(*blur, 0, 20));
+    }
+    if (std::optional<bool> minimal = payload.FindBool("minimalMode")) {
+      prefs->SetBoolean(browseokay::kNtpMinimalModePref, *minimal);
+    }
+    if (std::optional<bool> show_clock = payload.FindBool("showClock")) {
+      prefs->SetBoolean(browseokay::kNtpShowClockPref, *show_clock);
+    }
+    if (std::optional<bool> daily = payload.FindBool("dailyWallpaper")) {
+      prefs->SetBoolean(browseokay::kNtpDailyWallpaperPref, *daily);
+    }
+    if (const std::string* date = payload.FindString("dailyLastDate")) {
+      prefs->SetString(browseokay::kNtpDailyLastDatePref, *date);
+    }
+    is_saving_ = false;
+    NotifyStateChanged();
+  }
+
+  base::DictValue res;
+  res.Set("ok", prefs != nullptr);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleResetAll(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+
+  Profile* profile = Profile::FromWebUI(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+  if (prefs) {
+    is_saving_ = true;
+    prefs->ClearPref(browseokay::kNtpWallpaperJsonPref);
+    prefs->ClearPref(browseokay::kNtpDimPref);
+    prefs->ClearPref(browseokay::kNtpBlurPref);
+    prefs->ClearPref(browseokay::kNtpMinimalModePref);
+    prefs->ClearPref(browseokay::kNtpShowClockPref);
+    prefs->ClearPref(browseokay::kNtpDailyWallpaperPref);
+    prefs->ClearPref(browseokay::kNtpDailyLastDatePref);
+    prefs->ClearPref(browseokay::kNtpConfigJsonPref);
+    prefs->ClearPref(browseokay::kNtpSitesJsonPref);
+    prefs->ClearPref(browseokay::kNtpPendingActionJsonPref);
+    is_saving_ = false;
+    NotifyStateChanged();
+  }
+
+  base::DictValue res;
+  res.Set("ok", prefs != nullptr);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleFetchCollections(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+
+  CollectionsCache& cache = GetCollectionsCache();
+  if (cache.data.has_value() &&
+      (base::TimeTicks::Now() - cache.fetched_at) < kCollectionsCacheTtl) {
+    base::DictValue res;
+    res.Set("ok", true);
+    res.Set("data", cache.data->Clone());
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  FetchWallpaperJson(callback_id,
+                     base::StrCat({kWallpapersBaseUrl, "/collections"}),
+                     /*cache_as_collections=*/true);
+}
+
+void BrowseokayNtpHandler::HandleFetchDaily(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  FetchWallpaperJson(callback_id, base::StrCat({kWallpapersBaseUrl, "/daily"}),
+                     /*cache_as_collections=*/false);
+}
+
+void BrowseokayNtpHandler::HandleFetchRandom(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  std::string url = base::StrCat({kWallpapersBaseUrl, "/random"});
+  if (args.size() >= 2 && args[1].is_string()) {
+    const std::string& tone = args[1].GetString();
+    if (tone == "dark" || tone == "light") {
+      url = base::StrCat({url, "?tone=", tone});
+    }
+  }
+  FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
+}
+
+void BrowseokayNtpHandler::HandleSearchWallpapers(
+    const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const std::string& query = args[1].GetString();
+  if (query.empty()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "请输入搜索关键词");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+  const std::string url = base::StrCat(
+      {kWallpapersBaseUrl, "/search?q=",
+       base::EscapeQueryParamValue(query, /*use_plus=*/true), "&per_page=24"});
+  FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
+}
+
+void BrowseokayNtpHandler::HandleOpenAiSidePanel(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+
+  bool opened = false;
+  if (content::WebContents* contents = web_ui()->GetWebContents()) {
+    if (auto* browser = webui::GetBrowserWindowInterface(contents)) {
+      if (auto* coord = BrowseokayAiSidePanelCoordinator::From(browser)) {
+        coord->Show(SidePanelOpenTrigger::kNewTabPage);
+        opened = true;
+      }
+    }
+  }
+
+  base::DictValue res;
+  res.Set("ok", opened);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleOpenCustomize(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+
+  Profile* profile = Profile::FromWebUI(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+  if (prefs) {
+    if (args.size() >= 2 && args[1].is_dict()) {
+      base::DictValue action = args[1].GetDict().Clone();
+      action.Set(
+          "nonce",
+          static_cast<double>(
+              base::Time::Now().InMillisecondsSinceUnixEpoch()));
+      std::string serialized;
+      if (base::JSONWriter::Write(action, &serialized)) {
+        prefs->SetString(browseokay::kNtpPendingActionJsonPref, serialized);
+      }
+    } else {
+      prefs->ClearPref(browseokay::kNtpPendingActionJsonPref);
+    }
+  }
+
+  bool opened = false;
+  if (content::WebContents* contents = web_ui()->GetWebContents()) {
+    tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
+    if (!tab) {
+      if (auto* browser = webui::GetBrowserWindowInterface(contents)) {
+        if (auto* tab_list = TabListInterface::From(browser)) {
+          tab = tab_list->GetActiveTab();
+        }
+      }
+    }
+    if (tab) {
+      if (auto* controller = customize_chrome::SidePanelController::Get(
+              tab->GetUnownedUserDataHost())) {
+        controller->OpenSidePanel(SidePanelOpenTrigger::kNewTabPage,
+                                  std::nullopt);
+        opened = true;
+      }
+    }
+  }
+
+  base::DictValue res;
+  res.Set("ok", opened);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleClearPendingAction(
+    const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+
+  Profile* profile = Profile::FromWebUI(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+  if (prefs) {
+    is_saving_ = true;
+    prefs->ClearPref(browseokay::kNtpPendingActionJsonPref);
+    is_saving_ = false;
+  }
+
+  base::DictValue res;
+  res.Set("ok", prefs != nullptr);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleFetchSiteTitle(const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const GURL target_url(args[1].GetString());
+  if (!target_url.is_valid() || !target_url.SchemeIsHTTPOrHTTPS()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  Profile* profile = Profile::FromWebUI(web_ui());
+  auto factory = profile ? profile->GetDefaultStoragePartition()
+                               ->GetURLLoaderFactoryForBrowserProcess()
+                         : nullptr;
+  if (!factory) {
+    base::DictValue res;
+    res.Set("ok", false);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  auto req = std::make_unique<network::ResourceRequest>();
+  req->url = target_url;
+  req->method = "GET";
+  req->credentials_mode = network::mojom::CredentialsMode::kOmit;
+
+  auto loader = network::SimpleURLLoader::Create(std::move(req),
+                                                 kSiteMetaTrafficAnnotation);
+  loader->SetAllowHttpErrorResults(false);
+  loader->SetTimeoutDuration(base::Seconds(4));
+
+  network::SimpleURLLoader* raw_loader = loader.get();
+  active_loaders_[callback_id] = std::move(loader);
+  raw_loader->DownloadToString(
+      factory.get(),
+      base::BindOnce(&BrowseokayNtpHandler::OnSiteHtmlFetched,
+                     weak_factory_.GetWeakPtr(), callback_id),
+      kMaxSiteMetaResponseBytes);
+}
+
+void BrowseokayNtpHandler::OnSiteHtmlFetched(
+    std::string callback_id,
+    std::optional<std::string> response_body) {
+  active_loaders_.erase(callback_id);
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+
+  base::DictValue res;
+  if (!response_body.has_value()) {
+    res.Set("ok", false);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  std::string title = ExtractHtmlTitle(*response_body);
+  res.Set("ok", !title.empty());
+  if (!title.empty()) {
+    res.Set("title", title);
+  }
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::FetchWallpaperJson(const std::string& callback_id,
+                                                const std::string& url,
+                                                bool cache_as_collections) {
+  Profile* profile = Profile::FromWebUI(web_ui());
+  auto factory = profile ? profile->GetDefaultStoragePartition()
+                               ->GetURLLoaderFactoryForBrowserProcess()
+                         : nullptr;
+  if (!factory) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "网络服务不可用");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  auto req = std::make_unique<network::ResourceRequest>();
+  req->url = GURL(url);
+  req->method = "GET";
+  req->credentials_mode = network::mojom::CredentialsMode::kOmit;
+
+  auto loader = network::SimpleURLLoader::Create(std::move(req),
+                                                 kWallpapersTrafficAnnotation);
+  loader->SetAllowHttpErrorResults(true);
+  loader->SetTimeoutDuration(base::Seconds(10));
+
+  network::SimpleURLLoader* raw_loader = loader.get();
+  active_loaders_[callback_id] = std::move(loader);
+  raw_loader->DownloadToString(
+      factory.get(),
+      base::BindOnce(&BrowseokayNtpHandler::OnWallpaperJsonFetched,
+                     weak_factory_.GetWeakPtr(), callback_id,
+                     cache_as_collections),
+      kMaxWallpaperResponseBytes);
+}
+
+void BrowseokayNtpHandler::OnWallpaperJsonFetched(
+    std::string callback_id,
+    bool cache_as_collections,
+    std::optional<std::string> response_body) {
+  auto it = active_loaders_.find(callback_id);
+  std::unique_ptr<network::SimpleURLLoader> loader;
+  if (it != active_loaders_.end()) {
+    loader = std::move(it->second);
+    active_loaders_.erase(it);
+  }
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+
+  base::DictValue res;
+  int status_code = 0;
+  if (loader && loader->ResponseInfo() && loader->ResponseInfo()->headers) {
+    status_code = loader->ResponseInfo()->headers->response_code();
+  }
+
+  if (!response_body.has_value()) {
+    res.Set("ok", false);
+    res.Set("error", loader ? net::ErrorToShortString(loader->NetError())
+                            : "请求失败");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  auto parsed =
+      base::JSONReader::ReadDict(*response_body, base::JSON_PARSE_RFC);
+  if (!parsed.has_value()) {
+    res.Set("ok", false);
+    res.Set("error", "壁纸响应格式无效");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  if (status_code < 200 || status_code >= 300) {
+    const std::string* err_msg = parsed->FindString("error");
+    res.Set("ok", false);
+    res.Set("status", status_code);
+    res.Set("error", err_msg ? *err_msg : "壁纸服务返回错误");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  if (cache_as_collections) {
+    CollectionsCache& cache = GetCollectionsCache();
+    cache.data = parsed->Clone();
+    cache.fetched_at = base::TimeTicks::Now();
+  }
+
+  res.Set("ok", true);
+  res.Set("data", std::move(*parsed));
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}

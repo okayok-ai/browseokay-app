@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/account_page.css b/chrome/browser/resources/settings/people_page/account_page.css
-index d85382c001357..d89affc817b12 100644
+index d85382c001357..6f55d49fa16a0 100644
 --- a/chrome/browser/resources/settings/people_page/account_page.css
 +++ b/chrome/browser/resources/settings/people_page/account_page.css
-@@ -9,6 +9,72 @@
+@@ -9,6 +9,102 @@
   * #include=cr-shared-style-lit settings-shared-lit
   * #css_wrapper_metadata_end */
  
@@ -70,6 +70,36 @@ index d85382c001357..d89affc817b12 100644
 +.bo-clear-cloud-row {
 +  gap: 16px;
 +  padding-inline: 0;
++}
++
++.bo-passphrase-box {
++  border-top: var(--cr-separator-line);
++  padding: 12px 0;
++}
++
++.bo-passphrase-title {
++  color: var(--cr-primary-text-color);
++  font-weight: 500;
++  margin-bottom: 4px;
++}
++
++.bo-passphrase-inputs {
++  align-items: flex-start;
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  margin-top: 10px;
++  max-width: 360px;
++}
++
++.bo-passphrase-inputs cr-input {
++  width: 100%;
++}
++
++.bo-passphrase-success {
++  color: var(--google-green-700, #137333);
++  font-size: 13px;
++  padding: 6px 0;
 +}
 +
  #other-sync-items {

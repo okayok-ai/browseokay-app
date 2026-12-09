@@ -1,0 +1,15 @@
+diff --git a/components/sync/service/sync_service.h b/components/sync/service/sync_service.h
+index d55f8835982ee..eaf50f3a0d7af 100644
+--- a/components/sync/service/sync_service.h
++++ b/components/sync/service/sync_service.h
+@@ -597,6 +597,10 @@ class SyncService : public KeyedService {
+   // OBSERVERS
+   //////////////////////////////////////////////////////////////////////////////
+ 
++  // Resets local sync transport & metadata and restarts syncing when backed by
++  // a custom auth provider (e.g. after clearing cloud data).
++  virtual void ResetSyncDataForCustomAuth() {}
++
+   // Adds/removes an observer.
+   // IMPORTANT: Observers must be removed before SyncService::Shutdown() gets
+   // called (during the KeyedServices shutdown sequence). If your observer is

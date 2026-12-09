@@ -1,0 +1,39 @@
+diff --git a/chrome/browser/resources/settings/ai_page/ai_page.css b/chrome/browser/resources/settings/ai_page/ai_page.css
+index 44b548712d647..431d931646e36 100644
+--- a/chrome/browser/resources/settings/ai_page/ai_page.css
++++ b/chrome/browser/resources/settings/ai_page/ai_page.css
+@@ -5,11 +5,33 @@
+ /* #css_wrapper_metadata_start
+  * #type=style-lit
+  * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #import=chrome://resources/cr_elements/md_select_lit.css.js
+  * #import=../settings_shared_lit.css.js
+- * #include=cr-shared-style-lit settings-shared-lit
++ * #include=cr-shared-style-lit settings-shared-lit md-select-lit
+  * #css_wrapper_metadata_end */
+ 
+ :host {
+   display: block;
+   padding-bottom: 24px;
+ }
++
++.bo-ai-select {
++  width: 340px;
++  max-width: 380px;
++  flex-shrink: 0;
++}
++
++.bo-ai-actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  align-items: center;
++  flex-shrink: 0;
++}
++
++.bo-ai-banner {
++  padding: 10px 20px;
++  font-size: 12px;
++  color: var(--cr-secondary-text-color);
++  border-top: var(--cr-separator-line);
++}

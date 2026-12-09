@@ -1,0 +1,276 @@
+// Copyright 2026 Okayok AI
+
+#ifndef CHROME_BROWSER_BROWSEOKAY_TOTP_BROWSEOKAY_TOTP_SERVICE_H_
+#define CHROME_BROWSER_BROWSEOKAY_TOTP_BROWSEOKAY_TOTP_SERVICE_H_
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
+#include "base/observer_list.h"
+#include "base/observer_list_types.h"
+#include "base/task/sequenced_task_runner.h"
+#include "chrome/browser/browseokay/totp/totp_crypto.h"
+#include "chrome/browser/profiles/profile_observer.h"
+
+class GURL;
+class Profile;
+
+namespace network {
+class SimpleURLLoader;
+}
+
+namespace os_crypt_async {
+class Encryptor;
+}
+
+namespace browseokay::totp {
+
+struct TotpDisplayItem {
+  TotpDisplayItem();
+  TotpDisplayItem(const TotpDisplayItem&);
+  TotpDisplayItem(TotpDisplayItem&&);
+  TotpDisplayItem& operator=(const TotpDisplayItem&);
+  TotpDisplayItem& operator=(TotpDisplayItem&&);
+  ~TotpDisplayItem();
+
+  std::string id;
+  std::string issuer;
+  std::string account;
+  std::vector<std::string> domains;
+  std::string code;
+  int remaining_seconds = 30;
+  int period = 30;
+  int digits = 6;
+  std::string algorithm;
+  int64_t cloud_version = 0;
+  bool dirty = false;
+};
+
+struct VaultStatusSnapshot {
+  bool signed_in = false;
+  bool unlocked = false;
+  bool has_remote_keyring = false;
+  bool sync_in_progress = false;
+  int key_version = 0;
+  int64_t last_sync_version = 0;
+  std::string sync_error;
+};
+
+// Per-profile built-in 2FA / TOTP vault service.
+// Persists all secrets locally encrypted via os_crypt_async and optionally
+// syncs AES-256-GCM client-encrypted entries with api.browseokay.okayok.ai.
+class BrowseokayTotpService : public ProfileObserver {
+ public:
+  class Observer : public base::CheckedObserver {
+   public:
+    virtual void OnTotpVaultChanged(Profile* profile) = 0;
+  };
+
+  static BrowseokayTotpService* GetInstance();
+
+  BrowseokayTotpService(const BrowseokayTotpService&) = delete;
+  BrowseokayTotpService& operator=(const BrowseokayTotpService&) = delete;
+
+  void AddObserver(Observer* observer);
+  void RemoveObserver(Observer* observer);
+
+  void EnsureLoaded(Profile* profile, base::OnceClosure done);
+
+  void AddFromUri(
+      Profile* profile,
+      std::string_view uri,
+      std::string_view context_host,
+      base::OnceCallback<void(int added_count, std::string summary_or_error)>
+          done);
+
+  void AddManualEntry(
+      Profile* profile,
+      std::string issuer,
+      std::string account,
+      std::string secret_base32,
+      std::vector<std::string> domains,
+      int digits,
+      int period,
+      TotpAlgorithm algorithm,
+      base::OnceCallback<void(bool ok, std::string error)> done);
+
+  void DeleteEntry(Profile* profile,
+                   std::string id,
+                   base::OnceCallback<void(bool ok)> done);
+
+  std::vector<TotpDisplayItem> GetEntriesSnapshot(Profile* profile) const;
+  VaultStatusSnapshot GetVaultStatus(Profile* profile) const;
+  bool HasEntriesForUrl(Profile* profile, const GURL& url) const;
+  std::vector<TotpDisplayItem> GetMatchingEntriesForUrl(Profile* profile,
+                                                        const GURL& url) const;
+
+  void GenerateCodeForAutofill(
+      Profile* profile,
+      std::string entry_id,
+      base::OnceCallback<void(std::string code, std::string error)> done);
+
+  void ExportOtpAuthUris(
+      Profile* profile,
+      base::OnceCallback<void(bool ok,
+                              std::vector<std::string> uris,
+                              std::string error)> done);
+
+  void SetupCloudVault(
+      Profile* profile,
+      std::string passphrase,
+      base::OnceCallback<void(bool ok,
+                              std::string recovery_key,
+                              std::string error)> done);
+
+  void UnlockCloudVault(Profile* profile,
+                        std::string secret_input,
+                        bool is_recovery,
+                        base::OnceCallback<void(bool ok, std::string error)> done);
+
+  void SyncNow(Profile* profile,
+               base::OnceCallback<void(bool ok, std::string error)> done);
+
+  void OnRemoteVaultEvent(Profile* profile,
+                          int64_t vault_version,
+                          bool vault_reset);
+
+  // ProfileObserver:
+  void OnProfileWillBeDestroyed(Profile* profile) override;
+
+ private:
+  struct ProfileVaultState {
+    ProfileVaultState();
+    ~ProfileVaultState();
+
+    raw_ptr<Profile> profile = nullptr;
+    bool loaded = false;
+    bool loading = false;
+    bool save_pending = false;
+    bool sync_in_progress = false;
+    bool has_remote_keyring = false;
+    int key_version = 0;
+    int64_t last_sync_version = 0;
+    std::string sync_error;
+    std::optional<std::array<uint8_t, 32>> vault_key;
+    std::vector<TotpEntry> entries;
+    std::vector<base::OnceClosure> pending_load_callbacks;
+  };
+
+  friend class base::NoDestructor<BrowseokayTotpService>;
+  BrowseokayTotpService();
+  ~BrowseokayTotpService() override;
+
+  Profile* ResolveTargetProfile(Profile* profile) const;
+  ProfileVaultState* GetOrCreateState(Profile* profile);
+  const ProfileVaultState* FindState(Profile* profile) const;
+
+  void OnDiskReadComplete(base::WeakPtr<Profile> profile_weak,
+                          std::string raw_file_contents);
+  void OnEncryptorForLoad(base::WeakPtr<Profile> profile_weak,
+                          std::string encoded_cipher,
+                          scoped_refptr<os_crypt_async::Encryptor> encryptor);
+  void FinishLoad(ProfileVaultState* state);
+
+  void SaveVault(Profile* profile);
+  void OnEncryptorForSave(base::WeakPtr<Profile> profile_weak,
+                          std::string plaintext_json,
+                          scoped_refptr<os_crypt_async::Encryptor> encryptor);
+
+  void AddParsedEntries(
+      Profile* profile,
+      std::vector<TotpEntry> parsed,
+      std::string_view context_host,
+      base::OnceCallback<void(int added_count, std::string summary_or_error)>
+          done);
+
+  void ComputeFreshCodeWithGuard(
+      base::WeakPtr<Profile> profile_weak,
+      std::string entry_id,
+      base::OnceCallback<void(std::string code, std::string error)> done,
+      bool authorized,
+      std::string auth_error);
+
+  void FinishExportAfterAuth(
+      base::WeakPtr<Profile> profile_weak,
+      base::OnceCallback<void(bool ok,
+                              std::vector<std::string> uris,
+                              std::string error)> done,
+      bool authorized,
+      std::string auth_error);
+
+  void OnTokenForSetupVault(
+      base::WeakPtr<Profile> profile_weak,
+      std::string passphrase,
+      base::OnceCallback<void(bool ok,
+                              std::string recovery_key,
+                              std::string error)> done,
+      std::string bearer_token);
+  void OnPutKeyringResponse(
+      base::WeakPtr<Profile> profile_weak,
+      std::array<uint8_t, 32> vault_key,
+      std::string recovery_key,
+      base::OnceCallback<void(bool ok,
+                              std::string recovery_key,
+                              std::string error)> done,
+      std::unique_ptr<network::SimpleURLLoader> loader,
+      std::optional<std::string> response_body);
+
+  void OnTokenForUnlockVault(
+      base::WeakPtr<Profile> profile_weak,
+      std::string secret_input,
+      bool is_recovery,
+      base::OnceCallback<void(bool ok, std::string error)> done,
+      std::string bearer_token);
+  void OnGetKeyringResponse(
+      base::WeakPtr<Profile> profile_weak,
+      std::string secret_input,
+      bool is_recovery,
+      base::OnceCallback<void(bool ok, std::string error)> done,
+      std::unique_ptr<network::SimpleURLLoader> loader,
+      std::optional<std::string> response_body);
+
+  void OnTokenForSync(
+      base::WeakPtr<Profile> profile_weak,
+      base::OnceCallback<void(bool ok, std::string error)> done,
+      std::string bearer_token);
+  void OnListTotpResponse(
+      base::WeakPtr<Profile> profile_weak,
+      std::string bearer_token,
+      base::OnceCallback<void(bool ok, std::string error)> done,
+      std::unique_ptr<network::SimpleURLLoader> loader,
+      std::optional<std::string> response_body);
+  void PushNextDirtyEntry(
+      base::WeakPtr<Profile> profile_weak,
+      std::string bearer_token,
+      base::OnceCallback<void(bool ok, std::string error)> done);
+  void OnPushEntryResponse(
+      base::WeakPtr<Profile> profile_weak,
+      std::string entry_id,
+      bool was_delete,
+      std::string bearer_token,
+      base::OnceCallback<void(bool ok, std::string error)> done,
+      std::unique_ptr<network::SimpleURLLoader> loader,
+      std::optional<std::string> response_body);
+
+  void NotifyObservers(Profile* profile);
+
+  scoped_refptr<base::SequencedTaskRunner> file_task_runner_;
+  std::map<Profile*, std::unique_ptr<ProfileVaultState>> states_;
+  base::ObserverList<Observer> observers_;
+  base::WeakPtrFactory<BrowseokayTotpService> weak_factory_{this};
+};
+
+}  // namespace browseokay::totp
+
+#endif  // CHROME_BROWSER_BROWSEOKAY_TOTP_BROWSEOKAY_TOTP_SERVICE_H_

@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
+index ad7da6082bbc7..e8f94e517ef04 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -82,6 +82,16 @@
+     </div>
+   </template>
+ 
++  <template is="dom-if" if="[[showPage_(
++      pageVisibility_.yourSavedInfo)]]">
++    <div slot="view" id="authenticator">
++      <template is="dom-if" if="[[renderPlugin_(
++          routes_.AUTHENTICATOR, lastRoute_, inSearchMode_)]]">
++        <settings-authenticator-page></settings-authenticator-page>
++      </template>
++    </div>
++  </template>
++
+   <template is="dom-if" if="[[showPage_(pageVisibility_.performance)]]">
+     <div slot="view" id="performance">
+       <template is="dom-if" if="[[renderPlugin_(

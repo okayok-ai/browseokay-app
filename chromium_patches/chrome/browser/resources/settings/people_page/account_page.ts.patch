@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/people_page/account_page.ts b/chrome/browser/resources/settings/people_page/account_page.ts
-index 76ce8c7080535..a334496f88a85 100644
+index 76ce8c7080535..6e2387a519b9d 100644
 --- a/chrome/browser/resources/settings/people_page/account_page.ts
 +++ b/chrome/browser/resources/settings/people_page/account_page.ts
-@@ -5,26 +5,33 @@
+@@ -5,26 +5,35 @@
  /**
   * @fileoverview
   * 'settings-account-page' is the settings subpage containing controls to
@@ -15,6 +15,7 @@ index 76ce8c7080535..a334496f88a85 100644
  import 'chrome://resources/cr_elements/cr_collapse/cr_collapse.js';
  import 'chrome://resources/cr_elements/cr_expand_button/cr_expand_button.js';
  import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
++import 'chrome://resources/cr_elements/cr_input/cr_input.js';
  import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
 +import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 +<if expr="is_chromeos">
@@ -34,13 +35,14 @@ index 76ce8c7080535..a334496f88a85 100644
  import {assert} from 'chrome://resources/js/assert.js';
  import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
 +</if>
++import type {CrInputElement} from 'chrome://resources/cr_elements/cr_input/cr_input.js';
 +import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 +import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
 +import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
  
  import {loadTimeData} from '../i18n_setup.js';
  import {routes} from '../route.js';
-@@ -33,6 +40,10 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
+@@ -33,6 +42,10 @@ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js'
  
  import {getCss} from './account_page.css.js';
  import {getHtml} from './account_page.html.js';
@@ -51,7 +53,7 @@ index 76ce8c7080535..a334496f88a85 100644
  
  const SettingsAccountPageElementBase =
      SettingsViewMixinLit(WebUiListenerMixinLit(I18nMixinLit(CrLitElement)));
-@@ -52,28 +63,60 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -52,28 +65,79 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
  
    static override get properties() {
      return {
@@ -80,6 +82,11 @@ index 76ce8c7080535..a334496f88a85 100644
 +      browseokayAccount_: {type: Object},
 +      browseokaySync_: {type: Object},
 +      avatarLoadFailed_: {type: Boolean},
++      passphraseInput_: {type: String},
++      passphraseConfirmInput_: {type: String},
++      passphraseError_: {type: String},
++      passphraseSuccess_: {type: String},
++      showingPassphraseSetup_: {type: Boolean},
 +</if>
      };
    }
@@ -102,6 +109,7 @@ index 76ce8c7080535..a334496f88a85 100644
 +  };
 +  protected accessor browseokaySync_: BrowseokaySyncState = {
 +    syncing: false,
++    transportState: 'disabled',
 +    lastSyncedAt: '',
 +    lastError: '',
 +    bookmarksEnabled: true,
@@ -109,6 +117,12 @@ index 76ce8c7080535..a334496f88a85 100644
 +    readingListEnabled: true,
 +    settingsEnabled: true,
 +    extensionsEnabled: true,
++    passwordsEnabled: true,
++    autofillEnabled: true,
++    usingCustomPassphrase: false,
++    encryptEverything: false,
++    passphraseRequired: false,
++    passphraseType: 'keystore',
 +    counts: {
 +      bookmarks: 0,
 +      history: 0,
@@ -116,15 +130,22 @@ index 76ce8c7080535..a334496f88a85 100644
 +      readingList: 0,
 +      settings: 0,
 +      extensions: 0,
++      passwords: 0,
++      autofill: 0,
 +    },
 +  };
++  protected accessor passphraseInput_: string = '';
++  protected accessor passphraseConfirmInput_: string = '';
++  protected accessor passphraseError_: string = '';
++  protected accessor passphraseSuccess_: string = '';
++  protected accessor showingPassphraseSetup_: boolean = false;
 +</if>
 +
 +<if expr="is_chromeos">
    private syncBrowserProxy_: SyncBrowserProxy =
        SyncBrowserProxyImpl.getInstance();
    protected accessor syncStatus_: SyncStatus|null = null;
-@@ -83,12 +126,35 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -83,12 +147,41 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
        loadTimeData.getBoolean('isEeaChoiceCountry');
    protected accessor personalizationCollapseExpanded_: boolean = false;
    protected accessor dataEncrypted_: boolean = false;
@@ -150,10 +171,16 @@ index 76ce8c7080535..a334496f88a85 100644
 +
 +    proxy.getBrowseokaySyncState().then((state: BrowseokaySyncState) => {
 +      this.browseokaySync_ = state;
++      if (state.passphraseRequired) {
++        this.encryptionExpanded_ = true;
++      }
 +    });
 +    this.addWebUiListener(
 +        'browseokay-sync-changed', (state: BrowseokaySyncState) => {
 +          this.browseokaySync_ = state;
++          if (state.passphraseRequired) {
++            this.encryptionExpanded_ = true;
++          }
 +        });
 +</if>
 +
@@ -161,7 +188,7 @@ index 76ce8c7080535..a334496f88a85 100644
      assert(loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos'));
  
      this.syncBrowserProxy_.getSyncStatus().then(
-@@ -97,11 +163,12 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -97,11 +190,12 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
          'sync-status-changed', this.onSyncStatusChanged_.bind(this));
      this.addWebUiListener(
          'sync-prefs-changed', this.onSyncPrefsChanged_.bind(this));
@@ -175,7 +202,7 @@ index 76ce8c7080535..a334496f88a85 100644
      if (changedProperties.has('syncPrefs')) {
        const wasDataEncrypted = this.dataEncrypted_;
        this.dataEncrypted_ = this.computeDataEncrypted_();
-@@ -110,8 +177,87 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -110,8 +204,178 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
          this.expandEncryptionIfNeeded_();
        }
      }
@@ -229,18 +256,106 @@ index 76ce8c7080535..a334496f88a85 100644
 +
 +  protected onSyncDashboardLinkClick_() {
 +    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl('sync');
-   }
- 
++  }
++
 +  protected onManageBrowseokayAccountClick_() {
 +    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
 +        'profile');
 +  }
 +
++  protected onBrowseokayCreditsClick_() {
++    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
++        'credits');
++  }
++
 +  protected onClearCloudSyncClick_() {
++    this.passphraseError_ = '';
++    this.passphraseSuccess_ = '';
 +    ImportDataBrowserProxyImpl.getInstance().clearBrowseokayCloudSyncData();
 +  }
 +
++  protected onPassphraseValueChanged_(e: CustomEvent<{value: string}>) {
++    this.passphraseInput_ = (e.target as CrInputElement).value;
++    this.passphraseError_ = '';
++  }
++
++  protected onPassphraseConfirmValueChanged_(e: CustomEvent<{value: string}>) {
++    this.passphraseConfirmInput_ = (e.target as CrInputElement).value;
++    this.passphraseError_ = '';
++  }
++
++  protected onShowPassphraseSetupClick_() {
++    this.showingPassphraseSetup_ = !this.showingPassphraseSetup_;
++    this.passphraseError_ = '';
++    this.passphraseSuccess_ = '';
++    this.passphraseInput_ = '';
++    this.passphraseConfirmInput_ = '';
++  }
++
++  protected onSaveCustomPassphraseClick_() {
++    const pass = this.passphraseInput_.trim();
++    const confirm = this.passphraseConfirmInput_.trim();
++    if (!pass) {
++      this.passphraseError_ = '请输入自定义同步口令';
++      return;
++    }
++    if (pass.length < 6) {
++      this.passphraseError_ = '同步口令长度至少 6 位';
++      return;
++    }
++    if (pass !== confirm) {
++      this.passphraseError_ = '两次输入的同步口令不一致';
++      return;
++    }
++    this.passphraseError_ = '';
++    ImportDataBrowserProxyImpl.getInstance()
++        .setBrowseokaySyncPassphrase(pass)
++        .then((res) => {
++          if (res.ok) {
++            this.passphraseInput_ = '';
++            this.passphraseConfirmInput_ = '';
++            this.showingPassphraseSetup_ = false;
++            this.passphraseSuccess_ = '已启用端到端自定义口令加密';
++          } else {
++            this.passphraseError_ = res.error || '设置同步口令失败';
++          }
++        });
++  }
++
++  protected onUnlockPassphraseClick_() {
++    const pass = this.passphraseInput_.trim();
++    if (!pass) {
++      this.passphraseError_ = '请输入同步口令';
++      return;
++    }
++    this.passphraseError_ = '';
++    ImportDataBrowserProxyImpl.getInstance()
++        .enterBrowseokaySyncPassphrase(pass)
++        .then((res) => {
++          if (res.ok) {
++            this.passphraseInput_ = '';
++            this.passphraseError_ = '';
++            this.passphraseSuccess_ = '已解锁并恢复云端同步';
++          } else {
++            this.passphraseError_ = res.error || '同步口令不正确，请重试';
++          }
++        });
++  }
++
++  protected getEncryptionSummary_(): string {
++    if (this.browseokaySync_.passphraseRequired) {
++      return '此账号已启用端到端加密，请输入您的自定义同步口令解锁';
++    }
++    if (this.browseokaySync_.usingCustomPassphrase) {
++      return '已启用自定义同步口令，全部同步数据均在本地完成端到端加密后上传';
++    }
++    return '使用账号密钥自动加密密码与敏感数据，并通过 HTTPS 传输与存储';
++  }
++
 +  protected getSyncStatusSubtitle_(): string {
++    if (this.browseokaySync_.passphraseRequired) {
++      return '需要输入自定义同步口令才能继续同步';
++    }
 +    if (this.browseokaySync_.syncing) {
 +      return '正在与云端同步…';
 +    }
@@ -255,15 +370,18 @@ index 76ce8c7080535..a334496f88a85 100644
 +              d.toLocaleString();
 +      return `上次同步：${formatted}`;
 +    }
++    if (this.browseokaySync_.transportState === 'active') {
++      return '已连接原生加密同步服务，实时同步中';
++    }
 +    return '尚未同步，点击右侧按钮立即同步';
-+  }
+   }
 +</if>
-+
+ 
 +<if expr="is_chromeos">
    private onSyncStatusChanged_(syncStatus: SyncStatus) {
      this.syncStatus_ = syncStatus;
  
-@@ -119,15 +265,11 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -119,15 +383,11 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
        return;
      }
  
@@ -279,7 +397,7 @@ index 76ce8c7080535..a334496f88a85 100644
    private onSyncPrefsChanged_(syncPrefs: SyncPrefs) {
      this.syncPrefs = syncPrefs;
    }
-@@ -142,10 +284,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -142,10 +402,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
      this.personalizationCollapseExpanded_ = e.detail.value;
    }
  
@@ -290,7 +408,7 @@ index 76ce8c7080535..a334496f88a85 100644
    protected onActivityControlsClick_() {
      this.syncBrowserProxy_.openActivityControlsUrl();
      OpenWindowProxyImpl.getInstance().openUrl(
-@@ -164,8 +302,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -164,8 +420,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
  
    protected onResetSyncClick_(event: Event) {
      if ((event.target as HTMLElement).tagName === 'A') {
@@ -299,7 +417,7 @@ index 76ce8c7080535..a334496f88a85 100644
        event.stopPropagation();
      }
    }
-@@ -175,12 +311,10 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -175,12 +429,10 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
          loadTimeData.getString('googleAccountUrl'));
    }
  
@@ -312,7 +430,7 @@ index 76ce8c7080535..a334496f88a85 100644
  
    private computeExistingPassphraseLabel_(): string {
      if (!this.syncPrefs || !this.syncPrefs.encryptAllData) {
-@@ -208,6 +342,7 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -208,6 +460,7 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
      return this.syncStatus_ &&
          this.syncStatus_.signedInState === SignedInState.SIGNED_IN;
    }

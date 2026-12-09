@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+index 8af941e34fc7f..ca1a88c08b9ae 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+@@ -47,6 +47,7 @@ export interface SettingsMenuElement {
+ const pathToActionMap: Map<string, string> = new Map([
+   ['/people', 'SettingsMenu_PeopleClicked'],
+   ['/autofill', 'SettingsMenu_AutofillClicked'],
++  ['/authenticator', 'SettingsMenu_AuthenticatorClicked'],
+   ['/privacy', 'SettingsMenu_PrivacyClicked'],
+   ['/performance', 'SettingsMenu_PerformanceClicked'],
+   ['/ai', 'SettingsMenu_AiPageEntryPointClicked'],

@@ -1,0 +1,76 @@
+diff --git a/components/sync/service/sync_auth_manager.h b/components/sync/service/sync_auth_manager.h
+index 7233e047cff63..6909d7738802d 100644
+--- a/components/sync/service/sync_auth_manager.h
++++ b/components/sync/service/sync_auth_manager.h
+@@ -10,6 +10,7 @@
+ #include <vector>
+ 
+ #include "base/functional/callback.h"
++#include "base/functional/callback_forward.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
+@@ -48,6 +49,17 @@ struct SyncAccountInfo {
+ // IdentityManager::GetPrimaryAccountInfo() etc).
+ class SyncAuthManager : public signin::IdentityManager::Observer {
+  public:
++  class CustomAuthProvider {
++   public:
++    virtual ~CustomAuthProvider() = default;
++    virtual SyncAccountInfo GetActiveAccount() const = 0;
++    virtual void SetAccountStateChangedCallback(
++        base::RepeatingClosure callback) = 0;
++    virtual void FetchAccessToken(
++        base::OnceCallback<void(GoogleServiceAuthError,
++                                signin::AccessTokenInfo)> callback) = 0;
++  };
++
+   class Delegate {
+    public:
+     virtual ~Delegate() = default;
+@@ -64,12 +76,16 @@ class SyncAuthManager : public signin::IdentityManager::Observer {
+     virtual void SyncAuthCredentialsChanged() = 0;
+   };
+ 
+-  // `identity_manager` may be null (this is the case if local Sync is enabled),
+-  // but if non-null, must outlive this object. `delegate` must not be null and
+-  // must outlive this object.
+-  SyncAuthManager(signin::IdentityManager* identity_manager,
+-                  Delegate* delegate,
+-                  base::TimeDelta account_managed_status_finder_timeout);
++  // `identity_manager` may be null (if local Sync is enabled or
++  // `custom_auth_provider` is non-null), but if non-null, must outlive this
++  // object. `delegate` must not be null and must outlive this object.
++  SyncAuthManager(
++      signin::IdentityManager* identity_manager,
++      Delegate* delegate,
++      base::TimeDelta account_managed_status_finder_timeout,
++      std::unique_ptr<CustomAuthProvider> custom_auth_provider = nullptr);
++
++  bool UsesCustomAuthProvider() const;
+ 
+   SyncAuthManager(const SyncAuthManager&) = delete;
+   SyncAuthManager& operator=(const SyncAuthManager&) = delete;
+@@ -223,13 +239,22 @@ class SyncAuthManager : public signin::IdentityManager::Observer {
+ 
+   void NotifyAccessTokenCallbacks(const signin::AccessTokenInfo& token);
+ 
++  // Called by `custom_auth_provider_` when the custom account state changes.
++  void OnCustomAuthAccountStateChanged();
++
++  // Callback for `custom_auth_provider_->FetchAccessToken()`.
++  void OnCustomAccessTokenFetched(GoogleServiceAuthError error,
++                                  signin::AccessTokenInfo access_token_info);
++
+   const raw_ptr<signin::IdentityManager> identity_manager_;
++  std::unique_ptr<CustomAuthProvider> custom_auth_provider_;
+   base::ScopedObservation<signin::IdentityManager,
+                           signin::IdentityManager::Observer>
+       identity_manager_observation_{this};
+   const raw_ptr<Delegate> delegate_;
+ 
+   bool registered_for_auth_notifications_ = false;
++  bool custom_access_token_fetch_in_flight_ = false;
+ 
+   // The account which we are using to sync. If this is non-empty, that does
+   // *not* necessarily imply that Sync is actually running, e.g. because of

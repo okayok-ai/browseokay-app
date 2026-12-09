@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts b/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts
+index bd6c4bd023d6a..64b73903b9bd3 100644
+--- a/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts
++++ b/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts
+@@ -10,7 +10,9 @@ export function getHtml(this: SettingsAiPageIndexElement) {
+   return html`<!--_html_template_start_-->
+ <cr-view-manager id="viewManager" class="cr-centered-card-container"
+     ?show-all="${this.shouldShowAll}">
+-  <settings-ai-info-card slot="view" id="aiInfoCard"></settings-ai-info-card>
++  <if expr="_google_chrome">
++    <settings-ai-info-card slot="view" id="aiInfoCard"></settings-ai-info-card>
++  </if>
+ 
+   ${this.enableAiModeSearchSetting_ ? html`
+     <settings-ai-mode-search-page slot="view" id="aiModeSearch">

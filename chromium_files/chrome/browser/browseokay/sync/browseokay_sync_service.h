@@ -9,23 +9,25 @@
 #include <optional>
 #include <string>
 
+#include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
-#include "base/task/cancelable_task_tracker.h"
-#include "base/timer/timer.h"
 #include "base/values.h"
+#include "components/sync/base/data_type.h"
+#include "components/sync/service/sync_service_observer.h"
 
 class Profile;
-
-namespace history {
-class QueryResults;
-}
 
 namespace network {
 class SimpleURLLoader;
 }
+
+namespace syncer {
+class SyncService;
+struct TypeEntitiesCount;
+}  // namespace syncer
 
 namespace browseokay {
 
@@ -36,10 +38,15 @@ struct SyncCounts {
   int reading_list = 0;
   int settings = 0;
   int extensions = 0;
+  int passwords = 0;
+  int autofill = 0;
+
+  base::DictValue ToDict() const;
 };
 
 struct SyncState {
   bool syncing = false;
+  std::string transport_state = "disabled";
   std::string profile_id;
   std::string last_synced_at;
   std::string last_error;
@@ -48,15 +55,20 @@ struct SyncState {
   bool reading_list_enabled = true;
   bool settings_enabled = true;
   bool extensions_enabled = true;
+  bool passwords_enabled = true;
+  bool autofill_enabled = true;
+  bool using_custom_passphrase = false;
+  bool encrypt_everything = false;
+  bool passphrase_required = false;
+  std::string passphrase_type = "keystore";
   SyncCounts counts;
 
   base::DictValue ToDict() const;
 };
 
-// Synchronizes bookmarks, browsing history & open tabs, reading list, settings,
-// and installed extension inventory against https://browseokay.okayok.ai/api/sync
-// when signed into a Browseokay account.
-class BrowseokaySyncService {
+// Bridges Browseokay Settings UI and account lifecycle to Chromium's native
+// syncer::SyncService (https://api.browseokay.okayok.ai/v2) with Nigori E2EE.
+class BrowseokaySyncService : public syncer::SyncServiceObserver {
  public:
   class Observer : public base::CheckedObserver {
    public:
@@ -80,56 +92,65 @@ class BrowseokaySyncService {
   void OnSignedOut(Profile* profile);
   void EnsurePeriodicSync(Profile* profile);
   void SyncNow(Profile* profile);
+  bool SetCustomPassphrase(Profile* profile,
+                           const std::string& passphrase,
+                           std::string* error_out);
+  bool EnterDecryptionPassphrase(Profile* profile,
+                                 const std::string& passphrase,
+                                 std::string* error_out);
   void ClearCloudData(Profile* profile);
 
+  // syncer::SyncServiceObserver:
+  void OnStateChanged(syncer::SyncService* sync) override;
+  void OnSyncCycleCompleted(syncer::SyncService* sync) override;
+  void OnSyncShutdown(syncer::SyncService* sync) override;
+
  private:
+  class SseStreamClient;
+  struct SseRuntimeState;
+
   struct ProfileSyncRuntime {
     ProfileSyncRuntime();
     ~ProfileSyncRuntime();
     ProfileSyncRuntime(ProfileSyncRuntime&&);
     ProfileSyncRuntime& operator=(ProfileSyncRuntime&&);
 
-    bool syncing = false;
+    raw_ptr<Profile> profile = nullptr;
+    raw_ptr<syncer::SyncService> observed_service = nullptr;
+    bool clearing_cloud_data = false;
     uint64_t generation = 0;
-    std::unique_ptr<base::RepeatingTimer> periodic_timer;
+    std::string last_error_override;
+    std::map<syncer::DataType, int> per_type_counts;
+    SyncCounts counts;
+    std::unique_ptr<SseRuntimeState> sse;
   };
 
   BrowseokaySyncService();
-  ~BrowseokaySyncService();
+  ~BrowseokaySyncService() override;
   friend class base::NoDestructor<BrowseokaySyncService>;
 
-  uint64_t CurrentGeneration(Profile* profile) const;
-  bool IsStaleGeneration(Profile* profile, uint64_t gen) const;
+  syncer::SyncService* EnsureObserved(Profile* profile);
+  Profile* FindProfileForSyncService(const syncer::SyncService* sync) const;
+  void RefreshCounts(Profile* profile, syncer::SyncService* sync);
+  void OnEntityCountReceived(base::WeakPtr<Profile> profile,
+                             uint64_t generation,
+                             const syncer::TypeEntitiesCount& count);
   void NotifyObservers(Profile* profile);
-  void DoSyncWithToken(base::WeakPtr<Profile> profile,
-                       uint64_t generation,
-                       std::string token);
-  void OnPullResponse(base::WeakPtr<Profile> profile,
-                      uint64_t generation,
-                      std::string token,
-                      std::unique_ptr<network::SimpleURLLoader> loader,
-                      std::optional<std::string> body);
-  void MergeRemotePayload(Profile* profile, const base::DictValue& items);
-  void CollectAndPush(Profile* profile,
-                      uint64_t generation,
-                      std::string token);
-  void OnHistoryQueried(base::WeakPtr<Profile> profile,
-                        uint64_t generation,
-                        std::string token,
-                        base::DictValue types_payload,
-                        SyncCounts counts,
-                        base::ListValue open_tabs,
-                        history::QueryResults results);
-  void SendPutRequest(Profile* profile,
-                      uint64_t generation,
-                      std::string token,
-                      base::DictValue types_payload,
-                      SyncCounts counts);
-  void OnPushResponse(base::WeakPtr<Profile> profile,
-                      uint64_t generation,
-                      SyncCounts counts,
-                      std::unique_ptr<network::SimpleURLLoader> loader,
-                      std::optional<std::string> body);
+  void EnsureSseConnected(Profile* profile);
+  void StopSse(const std::string& profile_id);
+  void StartSseWithToken(base::WeakPtr<Profile> profile,
+                         uint64_t generation,
+                         std::string token);
+  void OnSseActivity(const std::string& profile_id, uint64_t generation);
+  void OnSseEvent(const std::string& profile_id,
+                  uint64_t generation,
+                  bool is_reset,
+                  syncer::DataTypeSet types,
+                  int64_t vault_version,
+                  bool vault_reset);
+  void OnSseDisconnected(const std::string& profile_id, uint64_t generation);
+  void ScheduleSseReconnect(const std::string& profile_id, uint64_t generation);
+  void FlushPendingSseRefresh(const std::string& profile_id, uint64_t generation);
   void DoClearWithToken(base::WeakPtr<Profile> profile,
                         uint64_t generation,
                         std::string token);
@@ -137,10 +158,8 @@ class BrowseokaySyncService {
                        uint64_t generation,
                        std::unique_ptr<network::SimpleURLLoader> loader,
                        std::optional<std::string> body);
-  void FinishWithError(Profile* profile, const std::string& error);
 
   std::map<std::string, ProfileSyncRuntime> runtime_by_profile_;
-  base::CancelableTaskTracker history_task_tracker_;
   base::ObserverList<Observer> observers_;
   base::WeakPtrFactory<BrowseokaySyncService> weak_factory_{this};
 };

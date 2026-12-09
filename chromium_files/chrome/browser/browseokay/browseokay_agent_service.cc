@@ -17,6 +17,7 @@
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/agent/agent_channel_server.h"
+#include "chrome/browser/browseokay/harness/browseokay_harness_manager.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_thread.h"
@@ -158,6 +159,7 @@ void BrowseokayAgentService::ApplyOnIOThread(bool enabled) {
 }
 
 void BrowseokayAgentService::Stop() {
+  BrowseokayHarnessManager::GetInstance()->StopAll();
   pref_registrar_.RemoveAll();
   if (!io_thread_) {
     return;

@@ -1,0 +1,134 @@
+// Copyright 2026 Okayok AI
+
+import {html} from '//resources/lit/v3_0/lit.rollup.js';
+
+import {SOLID_ICON_COLORS} from './browseokay_ntp_shared.js';
+import type {BrowseokaySiteEditorPageElement} from './browseokay_site_editor_page.js';
+
+export function getHtml(this: BrowseokaySiteEditorPageElement) {
+  return html`<!--_html_template_start_-->
+<section class="bo-card">
+  <sp-heading class="bo-card-head"
+      @back-button-click="${this.onHeadingBackButtonClick_}"
+      back-button-aria-label="$i18n{backButton}"
+      back-button-title="$i18n{backButton}">
+    <h2 slot="heading">${this.isEditingExisting_() ? '编辑图标' : '添加图标'}</h2>
+  </sp-heading>
+
+  <div class="edit-field">
+    <label class="edit-label" for="editUrlInput">网站地址</label>
+    <input id="editUrlInput" class="edit-line-input" type="text"
+        placeholder="https://example.com"
+        .value="${this.urlValue_}"
+        @input="${this.onUrlInput_}"
+        @blur="${this.onUrlBlur_}">
+  </div>
+
+  <div class="edit-field">
+    <label class="edit-label" for="editTitleInput">网站名称</label>
+    <input id="editTitleInput" class="edit-line-input" type="text"
+        placeholder="例如 GitHub"
+        .value="${this.titleValue_}"
+        @input="${this.onTitleInput_}">
+  </div>
+
+  <div class="edit-label">选择图标</div>
+  <div class="choice-grid">
+    <button type="button"
+        class="choice-btn ${this.iconMode_ === 'solid' ? 'active' : ''}"
+        data-mode="solid" @click="${this.onModeClick_}">
+      <div class="choice-box"
+          style="background:${this.solidColor_};color:#fff;font-size:${this.iconFontSize_}px;">
+        ${this.getGlyphText_()}
+      </div>
+      <span>纯色图标</span>
+    </button>
+
+    <button type="button"
+        class="choice-btn ${this.iconMode_ === 'default' ? 'active' : ''}"
+        data-mode="default" @click="${this.onModeClick_}">
+      <div class="choice-box"
+          style="background:${this.getPreviewPreset_() ? this.getPreviewPreset_()!.bg : '#3f3f46'};color:${this.getPreviewPreset_() ? this.getPreviewPreset_()!.fg : '#fff'};">
+        ${this.getPreviewPreset_() ? html`
+          <div class="choice-svg">${this.getPreviewPreset_()!.renderSvg()}</div>
+        ` : html`
+          ${this.getPreviewFavicon_() && !this.faviconFailed_ ? html`
+            <img class="choice-favicon" src="${this.getPreviewFavicon_()}"
+                @error="${this.onFaviconError_}">
+          ` : html`
+            <span>${this.getGlyphText_().slice(0, 1)}</span>
+          `}
+        `}
+      </div>
+      <span>默认图标</span>
+    </button>
+
+    <button type="button"
+        class="choice-btn ${this.iconMode_ === 'mono' ? 'active' : ''}"
+        data-mode="mono" @click="${this.onModeClick_}">
+      <div class="choice-box mono-box">${this.getGlyphText_().slice(0, 1)}</div>
+      <span>极简徽章</span>
+    </button>
+
+    <button type="button"
+        class="choice-btn ${this.iconMode_ === 'custom' ? 'active' : ''}"
+        @click="${this.onUploadClick_}">
+      <div class="choice-box upload-box">
+        ${this.getCustomIconSrc_() ? html`
+          <img class="choice-custom-img" src="${this.getCustomIconSrc_()}">
+        ` : html`+`}
+      </div>
+      <span>本地图标</span>
+    </button>
+    <input id="localIconInput" type="file" accept="image/*" hidden
+        @change="${this.onLocalIconChange_}">
+  </div>
+
+  ${this.iconMode_ === 'solid' ? html`
+    <div class="solid-config-box">
+      <div class="edit-field">
+        <label class="edit-label" for="iconTextInput">图标文字</label>
+        <input id="iconTextInput" class="edit-line-input" type="text"
+            maxlength="4" placeholder="最多 4 个字"
+            .value="${this.iconText_}"
+            @input="${this.onIconTextInput_}">
+      </div>
+      <div class="bo-slider-item">
+        <div class="bo-slider-head">
+          <span class="bo-slider-title">字体大小</span>
+          <span class="bo-slider-val">${this.iconFontSize_}</span>
+        </div>
+        <input class="bo-range" type="range" min="14" max="32" step="1"
+            .value="${String(this.iconFontSize_)}"
+            @input="${this.onFontSizeInput_}">
+      </div>
+      <div class="edit-label" style="margin-top:10px;">颜色</div>
+      <div class="color-dot-row">
+        ${SOLID_ICON_COLORS.map(color => html`
+          <button type="button"
+              class="color-dot ${this.solidColor_ === color ? 'selected' : ''}"
+              style="background:${color};"
+              data-color="${color}"
+              @click="${this.onColorClick_}"></button>
+        `)}
+        <label class="color-dot rainbow" title="自定义颜色">
+          <input type="color" .value="${this.solidColor_}"
+              @input="${this.onColorPickerInput_}">
+        </label>
+      </div>
+    </div>
+  ` : ''}
+
+  <div class="actions-stack">
+    <button type="button" class="confirm-btn"
+        @click="${this.onConfirmClick_}">确定</button>
+    <button type="button" class="cancel-btn"
+        @click="${this.onHeadingBackButtonClick_}">取消</button>
+    ${this.isEditingExisting_() ? html`
+      <button type="button" class="delete-btn"
+          @click="${this.onDeleteClick_}">删除网站</button>
+    ` : ''}
+  </div>
+</section>
+<!--_html_template_end_-->`;
+}

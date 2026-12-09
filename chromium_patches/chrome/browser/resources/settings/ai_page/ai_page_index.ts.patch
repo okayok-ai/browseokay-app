@@ -1,0 +1,16 @@
+diff --git a/chrome/browser/resources/settings/ai_page/ai_page_index.ts b/chrome/browser/resources/settings/ai_page/ai_page_index.ts
+index b349cf8fa75f1..fb3cfd7f0cdd4 100644
+--- a/chrome/browser/resources/settings/ai_page/ai_page_index.ts
++++ b/chrome/browser/resources/settings/ai_page/ai_page_index.ts
+@@ -97,7 +97,10 @@ export class SettingsAiPageIndexElement extends SettingsAiPageIndexElementBase
+       loadTimeData.getBoolean('showDictationControl');
+ 
+   private showDefaultViews_() {
+-    const defaultViews: string[] = ['aiInfoCard'];
++    const defaultViews: string[] = [];
++    // <if expr="_google_chrome">
++    defaultViews.push('aiInfoCard');
++    // </if>
+ 
+     if (this.showAiPageAiFeatureSection_) {
+       defaultViews.push('parent');

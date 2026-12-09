@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/import_data_handler.cc b/chrome/browser/ui/webui/settings/import_data_handler.cc
-index 07ad45a8be20a..22c8576e8acd8 100644
+index 07ad45a8be20a..e19ecf053d8e7 100644
 --- a/chrome/browser/ui/webui/settings/import_data_handler.cc
 +++ b/chrome/browser/ui/webui/settings/import_data_handler.cc
 @@ -20,6 +20,9 @@
@@ -12,7 +12,7 @@ index 07ad45a8be20a..22c8576e8acd8 100644
  #include "chrome/browser/importer/external_process_importer_host.h"
  #include "chrome/browser/importer/importer_list.h"
  #include "chrome/browser/importer/importer_uma.h"
-@@ -73,9 +76,163 @@ void ImportDataHandler::RegisterMessages() {
+@@ -73,9 +76,209 @@ void ImportDataHandler::RegisterMessages() {
        "importFromBookmarksFile",
        base::BindRepeating(&ImportDataHandler::HandleImportFromBookmarksFile,
                            base::Unretained(this)));
@@ -53,6 +53,16 @@ index 07ad45a8be20a..22c8576e8acd8 100644
 +      "triggerBrowseokaySyncNow",
 +      base::BindRepeating(&ImportDataHandler::HandleTriggerBrowseokaySyncNow,
 +                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "setBrowseokaySyncPassphrase",
++      base::BindRepeating(
++          &ImportDataHandler::HandleSetBrowseokaySyncPassphrase,
++          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "enterBrowseokaySyncPassphrase",
++      base::BindRepeating(
++          &ImportDataHandler::HandleEnterBrowseokaySyncPassphrase,
++          base::Unretained(this)));
 +  web_ui()->RegisterMessageCallback(
 +      "clearBrowseokayCloudSyncData",
 +      base::BindRepeating(
@@ -133,6 +143,42 @@ index 07ad45a8be20a..22c8576e8acd8 100644
 +  AllowJavascript();
 +  browseokay::BrowseokaySyncService::GetInstance()->SyncNow(
 +      Profile::FromWebUI(web_ui()));
++}
++
++void ImportDataHandler::HandleSetBrowseokaySyncPassphrase(
++    const base::ListValue& args) {
++  AllowJavascript();
++  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
++    return;
++  }
++  const std::string callback_id = args[0].GetString();
++  const std::string passphrase = args[1].GetString();
++  std::string error;
++  const bool ok =
++      browseokay::BrowseokaySyncService::GetInstance()->SetCustomPassphrase(
++          Profile::FromWebUI(web_ui()), passphrase, &error);
++  base::DictValue result;
++  result.Set("ok", ok);
++  result.Set("error", error);
++  ResolveJavascriptCallback(base::Value(callback_id), result);
++}
++
++void ImportDataHandler::HandleEnterBrowseokaySyncPassphrase(
++    const base::ListValue& args) {
++  AllowJavascript();
++  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
++    return;
++  }
++  const std::string callback_id = args[0].GetString();
++  const std::string passphrase = args[1].GetString();
++  std::string error;
++  const bool ok = browseokay::BrowseokaySyncService::GetInstance()
++                      ->EnterDecryptionPassphrase(Profile::FromWebUI(web_ui()),
++                                                  passphrase, &error);
++  base::DictValue result;
++  result.Set("ok", ok);
++  result.Set("error", error);
++  ResolveJavascriptCallback(base::Value(callback_id), result);
 +}
 +
 +void ImportDataHandler::HandleClearBrowseokayCloudSyncData(

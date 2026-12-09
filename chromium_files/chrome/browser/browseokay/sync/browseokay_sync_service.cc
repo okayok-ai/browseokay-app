@@ -3,86 +3,135 @@
 #include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 
 #include <algorithm>
-#include <set>
+#include <string_view>
 #include <utility>
-#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
-#include "base/json/json_writer.h"
-#include "base/location.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
-#include "base/strings/utf_string_conversions.h"
-#include "base/system/sys_info.h"
 #include "base/time/time.h"
-#include "chrome/browser/bookmarks/bookmark_model_factory.h"
-#include "chrome/browser/browser_process.h"
+#include "base/timer/timer.h"
 #include "chrome/browser/browseokay/account/browseokay_account_service.h"
-#include "chrome/browser/browseokay/shell/local_shell.h"
-#include "chrome/browser/history/history_service_factory.h"
+#include "chrome/browser/browseokay/totp/browseokay_totp_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
-#include "chrome/browser/reading_list/reading_list_model_factory.h"
-#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
-#include "chrome/browser/ui/tabs/tab_strip_model.h"
-#include "chrome/common/pref_names.h"
-#include "components/bookmarks/browser/bookmark_model.h"
-#include "components/bookmarks/browser/bookmark_node.h"
-#include "components/bookmarks/common/bookmark_pref_names.h"
-#include "components/history/core/browser/history_service.h"
-#include "components/history/core/browser/history_types.h"
-#include "components/keyed_service/core/service_access_type.h"
-#include "components/prefs/pref_service.h"
-#include "components/reading_list/core/reading_list_entry.h"
-#include "components/reading_list/core/reading_list_model.h"
+#include "chrome/browser/sync/sync_service_factory.h"
+#include "components/sync/base/passphrase_enums.h"
+#include "components/sync/base/user_selectable_type.h"
+#include "components/sync/model/type_entities_count.h"
+#include "components/sync/service/sync_service.h"
+#include "components/sync/service/sync_service_utils.h"
+#include "components/sync/service/sync_user_settings.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/storage_partition.h"
-#include "content/public/browser/web_contents.h"
-#include "extensions/browser/extension_registry.h"
-#include "extensions/common/extension.h"
-#include "extensions/common/extension_set.h"
-#include "extensions/common/manifest.h"
+#include "google_apis/gaia/google_service_auth_error.h"
 #include "net/http/http_status_code.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
+#include "services/network/public/cpp/simple_url_loader_stream_consumer.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
 #include "url/gurl.h"
 
 namespace browseokay {
 namespace {
 
-constexpr char kSyncApiUrl[] = "https://browseokay.okayok.ai/api/sync";
-constexpr int kMaxBookmarksExported = 5000;
-constexpr int kMaxHistoryItems = 300;
-constexpr int kMaxReadingListItems = 1000;
+constexpr char kSyncResetUrl[] = "https://api.browseokay.okayok.ai/v2/data";
+constexpr char kSyncEventsUrl[] = "https://api.browseokay.okayok.ai/v2/events";
+constexpr base::TimeDelta kInitialSseBackoff = base::Seconds(2);
+constexpr base::TimeDelta kMaxSseBackoff = base::Seconds(60);
+constexpr base::TimeDelta kSseRefreshDebounce = base::Milliseconds(300);
 
-constexpr net::NetworkTrafficAnnotationTag kSyncTrafficAnnotation =
-    net::DefineNetworkTrafficAnnotation("browseokay_cloud_sync", R"(
+constexpr net::NetworkTrafficAnnotationTag kSyncEventsTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_cloud_sync_events", R"(
       semantics {
-        sender: "Browseokay Cloud Sync"
+        sender: "Browseokay Cloud Sync SSE"
         description:
-          "Synchronizes bookmarks, history, tabs, reading list, settings, "
-          "and extension metadata with the signed-in Browseokay account."
+          "Maintains a long-lived Server-Sent Events stream with "
+          "api.browseokay.okayok.ai so cross-device Chromium Sync changes trigger "
+          "immediate pulls instead of waiting for periodic polling."
         trigger:
-          "User signs in, toggles sync types, clicks Sync now, or periodic timer."
+          "User is signed in with a Browseokay account."
         data:
-          "Browser sync JSON payloads authenticated via bearer token."
+          "Bearer session token in Authorization header."
         destination: WEBSITE
       }
       policy {
         cookies_allowed: NO
         setting:
-          "Controlled per data type in chrome://settings/account."
+          "Controlled explicitly in chrome://settings/account."
       })");
 
-std::string CurrentIsoUtcString() {
+std::optional<syncer::DataType> ProtoFieldToDataType(int field_id) {
+  switch (field_id) {
+    case 32904:
+      return syncer::BOOKMARKS;
+    case 963985:
+      return syncer::HISTORY;
+    case 150251:
+      return syncer::HISTORY_DELETE_DIRECTIVES;
+    case 50119:
+      return syncer::SESSIONS;
+    case 1004874:
+      return syncer::SAVED_TAB_GROUP;
+    case 411028:
+      return syncer::READING_LIST;
+    case 37702:
+      return syncer::PREFERENCES;
+    case 163425:
+      return syncer::PRIORITY_PREFERENCES;
+    case 41210:
+      return syncer::THEMES;
+    case 48119:
+      return syncer::EXTENSIONS;
+    case 96159:
+      return syncer::EXTENSION_SETTINGS;
+    case 45873:
+      return syncer::PASSWORDS;
+    case 31729:
+      return syncer::AUTOFILL;
+    case 63951:
+      return syncer::AUTOFILL_PROFILE;
+    case 1034378:
+      return syncer::CONTACT_INFO;
+    case 154522:
+      return syncer::DEVICE_INFO;
+    case 47745:
+      return syncer::NIGORI;
+    default:
+      return std::nullopt;
+  }
+}
+
+constexpr net::NetworkTrafficAnnotationTag kSyncResetTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_cloud_sync", R"(
+      semantics {
+        sender: "Browseokay Cloud Sync"
+        description:
+          "Clears encrypted server-side Chromium Sync data for the "
+          "signed-in Browseokay user upon explicit request."
+        trigger:
+          "User clicks Clear cloud data in chrome://settings/account."
+        data:
+          "Bearer session token in Authorization header."
+        destination: WEBSITE
+      }
+      policy {
+        cookies_allowed: NO
+        setting:
+          "Controlled explicitly in chrome://settings/account."
+      })");
+
+std::string FormatIsoUtc(base::Time t) {
+  if (t.is_null()) {
+    return std::string();
+  }
   base::Time::Exploded e;
-  base::Time::Now().UTCExplode(&e);
+  t.UTCExplode(&e);
   return base::StringPrintf("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", e.year,
                             e.month, e.day_of_month, e.hour, e.minute, e.second,
                             e.millisecond);
@@ -101,320 +150,120 @@ std::string ProfileIdFor(Profile* profile) {
                   : std::string();
 }
 
-PrefService* ProfilePrefs(Profile* profile) {
-  Profile* resolved = ResolveTargetProfile(profile);
-  if (!resolved) {
-    return nullptr;
+std::string TransportStateToString(syncer::SyncService::TransportState state) {
+  switch (state) {
+    case syncer::SyncService::TransportState::DISABLED:
+      return "disabled";
+    case syncer::SyncService::TransportState::PAUSED:
+      return "paused";
+    case syncer::SyncService::TransportState::START_DEFERRED:
+    case syncer::SyncService::TransportState::INITIALIZING:
+      return "initializing";
+    case syncer::SyncService::TransportState::PENDING_DESIRED_CONFIGURATION:
+    case syncer::SyncService::TransportState::CONFIGURING:
+      return "configuring";
+    case syncer::SyncService::TransportState::ACTIVE:
+      return "active";
   }
-  EnsureProfileAccountMigrated(resolved);
-  return resolved->GetPrefs();
+  return "disabled";
 }
 
-bool ReadBoolPref(Profile* profile, const char* key, bool fallback = true) {
-  PrefService* prefs = ProfilePrefs(profile);
-  return prefs && prefs->FindPreference(key) ? prefs->GetBoolean(key) : fallback;
-}
-
-std::string ReadStringPref(Profile* profile, const char* key) {
-  PrefService* prefs = ProfilePrefs(profile);
-  return prefs && prefs->FindPreference(key) ? prefs->GetString(key)
-                                             : std::string();
-}
-
-void WriteStringPref(Profile* profile,
-                     const char* key,
-                     const std::string& val) {
-  PrefService* prefs = ProfilePrefs(profile);
-  if (prefs && prefs->FindPreference(key)) {
-    prefs->SetString(key, val);
+std::string PassphraseTypeToString(
+    std::optional<syncer::PassphraseType> passphrase_type) {
+  if (!passphrase_type.has_value()) {
+    return "unknown";
   }
+  switch (*passphrase_type) {
+    case syncer::PassphraseType::kKeystorePassphrase:
+    case syncer::PassphraseType::kTrustedVaultPassphrase:
+      return "keystore";
+    case syncer::PassphraseType::kCustomPassphrase:
+    case syncer::PassphraseType::kFrozenImplicitPassphrase:
+      return "custom";
+    case syncer::PassphraseType::kImplicitPassphrase:
+      return "unknown";
+  }
+  return "unknown";
 }
 
-scoped_refptr<network::SharedURLLoaderFactory> UrlLoaderFactoryFor(
-    Profile* profile) {
-  Profile* resolved = ResolveTargetProfile(profile);
-  if (resolved && resolved->GetDefaultStoragePartition()) {
-    return resolved->GetDefaultStoragePartition()
-        ->GetURLLoaderFactoryForBrowserProcess();
+int SumMapKeys(const std::map<syncer::DataType, int>& counts,
+               std::initializer_list<syncer::DataType> types) {
+  int total = 0;
+  for (syncer::DataType t : types) {
+    auto it = counts.find(t);
+    if (it != counts.end()) {
+      total += it->second;
+    }
   }
-  return nullptr;
+  return total;
 }
 
-SyncCounts ReadStoredCounts(Profile* profile) {
-  SyncCounts counts;
-  const std::string raw = ReadStringPref(profile, kSyncCountsJsonPref);
-  if (raw.empty()) {
-    return counts;
-  }
-  std::optional<base::Value> parsed =
-      base::JSONReader::Read(raw, base::JSON_PARSE_RFC);
-  if (!parsed || !parsed->is_dict()) {
-    return counts;
-  }
-  const base::DictValue& d = parsed->GetDict();
-  counts.bookmarks = d.FindInt("bookmarks").value_or(0);
-  counts.history = d.FindInt("history").value_or(0);
-  counts.tabs = d.FindInt("tabs").value_or(0);
-  counts.reading_list = d.FindInt("readingList").value_or(0);
-  counts.settings = d.FindInt("settings").value_or(0);
-  counts.extensions = d.FindInt("extensions").value_or(0);
-  return counts;
+void UpdateAggregateCounts(const std::map<syncer::DataType, int>& per_type,
+                           SyncCounts* out) {
+  out->bookmarks = SumMapKeys(per_type, {syncer::BOOKMARKS});
+  out->history = SumMapKeys(per_type, {syncer::HISTORY});
+  out->tabs = SumMapKeys(per_type, {syncer::SESSIONS, syncer::SAVED_TAB_GROUP});
+  out->reading_list = SumMapKeys(per_type, {syncer::READING_LIST});
+  out->settings = SumMapKeys(
+      per_type,
+      {syncer::PREFERENCES, syncer::PRIORITY_PREFERENCES, syncer::THEMES});
+  out->extensions =
+      SumMapKeys(per_type, {syncer::EXTENSIONS, syncer::EXTENSION_SETTINGS});
+  out->passwords = SumMapKeys(per_type, {syncer::PASSWORDS});
+  out->autofill = SumMapKeys(
+      per_type, {syncer::AUTOFILL, syncer::AUTOFILL_PROFILE,
+                 syncer::CONTACT_INFO});
 }
 
-void WriteStoredCounts(Profile* profile, const SyncCounts& counts) {
-  base::DictValue d;
-  d.Set("bookmarks", counts.bookmarks);
-  d.Set("history", counts.history);
-  d.Set("tabs", counts.tabs);
-  d.Set("readingList", counts.reading_list);
-  d.Set("settings", counts.settings);
-  d.Set("extensions", counts.extensions);
-  std::string json;
-  if (base::JSONWriter::Write(d, &json)) {
-    WriteStringPref(profile, kSyncCountsJsonPref, json);
-  }
-}
-
-void CollectBookmarkChildren(const bookmarks::BookmarkNode* parent,
-                             base::ListValue* out,
-                             int* total_count) {
-  if (!parent || !out) {
+void EnsureInitialSetupComplete(Profile* profile, syncer::SyncService* sync) {
+  if (!profile || !sync) {
     return;
   }
-  for (const auto& child : parent->children()) {
-    if (*total_count >= kMaxBookmarksExported) {
-      return;
-    }
-    if (child->is_folder()) {
-      base::DictValue folder;
-      folder.Set("folder", true);
-      folder.Set("title", base::UTF16ToUTF8(child->GetTitle()));
-      base::ListValue sub;
-      CollectBookmarkChildren(child.get(), &sub, total_count);
-      folder.Set("children", std::move(sub));
-      out->Append(std::move(folder));
-    } else if (child->is_url()) {
-      base::DictValue item;
-      item.Set("folder", false);
-      item.Set("title", base::UTF16ToUTF8(child->GetTitle()));
-      item.Set("url", child->url().spec());
-      out->Append(std::move(item));
-      ++(*total_count);
-    }
-  }
-}
-
-const bookmarks::BookmarkNode* FindSubfolderByTitle(
-    const bookmarks::BookmarkNode* parent,
-    const std::u16string& title) {
-  for (const auto& child : parent->children()) {
-    if (child->is_folder() && child->GetTitle() == title) {
-      return child.get();
-    }
-  }
-  return nullptr;
-}
-
-bool ContainsBookmarkUrlInFolder(const bookmarks::BookmarkNode* parent,
-                                 const GURL& url) {
-  for (const auto& child : parent->children()) {
-    if (child->is_url() && child->url() == url) {
-      return true;
-    }
-  }
-  return false;
-}
-
-void MergeBookmarkList(bookmarks::BookmarkModel* model,
-                       const bookmarks::BookmarkNode* parent,
-                       const base::ListValue& items) {
-  if (!model || !parent) {
+  if (!BrowseokayAccountService::GetInstance()->IsSignedIn(profile)) {
     return;
   }
-  for (const base::Value& v : items) {
-    const base::DictValue* dict = v.GetIfDict();
-    if (!dict) {
-      continue;
-    }
-    const bool is_folder = dict->FindBool("folder").value_or(false);
-    const std::string* title_str = dict->FindString("title");
-    const std::u16string title =
-        title_str ? base::UTF8ToUTF16(*title_str) : std::u16string();
-    if (is_folder) {
-      const bookmarks::BookmarkNode* target =
-          FindSubfolderByTitle(parent, title);
-      if (!target) {
-        target = model->AddFolder(parent, parent->children().size(), title);
-      }
-      if (const base::ListValue* children = dict->FindList("children")) {
-        MergeBookmarkList(model, target, *children);
-      }
-    } else {
-      const std::string* url_str = dict->FindString("url");
-      if (!url_str) {
-        continue;
-      }
-      GURL url(*url_str);
-      if (!url.is_valid()) {
-        continue;
-      }
-      if (!ContainsBookmarkUrlInFolder(parent, url)) {
-        model->AddURL(parent, parent->children().size(), title, url);
-      }
-    }
+  syncer::SyncUserSettings* settings = sync->GetUserSettings();
+  if (settings && sync->HasSyncConsent() &&
+      !settings->IsInitialSyncFeatureSetupComplete()) {
+    settings->SetInitialSyncFeatureSetupComplete();
   }
-}
-
-base::ListValue CollectOpenTabsList(Profile* profile) {
-  base::ListValue tabs;
-  std::set<std::string> seen;
-  GlobalBrowserCollection::GetInstance()->ForEach(
-      [&](BrowserWindowInterface* browser) {
-        if (!browser ||
-            browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
-            !browser->GetProfile() ||
-            browser->GetProfile()->IsOffTheRecord()) {
-          return true;
-        }
-        if (profile &&
-            browser->GetProfile()->GetOriginalProfile() !=
-                profile->GetOriginalProfile()) {
-          return true;
-        }
-        TabStripModel* strip = browser->GetTabStripModel();
-        if (!strip) {
-          return true;
-        }
-        for (int i = 0; i < strip->count(); ++i) {
-          content::WebContents* wc = strip->GetWebContentsAt(i);
-          if (!wc) {
-            continue;
-          }
-          const GURL& url = wc->GetVisibleURL();
-          if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
-            continue;
-          }
-          if (!seen.insert(url.spec()).second) {
-            continue;
-          }
-          base::DictValue tab;
-          tab.Set("url", url.spec());
-          tab.Set("title", base::UTF16ToUTF8(wc->GetTitle()));
-          tabs.Append(std::move(tab));
-          if (tabs.size() >= 100) {
-            return false;
-          }
-        }
-        return true;
-      });
-  return tabs;
-}
-
-base::DictValue CollectReadingListPayload(Profile* profile, int* count) {
-  base::DictValue payload;
-  base::ListValue entries;
-  *count = 0;
-  ReadingListModel* model =
-      ReadingListModelFactory::GetForBrowserContext(profile);
-  if (model && model->loaded()) {
-    for (const GURL& url : model->GetKeys()) {
-      if (*count >= kMaxReadingListItems) {
-        break;
-      }
-      scoped_refptr<const ReadingListEntry> entry = model->GetEntryByURL(url);
-      if (!entry) {
-        continue;
-      }
-      base::DictValue item;
-      item.Set("url", url.spec());
-      item.Set("title", entry->Title());
-      item.Set("read", entry->IsRead());
-      entries.Append(std::move(item));
-      ++(*count);
-    }
-  }
-  payload.Set("entries", std::move(entries));
-  return payload;
-}
-
-base::DictValue CollectSettingsPayload(Profile* profile, int* count) {
-  base::DictValue payload;
-  int n = 0;
-  base::DictValue profile_prefs;
-  if (profile && profile->GetPrefs()) {
-    PrefService* ps = profile->GetPrefs();
-    profile_prefs.Set(bookmarks::prefs::kShowBookmarkBar,
-                      ps->GetBoolean(bookmarks::prefs::kShowBookmarkBar));
-    profile_prefs.Set(prefs::kHomePageIsNewTabPage,
-                      ps->GetBoolean(prefs::kHomePageIsNewTabPage));
-    profile_prefs.Set(prefs::kHomePage, ps->GetString(prefs::kHomePage));
-    profile_prefs.Set(prefs::kRestoreOnStartup,
-                      ps->GetInteger(prefs::kRestoreOnStartup));
-    n += 4;
-  }
-  payload.Set("profilePrefs", std::move(profile_prefs));
-  *count = n;
-  return payload;
-}
-
-base::DictValue CollectExtensionsPayload(Profile* profile, int* count) {
-  base::DictValue payload;
-  base::ListValue items;
-  *count = 0;
-  if (extensions::ExtensionRegistry* reg =
-          extensions::ExtensionRegistry::Get(profile)) {
-    auto append_set = [&](const extensions::ExtensionSet& set, bool enabled) {
-      for (const scoped_refptr<const extensions::Extension>& ext : set) {
-        if (!ext ||
-            extensions::Manifest::IsComponentLocation(ext->location())) {
-          continue;
-        }
-        base::DictValue item;
-        item.Set("id", ext->id());
-        item.Set("name", ext->name());
-        item.Set("version", ext->VersionString());
-        item.Set("enabled", enabled);
-        items.Append(std::move(item));
-        ++(*count);
-      }
-    };
-    append_set(reg->enabled_extensions(), true);
-    append_set(reg->disabled_extensions(), false);
-  }
-  payload.Set("items", std::move(items));
-  return payload;
-}
-
-bool ExtractHttpStatus(const network::SimpleURLLoader* loader, int* code) {
-  if (loader && loader->ResponseInfo() && loader->ResponseInfo()->headers) {
-    *code = loader->ResponseInfo()->headers->response_code();
-    return true;
-  }
-  return false;
 }
 
 }  // namespace
 
+base::DictValue SyncCounts::ToDict() const {
+  base::DictValue dict;
+  dict.Set("bookmarks", bookmarks);
+  dict.Set("history", history);
+  dict.Set("tabs", tabs);
+  dict.Set("readingList", reading_list);
+  dict.Set("settings", settings);
+  dict.Set("extensions", extensions);
+  dict.Set("passwords", passwords);
+  dict.Set("autofill", autofill);
+  return dict;
+}
+
 base::DictValue SyncState::ToDict() const {
-  base::DictValue d;
-  d.Set("syncing", syncing);
-  d.Set("profileId", profile_id);
-  d.Set("lastSyncedAt", last_synced_at);
-  d.Set("lastError", last_error);
-  d.Set("bookmarksEnabled", bookmarks_enabled);
-  d.Set("historyEnabled", history_enabled);
-  d.Set("readingListEnabled", reading_list_enabled);
-  d.Set("settingsEnabled", settings_enabled);
-  d.Set("extensionsEnabled", extensions_enabled);
-  base::DictValue c;
-  c.Set("bookmarks", counts.bookmarks);
-  c.Set("history", counts.history);
-  c.Set("tabs", counts.tabs);
-  c.Set("readingList", counts.reading_list);
-  c.Set("settings", counts.settings);
-  c.Set("extensions", counts.extensions);
-  d.Set("counts", std::move(c));
-  return d;
+  base::DictValue dict;
+  dict.Set("syncing", syncing);
+  dict.Set("transportState", transport_state);
+  dict.Set("profileId", profile_id);
+  dict.Set("lastSyncedAt", last_synced_at);
+  dict.Set("lastError", last_error);
+  dict.Set("bookmarksEnabled", bookmarks_enabled);
+  dict.Set("historyEnabled", history_enabled);
+  dict.Set("readingListEnabled", reading_list_enabled);
+  dict.Set("settingsEnabled", settings_enabled);
+  dict.Set("extensionsEnabled", extensions_enabled);
+  dict.Set("passwordsEnabled", passwords_enabled);
+  dict.Set("autofillEnabled", autofill_enabled);
+  dict.Set("usingCustomPassphrase", using_custom_passphrase);
+  dict.Set("encryptEverything", encrypt_everything);
+  dict.Set("passphraseRequired", passphrase_required);
+  dict.Set("passphraseType", passphrase_type);
+  dict.Set("counts", counts.ToDict());
+  return dict;
 }
 
 // static
@@ -422,6 +271,142 @@ BrowseokaySyncService* BrowseokaySyncService::GetInstance() {
   static base::NoDestructor<BrowseokaySyncService> instance;
   return instance.get();
 }
+
+class BrowseokaySyncService::SseStreamClient
+    : public network::SimpleURLLoaderStreamConsumer {
+ public:
+  using ActivityCallback = base::RepeatingClosure;
+  using EventCallback =
+      base::RepeatingCallback<void(bool is_reset,
+                                   syncer::DataTypeSet types,
+                                   int64_t vault_version,
+                                   bool vault_reset)>;
+  using DisconnectCallback = base::OnceClosure;
+
+  SseStreamClient(
+      scoped_refptr<network::SharedURLLoaderFactory> factory,
+      const std::string& token,
+      ActivityCallback on_activity,
+      EventCallback on_event,
+      DisconnectCallback on_disconnect)
+      : on_activity_(std::move(on_activity)),
+        on_event_(std::move(on_event)),
+        on_disconnect_(std::move(on_disconnect)) {
+    auto request = std::make_unique<network::ResourceRequest>();
+    request->url = GURL(kSyncEventsUrl);
+    request->method = "GET";
+    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+    request->headers.SetHeader("Authorization", "Bearer " + token);
+    request->headers.SetHeader("Accept", "text/event-stream");
+    request->headers.SetHeader("Cache-Control", "no-cache");
+
+    loader_ = network::SimpleURLLoader::Create(std::move(request),
+                                               kSyncEventsTrafficAnnotation);
+    loader_->DownloadAsStream(factory.get(), this);
+  }
+
+  ~SseStreamClient() override = default;
+
+  void OnDataReceived(std::string_view string_piece,
+                      base::OnceClosure resume) override {
+    auto weak_self = weak_factory_.GetWeakPtr();
+    if (on_activity_) {
+      on_activity_.Run();
+    }
+    if (!weak_self) {
+      return;
+    }
+
+    buffer_.append(string_piece);
+    size_t newline_pos = std::string::npos;
+    while ((newline_pos = buffer_.find('\n')) != std::string::npos) {
+      std::string line = buffer_.substr(0, newline_pos);
+      buffer_.erase(0, newline_pos + 1);
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      if (line.empty() || line[0] == ':') {
+        continue;
+      }
+      if (line.starts_with("data:")) {
+        std::string_view payload(line);
+        payload.remove_prefix(5);
+        payload = base::TrimWhitespaceASCII(payload, base::TRIM_ALL);
+        HandleJsonPayload(payload);
+        if (!weak_self) {
+          return;
+        }
+      }
+    }
+
+    if (weak_self) {
+      std::move(resume).Run();
+    }
+  }
+
+  void OnComplete(bool success) override {
+    if (on_disconnect_) {
+      std::move(on_disconnect_).Run();
+    }
+  }
+
+  void OnRetry(base::OnceClosure start_retry) override {
+    buffer_.clear();
+    std::move(start_retry).Run();
+  }
+
+ private:
+  void HandleJsonPayload(std::string_view payload) {
+    if (payload.empty() || !on_event_) {
+      return;
+    }
+    std::optional<base::DictValue> dict =
+        base::JSONReader::ReadDict(payload, base::JSON_PARSE_RFC);
+    if (!dict) {
+      return;
+    }
+
+    const bool is_reset = dict->FindBool("reset").value_or(false);
+    const bool vault_reset = dict->FindBool("vaultReset").value_or(false);
+    const int64_t vault_version =
+        static_cast<int64_t>(dict->FindDouble("vaultVersion").value_or(0));
+    syncer::DataTypeSet types;
+    const base::ListValue* list = dict->FindList("types");
+    if (list) {
+      for (const base::Value& v : *list) {
+        if (v.is_int()) {
+          if (auto dt = ProtoFieldToDataType(v.GetInt())) {
+            types.Put(*dt);
+          }
+        }
+      }
+    }
+    if (types.empty() && !is_reset && (vault_version > 0 || vault_reset)) {
+      on_event_.Run(false, types, vault_version, vault_reset);
+      return;
+    }
+    if (types.empty()) {
+      types = syncer::DataTypeSet::All();
+    }
+    on_event_.Run(is_reset, types, vault_version, vault_reset);
+  }
+
+  std::unique_ptr<network::SimpleURLLoader> loader_;
+  std::string buffer_;
+  ActivityCallback on_activity_;
+  EventCallback on_event_;
+  DisconnectCallback on_disconnect_;
+  base::WeakPtrFactory<SseStreamClient> weak_factory_{this};
+};
+
+struct BrowseokaySyncService::SseRuntimeState {
+  std::unique_ptr<SseStreamClient> client;
+  bool fetching_token = false;
+  base::TimeDelta backoff = kInitialSseBackoff;
+  base::OneShotTimer reconnect_timer;
+  base::OneShotTimer refresh_debounce_timer;
+  syncer::DataTypeSet pending_types;
+};
 
 BrowseokaySyncService::ProfileSyncRuntime::ProfileSyncRuntime() = default;
 BrowseokaySyncService::ProfileSyncRuntime::~ProfileSyncRuntime() = default;
@@ -442,36 +427,121 @@ void BrowseokaySyncService::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
-uint64_t BrowseokaySyncService::CurrentGeneration(Profile* profile) const {
-  const std::string pid = ProfileIdFor(profile);
-  auto it = runtime_by_profile_.find(pid);
-  return it != runtime_by_profile_.end() ? it->second.generation : 0;
+syncer::SyncService* BrowseokaySyncService::EnsureObserved(Profile* profile) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return nullptr;
+  }
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty()) {
+    return nullptr;
+  }
+
+  syncer::SyncService* sync = SyncServiceFactory::GetForProfile(target);
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  rt.profile = target;
+  if (sync && rt.observed_service != sync) {
+    if (rt.observed_service && rt.observed_service->HasObserver(this)) {
+      rt.observed_service->RemoveObserver(this);
+    }
+    rt.observed_service = sync;
+    if (!sync->HasObserver(this)) {
+      sync->AddObserver(this);
+    }
+  }
+  EnsureInitialSetupComplete(target, sync);
+  return sync;
 }
 
-bool BrowseokaySyncService::IsStaleGeneration(Profile* profile,
-                                              uint64_t gen) const {
-  return CurrentGeneration(profile) != gen;
+Profile* BrowseokaySyncService::FindProfileForSyncService(
+    const syncer::SyncService* sync) const {
+  for (const auto& [pid, rt] : runtime_by_profile_) {
+    if (rt.observed_service == sync) {
+      return rt.profile;
+    }
+  }
+  return nullptr;
 }
 
 SyncState BrowseokaySyncService::GetState(Profile* profile) const {
   Profile* target = ResolveTargetProfile(profile);
-  SyncState s;
-  s.profile_id = ProfileIdFor(target);
+  SyncState state;
+  state.profile_id = ProfileIdFor(target);
   if (!target) {
-    return s;
+    return state;
   }
-  auto it = runtime_by_profile_.find(s.profile_id);
-  s.syncing = it != runtime_by_profile_.end() && it->second.syncing;
-  s.last_synced_at = ReadStringPref(target, kSyncLastSyncedAtPref);
-  s.last_error = ReadStringPref(target, kSyncLastErrorPref);
-  s.bookmarks_enabled = ReadBoolPref(target, kSyncBookmarksEnabledPref, true);
-  s.history_enabled = ReadBoolPref(target, kSyncHistoryEnabledPref, true);
-  s.reading_list_enabled =
-      ReadBoolPref(target, kSyncReadingListEnabledPref, true);
-  s.settings_enabled = ReadBoolPref(target, kSyncSettingsEnabledPref, true);
-  s.extensions_enabled = ReadBoolPref(target, kSyncExtensionsEnabledPref, true);
-  s.counts = ReadStoredCounts(target);
-  return s;
+
+  auto it = runtime_by_profile_.find(state.profile_id);
+  if (it != runtime_by_profile_.end()) {
+    state.counts = it->second.counts;
+    if (!it->second.last_error_override.empty()) {
+      state.last_error = it->second.last_error_override;
+    }
+    if (it->second.clearing_cloud_data) {
+      state.syncing = true;
+    }
+  }
+
+  syncer::SyncService* sync = SyncServiceFactory::GetForProfile(target);
+  if (!sync) {
+    return state;
+  }
+
+  const syncer::SyncService::TransportState tstate = sync->GetTransportState();
+  state.transport_state = TransportStateToString(tstate);
+  if (tstate == syncer::SyncService::TransportState::INITIALIZING ||
+      tstate == syncer::SyncService::TransportState::CONFIGURING ||
+      tstate ==
+          syncer::SyncService::TransportState::PENDING_DESIRED_CONFIGURATION) {
+    state.syncing = true;
+  }
+
+  state.last_synced_at = FormatIsoUtc(sync->GetLastSyncedTimeForDebugging());
+
+  if (state.last_error.empty()) {
+    const GoogleServiceAuthError auth_err = sync->GetAuthError();
+    if (auth_err.state() != GoogleServiceAuthError::NONE) {
+      state.last_error = auth_err.ToString();
+    } else if (sync->HasUnrecoverableError()) {
+      state.last_error = sync->GetUnrecoverableErrorMessageForDebugging();
+      if (state.last_error.empty()) {
+        state.last_error = "Sync encountered an unrecoverable error";
+      }
+    }
+  }
+
+  const syncer::SyncUserSettings* settings = sync->GetUserSettings();
+  if (settings) {
+    const syncer::UserSelectableTypeSet selected = settings->GetSelectedTypes();
+    state.bookmarks_enabled =
+        selected.Has(syncer::UserSelectableType::kBookmarks);
+    state.history_enabled =
+        selected.Has(syncer::UserSelectableType::kHistory) ||
+        selected.Has(syncer::UserSelectableType::kTabs);
+    state.reading_list_enabled =
+        selected.Has(syncer::UserSelectableType::kReadingList);
+    state.settings_enabled =
+        selected.Has(syncer::UserSelectableType::kPreferences) ||
+        selected.Has(syncer::UserSelectableType::kThemes);
+    state.extensions_enabled =
+        selected.Has(syncer::UserSelectableType::kExtensions);
+    state.passwords_enabled =
+        selected.Has(syncer::UserSelectableType::kPasswords);
+    state.autofill_enabled =
+        selected.Has(syncer::UserSelectableType::kAutofill);
+
+    state.using_custom_passphrase = settings->IsUsingExplicitPassphrase();
+    state.passphrase_type =
+        PassphraseTypeToString(settings->GetPassphraseType());
+    if (sync->IsEngineInitialized()) {
+      state.encrypt_everything = settings->IsEncryptEverythingEnabled();
+      state.passphrase_required =
+          settings->IsPassphraseRequiredForPreferredDataTypes();
+    }
+  }
+
+  return state;
 }
 
 void BrowseokaySyncService::NotifyObservers(Profile* profile) {
@@ -489,35 +559,69 @@ void BrowseokaySyncService::SetDataTypeEnabled(Profile* profile,
   if (!target) {
     return;
   }
-  const char* pref_key = nullptr;
-  if (type == "bookmarks") {
-    pref_key = kSyncBookmarksEnabledPref;
-  } else if (type == "history") {
-    pref_key = kSyncHistoryEnabledPref;
-  } else if (type == "readingList" || type == "reading_list") {
-    pref_key = kSyncReadingListEnabledPref;
-  } else if (type == "settings") {
-    pref_key = kSyncSettingsEnabledPref;
-  } else if (type == "extensions") {
-    pref_key = kSyncExtensionsEnabledPref;
-  }
-  if (!pref_key) {
+  syncer::SyncService* sync = EnsureObserved(target);
+  if (!sync || !sync->GetUserSettings()) {
     return;
   }
-  if (PrefService* prefs = ProfilePrefs(target);
-      prefs && prefs->FindPreference(pref_key)) {
-    prefs->SetBoolean(pref_key, enabled);
+  syncer::SyncUserSettings* settings = sync->GetUserSettings();
+  syncer::UserSelectableTypeSet selected = settings->GetSelectedTypes();
+  syncer::UserSelectableTypeSet registered =
+      settings->GetRegisteredSelectableTypes();
+
+  auto toggle = [&](syncer::UserSelectableType t) {
+    if (!registered.Has(t)) {
+      return;
+    }
+    if (enabled) {
+      selected.Put(t);
+    } else {
+      selected.Remove(t);
+    }
+  };
+
+  if (type == "bookmarks") {
+    toggle(syncer::UserSelectableType::kBookmarks);
+  } else if (type == "history") {
+    toggle(syncer::UserSelectableType::kHistory);
+    toggle(syncer::UserSelectableType::kTabs);
+    toggle(syncer::UserSelectableType::kSavedTabGroups);
+  } else if (type == "readingList") {
+    toggle(syncer::UserSelectableType::kReadingList);
+  } else if (type == "settings") {
+    toggle(syncer::UserSelectableType::kPreferences);
+    toggle(syncer::UserSelectableType::kThemes);
+  } else if (type == "extensions") {
+    toggle(syncer::UserSelectableType::kExtensions);
+  } else if (type == "passwords") {
+    toggle(syncer::UserSelectableType::kPasswords);
+  } else if (type == "autofill") {
+    toggle(syncer::UserSelectableType::kAutofill);
+  } else {
+    return;
   }
+
+  selected.RetainAll(registered);
+  settings->SetSelectedTypes(/*sync_everything=*/false, selected);
+  RefreshCounts(target, sync);
   NotifyObservers(target);
-  if (enabled && AccountSignedIn(target)) {
-    SyncNow(target);
-  }
 }
 
 void BrowseokaySyncService::OnSignedIn(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  EnsurePeriodicSync(profile);
-  SyncNow(profile);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
+  const std::string pid = ProfileIdFor(target);
+  if (!pid.empty()) {
+    ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+    ++rt.generation;
+    rt.last_error_override.clear();
+  }
+  syncer::SyncService* sync = EnsureObserved(target);
+  RefreshCounts(target, sync);
+  EnsureSseConnected(target);
+  NotifyObservers(target);
 }
 
 void BrowseokaySyncService::OnSignedOut(Profile* profile) {
@@ -527,573 +631,482 @@ void BrowseokaySyncService::OnSignedOut(Profile* profile) {
     return;
   }
   const std::string pid = ProfileIdFor(target);
-  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
-  if (rt.periodic_timer) {
-    rt.periodic_timer->Stop();
+  if (!pid.empty()) {
+    ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+    ++rt.generation;
+    rt.clearing_cloud_data = false;
+    rt.last_error_override.clear();
+    rt.per_type_counts.clear();
+    rt.counts = SyncCounts{};
+    StopSse(pid);
   }
-  ++rt.generation;
-  rt.syncing = false;
-  WriteStringPref(target, kSyncLastSyncedAtPref, "");
-  WriteStringPref(target, kSyncLastErrorPref, "");
-  WriteStringPref(target, kSyncCountsJsonPref, "{}");
   NotifyObservers(target);
 }
 
 void BrowseokaySyncService::EnsurePeriodicSync(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   Profile* target = ResolveTargetProfile(profile);
-  if (!target || !AccountSignedIn(target)) {
+  if (!target) {
     return;
   }
-  const std::string pid = ProfileIdFor(target);
-  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
-  if (!rt.periodic_timer) {
-    rt.periodic_timer = std::make_unique<base::RepeatingTimer>();
+  syncer::SyncService* sync = EnsureObserved(target);
+  if (sync) {
+    RefreshCounts(target, sync);
   }
-  if (!rt.periodic_timer->IsRunning()) {
-    rt.periodic_timer->Start(
-        FROM_HERE, base::Minutes(10),
-        base::BindRepeating(
-            [](BrowseokaySyncService* self,
-               std::string profile_id,
-               base::WeakPtr<Profile> weak_prof) {
-              if (!weak_prof) {
-                auto it = self->runtime_by_profile_.find(profile_id);
-                if (it != self->runtime_by_profile_.end() &&
-                    it->second.periodic_timer) {
-                  it->second.periodic_timer->Stop();
-                }
-                return;
-              }
-              if (AccountSignedIn(weak_prof.get())) {
-                self->SyncNow(weak_prof.get());
-              }
-            },
-            base::Unretained(this), pid, target->GetWeakPtr()));
-  }
+  EnsureSseConnected(target);
 }
 
 void BrowseokaySyncService::SyncNow(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   Profile* target = ResolveTargetProfile(profile);
-  if (!target || !AccountSignedIn(target)) {
+  if (!target || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    return;
+  }
+  syncer::SyncService* sync = EnsureObserved(target);
+  if (!sync) {
     return;
   }
   const std::string pid = ProfileIdFor(target);
-  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
-  if (rt.syncing) {
-    return;
+  if (!pid.empty()) {
+    runtime_by_profile_[pid].last_error_override.clear();
   }
-  rt.syncing = true;
-  WriteStringPref(target, kSyncLastErrorPref, "");
+  sync->TriggerRefresh(syncer::SyncService::TriggerRefreshSource::kUnknown,
+                       syncer::DataTypeSet::All());
+  RefreshCounts(target, sync);
   NotifyObservers(target);
-
-  BrowseokayAccountService::GetInstance()->GetBearerToken(
-      target, base::BindOnce(&BrowseokaySyncService::DoSyncWithToken,
-                             weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
-                             rt.generation));
 }
 
-void BrowseokaySyncService::DoSyncWithToken(base::WeakPtr<Profile> profile,
-                                            uint64_t generation,
-                                            std::string token) {
+bool BrowseokaySyncService::SetCustomPassphrase(Profile* profile,
+                                                const std::string& passphrase,
+                                                std::string* error_out) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    if (error_out) {
+      *error_out = "请先登录 Browseokay 账号";
+    }
+    return false;
+  }
+  if (passphrase.empty()) {
+    if (error_out) {
+      *error_out = "同步口令不能为空";
+    }
+    return false;
+  }
+  syncer::SyncService* sync = EnsureObserved(target);
+  if (!sync || !sync->IsEngineInitialized() || !sync->GetUserSettings()) {
+    if (error_out) {
+      *error_out = "同步引擎仍在初始化，请稍后再试";
+    }
+    return false;
+  }
+  syncer::SyncUserSettings* settings = sync->GetUserSettings();
+  if (settings->IsUsingExplicitPassphrase()) {
+    if (error_out) {
+      *error_out = "已启用自定义同步口令；如需更改请先清除云端数据";
+    }
+    return false;
+  }
+  if (settings->IsPassphraseRequired()) {
+    if (error_out) {
+      *error_out = "请先输入当前同步口令解锁云端数据";
+    }
+    return false;
+  }
+
+  settings->SetEncryptionPassphrase(passphrase);
+  NotifyObservers(target);
+  return true;
+}
+
+bool BrowseokaySyncService::EnterDecryptionPassphrase(
+    Profile* profile,
+    const std::string& passphrase,
+    std::string* error_out) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    if (error_out) {
+      *error_out = "请先登录 Browseokay 账号";
+    }
+    return false;
+  }
+  if (passphrase.empty()) {
+    if (error_out) {
+      *error_out = "请输入同步口令";
+    }
+    return false;
+  }
+  syncer::SyncService* sync = EnsureObserved(target);
+  if (!sync || !sync->IsEngineInitialized() || !sync->GetUserSettings()) {
+    if (error_out) {
+      *error_out = "同步引擎尚未就绪，请稍后再试";
+    }
+    return false;
+  }
+  syncer::SyncUserSettings* settings = sync->GetUserSettings();
+  if (!settings->IsPassphraseRequired()) {
+    return true;
+  }
+  const bool accepted = settings->SetDecryptionPassphrase(passphrase);
+  if (!accepted) {
+    if (error_out) {
+      *error_out = "同步口令不正确，请重试";
+    }
+    return false;
+  }
+  NotifyObservers(target);
+  return true;
+}
+
+void BrowseokaySyncService::RefreshCounts(Profile* profile,
+                                          syncer::SyncService* sync) {
+  if (!profile || !sync || !sync->IsEngineInitialized()) {
+    return;
+  }
+  const std::string pid = ProfileIdFor(profile);
+  if (pid.empty()) {
+    return;
+  }
+  const uint64_t gen = runtime_by_profile_[pid].generation;
+  sync->GetEntityCountsForDebugging(base::BindRepeating(
+      &BrowseokaySyncService::OnEntityCountReceived,
+      weak_factory_.GetWeakPtr(), profile->GetWeakPtr(), gen));
+}
+
+void BrowseokaySyncService::OnEntityCountReceived(
+    base::WeakPtr<Profile> profile,
+    uint64_t generation,
+    const syncer::TypeEntitiesCount& count) {
   if (!profile) {
     return;
   }
-  Profile* resolved = profile->GetOriginalProfile();
-  if (IsStaleGeneration(resolved, generation)) {
+  Profile* target = profile->GetOriginalProfile();
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty()) {
+    return;
+  }
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  if (rt.generation != generation) {
+    return;
+  }
+  rt.per_type_counts[count.type] = count.non_tombstone_entities;
+  UpdateAggregateCounts(rt.per_type_counts, &rt.counts);
+  NotifyObservers(target);
+}
+
+void BrowseokaySyncService::OnStateChanged(syncer::SyncService* sync) {
+  Profile* target = FindProfileForSyncService(sync);
+  if (!target) {
+    return;
+  }
+  EnsureInitialSetupComplete(target, sync);
+  if (sync &&
+      sync->GetTransportState() == syncer::SyncService::TransportState::ACTIVE) {
+    EnsureSseConnected(target);
+  }
+  NotifyObservers(target);
+}
+
+void BrowseokaySyncService::OnSyncCycleCompleted(syncer::SyncService* sync) {
+  Profile* target = FindProfileForSyncService(sync);
+  if (!target) {
+    return;
+  }
+  RefreshCounts(target, sync);
+  NotifyObservers(target);
+}
+
+void BrowseokaySyncService::OnSyncShutdown(syncer::SyncService* sync) {
+  for (auto& [pid, rt] : runtime_by_profile_) {
+    if (rt.observed_service == sync) {
+      if (sync->HasObserver(this)) {
+        sync->RemoveObserver(this);
+      }
+      rt.observed_service = nullptr;
+      StopSse(pid);
+    }
+  }
+}
+
+void BrowseokaySyncService::StopSse(const std::string& profile_id) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || !it->second.sse) {
+    return;
+  }
+  it->second.sse->reconnect_timer.Stop();
+  it->second.sse->refresh_debounce_timer.Stop();
+  it->second.sse->client.reset();
+  it->second.sse.reset();
+}
+
+void BrowseokaySyncService::EnsureSseConnected(Profile* profile) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    return;
+  }
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty()) {
+    return;
+  }
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  rt.profile = target;
+  if (!rt.sse) {
+    rt.sse = std::make_unique<SseRuntimeState>();
+  }
+  if (rt.sse->client || rt.sse->fetching_token ||
+      rt.sse->reconnect_timer.IsRunning()) {
+    return;
+  }
+  rt.sse->fetching_token = true;
+  const uint64_t gen = rt.generation;
+
+  BrowseokayAccountService::GetInstance()->GetBearerToken(
+      target, base::BindOnce(&BrowseokaySyncService::StartSseWithToken,
+                             weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                             gen));
+}
+
+void BrowseokaySyncService::StartSseWithToken(base::WeakPtr<Profile> profile,
+                                              uint64_t generation,
+                                              std::string token) {
+  if (!profile) {
+    return;
+  }
+  Profile* target = profile->GetOriginalProfile();
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty()) {
+    return;
+  }
+  auto it = runtime_by_profile_.find(pid);
+  if (it == runtime_by_profile_.end() || it->second.generation != generation ||
+      !it->second.sse) {
+    return;
+  }
+  ProfileSyncRuntime& rt = it->second;
+  rt.sse->fetching_token = false;
+
+  if (!BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    StopSse(pid);
     return;
   }
   if (token.empty()) {
-    FinishWithError(resolved, "请重新登录 Browseokay 账号后再同步");
+    ScheduleSseReconnect(pid, generation);
     return;
   }
-  auto factory = UrlLoaderFactoryFor(resolved);
+
+  auto* partition = target->GetDefaultStoragePartition();
+  auto factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
   if (!factory) {
-    FinishWithError(resolved, "网络服务暂不可用");
+    ScheduleSseReconnect(pid, generation);
     return;
   }
 
-  auto request = std::make_unique<network::ResourceRequest>();
-  request->url = GURL(std::string(kSyncApiUrl) + "?includePayload=1");
-  request->method = "GET";
-  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
-  request->headers.SetHeader("Authorization", "Bearer " + token);
-
-  auto loader = network::SimpleURLLoader::Create(std::move(request),
-                                                 kSyncTrafficAnnotation);
-  loader->SetTimeoutDuration(base::Seconds(20));
-  auto* raw = loader.get();
-  raw->DownloadToString(
-      factory.get(),
-      base::BindOnce(&BrowseokaySyncService::OnPullResponse,
-                     weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
-                     generation, std::move(token), std::move(loader)),
-      16 * 1024 * 1024);
+  rt.sse->client = std::make_unique<SseStreamClient>(
+      factory, token,
+      base::BindRepeating(&BrowseokaySyncService::OnSseActivity,
+                          weak_factory_.GetWeakPtr(), pid, generation),
+      base::BindRepeating(&BrowseokaySyncService::OnSseEvent,
+                          weak_factory_.GetWeakPtr(), pid, generation),
+      base::BindOnce(&BrowseokaySyncService::OnSseDisconnected,
+                     weak_factory_.GetWeakPtr(), pid, generation));
 }
 
-void BrowseokaySyncService::OnPullResponse(
-    base::WeakPtr<Profile> profile,
-    uint64_t generation,
-    std::string token,
-    std::unique_ptr<network::SimpleURLLoader> loader,
-    std::optional<std::string> body) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!profile) {
+void BrowseokaySyncService::OnSseActivity(const std::string& profile_id,
+                                          uint64_t generation) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || it->second.generation != generation ||
+      !it->second.sse) {
     return;
   }
-  Profile* resolved = profile->GetOriginalProfile();
-  if (IsStaleGeneration(resolved, generation)) {
-    return;
-  }
-  int http_status = 0;
-  ExtractHttpStatus(loader.get(), &http_status);
-  if (!body || http_status != net::HTTP_OK) {
-    FinishWithError(resolved, "拉取云端同步数据失败");
-    return;
-  }
-
-  std::optional<base::Value> parsed =
-      base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
-  if (!parsed || !parsed->is_dict()) {
-    FinishWithError(resolved, "云端同步数据格式异常");
-    return;
-  }
-  const base::DictValue& root = parsed->GetDict();
-  if (root.FindInt("code").value_or(-1) != 0) {
-    const std::string* msg = root.FindString("message");
-    FinishWithError(resolved, msg ? *msg : "同步接口返回错误");
-    return;
-  }
-
-  if (const base::DictValue* data = root.FindDict("data")) {
-    if (const base::DictValue* items = data->FindDict("items")) {
-      MergeRemotePayload(resolved, *items);
-    }
-  }
-
-  CollectAndPush(resolved, generation, std::move(token));
+  it->second.sse->backoff = kInitialSseBackoff;
 }
 
-void BrowseokaySyncService::MergeRemotePayload(Profile* profile,
-                                               const base::DictValue& items) {
-  const SyncState state = GetState(profile);
-
-  if (state.bookmarks_enabled) {
-    if (const base::DictValue* entry = items.FindDict("bookmarks")) {
-      if (const base::DictValue* payload = entry->FindDict("payload")) {
-        bookmarks::BookmarkModel* model =
-            BookmarkModelFactory::GetForBrowserContext(profile);
-        if (model && model->loaded()) {
-          if (const base::ListValue* bar = payload->FindList("bar")) {
-            MergeBookmarkList(model, model->bookmark_bar_node(), *bar);
-          }
-          if (const base::ListValue* other = payload->FindList("other")) {
-            MergeBookmarkList(model, model->other_node(), *other);
-          }
-        }
-      }
-    }
+void BrowseokaySyncService::OnSseEvent(const std::string& profile_id,
+                                       uint64_t generation,
+                                       bool is_reset,
+                                       syncer::DataTypeSet types,
+                                       int64_t vault_version,
+                                       bool vault_reset) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || it->second.generation != generation ||
+      !it->second.sse) {
+    return;
+  }
+  ProfileSyncRuntime& rt = it->second;
+  Profile* target = rt.profile;
+  if (!target) {
+    return;
   }
 
-  if (state.history_enabled) {
-    if (const base::DictValue* entry = items.FindDict("history")) {
-      if (const base::DictValue* payload = entry->FindDict("payload")) {
-        if (history::HistoryService* hs = HistoryServiceFactory::GetForProfile(
-                profile, ServiceAccessType::EXPLICIT_ACCESS)) {
-          auto merge_list = [&](const base::ListValue* list) {
-            if (!list) {
-              return;
-            }
-            for (const base::Value& v : *list) {
-              const base::DictValue* d = v.GetIfDict();
-              if (!d) {
-                continue;
-              }
-              const std::string* url_str = d->FindString("url");
-              if (!url_str) {
-                continue;
-              }
-              GURL url(*url_str);
-              if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
-                continue;
-              }
-              double visit_ms = d->FindDouble("lastVisitMs").value_or(0.0);
-              base::Time visit_time =
-                  visit_ms > 0.0
-                      ? base::Time::FromMillisecondsSinceUnixEpoch(visit_ms)
-                      : base::Time::Now();
-              hs->AddPage(url, visit_time, history::SOURCE_SYNCED);
-              if (const std::string* title = d->FindString("title");
-                  title && !title->empty()) {
-                hs->SetPageTitle(url, base::UTF8ToUTF16(*title));
-              }
-            }
-          };
-          merge_list(payload->FindList("history"));
-        }
-      }
-    }
-  }
-
-  if (state.reading_list_enabled) {
-    if (const base::DictValue* entry = items.FindDict("reading_list")) {
-      if (const base::DictValue* payload = entry->FindDict("payload")) {
-        ReadingListModel* model =
-            ReadingListModelFactory::GetForBrowserContext(profile);
-        if (model && model->loaded()) {
-          if (const base::ListValue* entries = payload->FindList("entries")) {
-            for (const base::Value& v : *entries) {
-              const base::DictValue* d = v.GetIfDict();
-              if (!d) {
-                continue;
-              }
-              const std::string* url_str = d->FindString("url");
-              if (!url_str) {
-                continue;
-              }
-              GURL url(*url_str);
-              if (!model->IsUrlSupported(url)) {
-                continue;
-              }
-              if (!model->GetEntryByURL(url)) {
-                const std::string* title = d->FindString("title");
-                model->AddOrReplaceEntry(
-                    url, title ? *title : std::string(),
-                    reading_list::ADDED_VIA_SYNC, std::nullopt, std::nullopt);
-                if (d->FindBool("read").value_or(false)) {
-                  model->SetReadStatusIfExists(url, true);
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  if (state.settings_enabled) {
-    if (const base::DictValue* entry = items.FindDict("settings")) {
-      const std::string* remote_updated = entry->FindString("updatedAt");
-      const bool should_apply_remote =
-          state.last_synced_at.empty() ||
-          (remote_updated && *remote_updated > state.last_synced_at);
-      if (should_apply_remote) {
-        if (const base::DictValue* payload = entry->FindDict("payload")) {
-          if (PrefService* ps = profile->GetPrefs()) {
-            if (const base::DictValue* profile_prefs =
-                    payload->FindDict("profilePrefs")) {
-              if (std::optional<bool> v =
-                      profile_prefs->FindBool(bookmarks::prefs::kShowBookmarkBar)) {
-                ps->SetBoolean(bookmarks::prefs::kShowBookmarkBar, *v);
-              }
-              if (std::optional<bool> v =
-                      profile_prefs->FindBool(prefs::kHomePageIsNewTabPage)) {
-                ps->SetBoolean(prefs::kHomePageIsNewTabPage, *v);
-              }
-              if (const std::string* hp =
-                      profile_prefs->FindString(prefs::kHomePage)) {
-                ps->SetString(prefs::kHomePage, *hp);
-              }
-              if (std::optional<int> ros =
-                      profile_prefs->FindInt(prefs::kRestoreOnStartup)) {
-                ps->SetInteger(prefs::kRestoreOnStartup, *ros);
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-void BrowseokaySyncService::CollectAndPush(Profile* profile,
-                                           uint64_t generation,
-                                           std::string token) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  const SyncState state = GetState(profile);
-  SyncCounts counts = state.counts;
-  base::DictValue types_payload;
-
-  if (state.bookmarks_enabled) {
-    bookmarks::BookmarkModel* model =
-        BookmarkModelFactory::GetForBrowserContext(profile);
-    if (model && model->loaded()) {
-      base::DictValue b_payload;
-      base::ListValue bar;
-      base::ListValue other;
-      int total = 0;
-      CollectBookmarkChildren(model->bookmark_bar_node(), &bar, &total);
-      CollectBookmarkChildren(model->other_node(), &other, &total);
-      b_payload.Set("bar", std::move(bar));
-      b_payload.Set("other", std::move(other));
-      counts.bookmarks = total;
-
-      base::DictValue entry;
-      entry.Set("payload", std::move(b_payload));
-      entry.Set("itemCount", total);
-      types_payload.Set("bookmarks", std::move(entry));
-    }
-  }
-
-  if (state.reading_list_enabled) {
-    ReadingListModel* rl_model =
-        ReadingListModelFactory::GetForBrowserContext(profile);
-    if (rl_model && rl_model->loaded()) {
-      int rl_count = 0;
-      base::DictValue rl_payload = CollectReadingListPayload(profile, &rl_count);
-      counts.reading_list = rl_count;
-
-      base::DictValue entry;
-      entry.Set("payload", std::move(rl_payload));
-      entry.Set("itemCount", rl_count);
-      types_payload.Set("reading_list", std::move(entry));
-    }
-  }
-
-  if (state.settings_enabled) {
-    int s_count = 0;
-    base::DictValue s_payload = CollectSettingsPayload(profile, &s_count);
-    counts.settings = s_count;
-
-    base::DictValue entry;
-    entry.Set("payload", std::move(s_payload));
-    entry.Set("itemCount", s_count);
-    types_payload.Set("settings", std::move(entry));
-  }
-
-  if (state.extensions_enabled) {
-    int e_count = 0;
-    base::DictValue e_payload = CollectExtensionsPayload(profile, &e_count);
-    counts.extensions = e_count;
-
-    base::DictValue entry;
-    entry.Set("payload", std::move(e_payload));
-    entry.Set("itemCount", e_count);
-    types_payload.Set("extensions", std::move(entry));
-  }
-
-  if (state.history_enabled) {
-    base::ListValue open_tabs = CollectOpenTabsList(profile);
-    counts.tabs = static_cast<int>(open_tabs.size());
-    history::HistoryService* hs = HistoryServiceFactory::GetForProfile(
-        profile, ServiceAccessType::EXPLICIT_ACCESS);
-    if (hs) {
-      history::QueryOptions opts;
-      opts.max_count = kMaxHistoryItems;
-      hs->QueryHistory(
-          std::u16string(), opts,
-          base::BindOnce(&BrowseokaySyncService::OnHistoryQueried,
-                         weak_factory_.GetWeakPtr(), profile->GetWeakPtr(),
-                         generation, std::move(token), std::move(types_payload),
-                         counts, std::move(open_tabs)),
-          &history_task_tracker_);
+  if (vault_version > 0 || vault_reset) {
+    totp::BrowseokayTotpService::GetInstance()->OnRemoteVaultEvent(
+        target, vault_version, vault_reset);
+    if (!is_reset && types.empty()) {
       return;
     }
   }
 
-  if (types_payload.empty()) {
-    runtime_by_profile_[ProfileIdFor(profile)].syncing = false;
-    WriteStoredCounts(profile, counts);
-    WriteStringPref(profile, kSyncLastSyncedAtPref, CurrentIsoUtcString());
-    WriteStringPref(profile, kSyncLastErrorPref, "");
-    NotifyObservers(profile);
-    return;
-  }
-
-  SendPutRequest(profile, generation, std::move(token),
-                 std::move(types_payload), counts);
-}
-
-void BrowseokaySyncService::OnHistoryQueried(base::WeakPtr<Profile> profile,
-                                             uint64_t generation,
-                                             std::string token,
-                                             base::DictValue types_payload,
-                                             SyncCounts counts,
-                                             base::ListValue open_tabs,
-                                             history::QueryResults results) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!profile) {
-    return;
-  }
-  Profile* resolved = profile->GetOriginalProfile();
-  if (IsStaleGeneration(resolved, generation)) {
-    return;
-  }
-  base::ListValue history_list;
-  for (const auto& row : results) {
-    if (!row.url().is_valid() || !row.url().SchemeIsHTTPOrHTTPS()) {
-      continue;
+  if (is_reset) {
+    rt.last_error_override.clear();
+    rt.per_type_counts.clear();
+    rt.counts = SyncCounts{};
+    rt.sse->pending_types.Clear();
+    rt.sse->refresh_debounce_timer.Stop();
+    if (syncer::SyncService* sync = SyncServiceFactory::GetForProfile(target)) {
+      sync->ResetSyncDataForCustomAuth();
     }
-    base::DictValue item;
-    item.Set("url", row.url().spec());
-    item.Set("title", base::UTF16ToUTF8(row.title()));
-    item.Set("lastVisitMs", row.visit_time().InMillisecondsFSinceUnixEpoch());
-    history_list.Append(std::move(item));
+    NotifyObservers(target);
+    return;
   }
-  counts.history = static_cast<int>(history_list.size());
 
-  base::DictValue h_payload;
-  h_payload.Set("history", std::move(history_list));
-  h_payload.Set("tabs", std::move(open_tabs));
-
-  base::DictValue entry;
-  entry.Set("payload", std::move(h_payload));
-  entry.Set("itemCount", counts.history + counts.tabs);
-  types_payload.Set("history", std::move(entry));
-
-  SendPutRequest(resolved, generation, std::move(token),
-                 std::move(types_payload), counts);
+  rt.sse->pending_types.PutAll(types);
+  rt.sse->refresh_debounce_timer.Start(
+      FROM_HERE, kSseRefreshDebounce,
+      base::BindOnce(&BrowseokaySyncService::FlushPendingSseRefresh,
+                     weak_factory_.GetWeakPtr(), profile_id, generation));
 }
 
-void BrowseokaySyncService::SendPutRequest(Profile* profile,
-                                           uint64_t generation,
-                                           std::string token,
-                                           base::DictValue types_payload,
-                                           SyncCounts counts) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile);
-  if (!resolved || IsStaleGeneration(resolved, generation)) {
+void BrowseokaySyncService::FlushPendingSseRefresh(
+    const std::string& profile_id,
+    uint64_t generation) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || it->second.generation != generation ||
+      !it->second.sse) {
     return;
   }
-  auto factory = UrlLoaderFactoryFor(resolved);
-  if (!factory) {
-    FinishWithError(resolved, "网络服务暂不可用");
-    return;
-  }
-
-  base::DictValue body;
-  body.Set("deviceName", base::SysInfo::HardwareModelName());
-  body.Set("types", std::move(types_payload));
-  std::string body_json;
-  if (!base::JSONWriter::Write(body, &body_json)) {
-    FinishWithError(resolved, "序列化同步数据失败");
+  ProfileSyncRuntime& rt = it->second;
+  syncer::DataTypeSet types = rt.sse->pending_types;
+  rt.sse->pending_types.Clear();
+  if (types.empty()) {
     return;
   }
 
-  auto request = std::make_unique<network::ResourceRequest>();
-  request->url = GURL(kSyncApiUrl);
-  request->method = "PUT";
-  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
-  request->headers.SetHeader("Authorization", "Bearer " + token);
-
-  auto loader = network::SimpleURLLoader::Create(std::move(request),
-                                                 kSyncTrafficAnnotation);
-  loader->AttachStringForUpload(body_json, "application/json");
-  loader->SetTimeoutDuration(base::Seconds(25));
-  auto* raw = loader.get();
-  raw->DownloadToString(
-      factory.get(),
-      base::BindOnce(&BrowseokaySyncService::OnPushResponse,
-                     weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
-                     generation, counts, std::move(loader)),
-      1024 * 1024);
+  Profile* target = rt.profile;
+  if (!target || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    return;
+  }
+  if (syncer::SyncService* sync = SyncServiceFactory::GetForProfile(target)) {
+    sync->TriggerRefresh(
+        syncer::SyncService::TriggerRefreshSource::kSyncInvalidationsService,
+        types);
+  }
 }
 
-void BrowseokaySyncService::OnPushResponse(
-    base::WeakPtr<Profile> profile,
-    uint64_t generation,
-    SyncCounts counts,
-    std::unique_ptr<network::SimpleURLLoader> loader,
-    std::optional<std::string> body) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!profile) {
+void BrowseokaySyncService::OnSseDisconnected(const std::string& profile_id,
+                                              uint64_t generation) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || it->second.generation != generation ||
+      !it->second.sse) {
     return;
   }
-  Profile* resolved = profile->GetOriginalProfile();
-  if (IsStaleGeneration(resolved, generation)) {
+  it->second.sse->client.reset();
+  ScheduleSseReconnect(profile_id, generation);
+}
+
+void BrowseokaySyncService::ScheduleSseReconnect(const std::string& profile_id,
+                                                 uint64_t generation) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || it->second.generation != generation ||
+      !it->second.sse) {
     return;
   }
-  int http_status = 0;
-  ExtractHttpStatus(loader.get(), &http_status);
-  if (!body || http_status != net::HTTP_OK) {
-    FinishWithError(resolved, "上传云端同步数据失败");
+  ProfileSyncRuntime& rt = it->second;
+  if (!rt.profile ||
+      !BrowseokayAccountService::GetInstance()->IsSignedIn(rt.profile)) {
     return;
   }
 
-  std::optional<base::Value> parsed =
-      base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
-  if (!parsed || !parsed->is_dict()) {
-    FinishWithError(resolved, "同步响应解析失败");
-    return;
-  }
-  const base::DictValue& root = parsed->GetDict();
-  if (root.FindInt("code").value_or(-1) != 0) {
-    const std::string* msg = root.FindString("message");
-    FinishWithError(resolved, msg ? *msg : "上传同步失败");
-    return;
-  }
-
-  std::string synced_at = CurrentIsoUtcString();
-  if (const base::DictValue* data = root.FindDict("data")) {
-    if (const std::string* s = data->FindString("serverTime"); s && !s->empty()) {
-      synced_at = *s;
-    }
-  }
-
-  runtime_by_profile_[ProfileIdFor(resolved)].syncing = false;
-  WriteStoredCounts(resolved, counts);
-  WriteStringPref(resolved, kSyncLastSyncedAtPref, synced_at);
-  WriteStringPref(resolved, kSyncLastErrorPref, "");
-  NotifyObservers(resolved);
+  const base::TimeDelta delay = rt.sse->backoff;
+  rt.sse->backoff = std::min(rt.sse->backoff * 2, kMaxSseBackoff);
+  rt.sse->reconnect_timer.Start(
+      FROM_HERE, delay,
+      base::BindOnce(
+          [](base::WeakPtr<BrowseokaySyncService> self,
+             base::WeakPtr<Profile> profile, uint64_t gen) {
+            if (!self || !profile) {
+              return;
+            }
+            Profile* target = profile->GetOriginalProfile();
+            const std::string pid = ProfileIdFor(target);
+            if (!pid.empty()) {
+              auto found = self->runtime_by_profile_.find(pid);
+              if (found != self->runtime_by_profile_.end() &&
+                  found->second.generation == gen) {
+                self->EnsureSseConnected(target);
+              }
+            }
+          },
+          weak_factory_.GetWeakPtr(), rt.profile->GetWeakPtr(), generation));
 }
 
 void BrowseokaySyncService::ClearCloudData(Profile* profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  Profile* resolved = ResolveTargetProfile(profile);
-  if (!resolved || !AccountSignedIn(resolved)) {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
     return;
   }
-  const std::string pid = ProfileIdFor(resolved);
-  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
-  if (rt.periodic_timer) {
-    rt.periodic_timer->Stop();
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty()) {
+    return;
   }
-  ++rt.generation;
-  rt.syncing = true;
-  WriteStringPref(resolved, kSyncLastErrorPref, "");
-  NotifyObservers(resolved);
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  rt.profile = target;
+  rt.clearing_cloud_data = true;
+  rt.last_error_override.clear();
+  const uint64_t gen = ++rt.generation;
+  NotifyObservers(target);
+
   BrowseokayAccountService::GetInstance()->GetBearerToken(
-      resolved, base::BindOnce(&BrowseokaySyncService::DoClearWithToken,
-                               weak_factory_.GetWeakPtr(),
-                               resolved->GetWeakPtr(), rt.generation));
+      target, base::BindOnce(&BrowseokaySyncService::DoClearWithToken,
+                             weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                             gen));
 }
 
 void BrowseokaySyncService::DoClearWithToken(base::WeakPtr<Profile> profile,
                                              uint64_t generation,
                                              std::string token) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (!profile) {
     return;
   }
-  Profile* resolved = profile->GetOriginalProfile();
-  if (IsStaleGeneration(resolved, generation)) {
+  Profile* target = profile->GetOriginalProfile();
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty() || runtime_by_profile_[pid].generation != generation) {
     return;
   }
   if (token.empty()) {
-    FinishWithError(resolved, "请先登录 Browseokay 账号");
+    runtime_by_profile_[pid].clearing_cloud_data = false;
+    runtime_by_profile_[pid].last_error_override = "请重新登录后再清除云端数据";
+    NotifyObservers(target);
     return;
   }
-  auto factory = UrlLoaderFactoryFor(resolved);
+  auto factory = target->GetDefaultStoragePartition()
+                     ? target->GetDefaultStoragePartition()
+                           ->GetURLLoaderFactoryForBrowserProcess()
+                     : nullptr;
   if (!factory) {
-    FinishWithError(resolved, "网络服务暂不可用");
+    runtime_by_profile_[pid].clearing_cloud_data = false;
+    runtime_by_profile_[pid].last_error_override = "Network loader unavailable";
+    NotifyObservers(target);
     return;
   }
+
   auto request = std::make_unique<network::ResourceRequest>();
-  request->url = GURL(kSyncApiUrl);
+  request->url = GURL(kSyncResetUrl);
   request->method = "DELETE";
   request->credentials_mode = network::mojom::CredentialsMode::kOmit;
   request->headers.SetHeader("Authorization", "Bearer " + token);
 
   auto loader = network::SimpleURLLoader::Create(std::move(request),
-                                                 kSyncTrafficAnnotation);
-  loader->SetTimeoutDuration(base::Seconds(15));
+                                                 kSyncResetTrafficAnnotation);
+  loader->SetTimeoutDuration(base::Seconds(20));
   auto* raw = loader.get();
   raw->DownloadToString(
       factory.get(),
       base::BindOnce(&BrowseokaySyncService::OnClearResponse,
-                     weak_factory_.GetWeakPtr(), resolved->GetWeakPtr(),
+                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
                      generation, std::move(loader)),
       64 * 1024);
 }
@@ -1103,43 +1116,34 @@ void BrowseokaySyncService::OnClearResponse(
     uint64_t generation,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> body) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (!profile) {
     return;
   }
-  Profile* resolved = profile->GetOriginalProfile();
-  if (IsStaleGeneration(resolved, generation)) {
+  Profile* target = profile->GetOriginalProfile();
+  const std::string pid = ProfileIdFor(target);
+  if (pid.empty() || runtime_by_profile_[pid].generation != generation) {
     return;
   }
-  int http_status = 0;
-  ExtractHttpStatus(loader.get(), &http_status);
-  if (!body || http_status != net::HTTP_OK) {
-    FinishWithError(resolved, "清除云端数据失败");
-    return;
-  }
-  std::optional<base::Value> parsed =
-      base::JSONReader::Read(*body, base::JSON_PARSE_RFC);
-  if (!parsed || !parsed->is_dict() ||
-      parsed->GetDict().FindInt("code").value_or(-1) != 0) {
-    FinishWithError(resolved, "清除云端数据失败");
-    return;
-  }
-  runtime_by_profile_[ProfileIdFor(resolved)].syncing = false;
-  WriteStringPref(resolved, kSyncLastSyncedAtPref, "");
-  WriteStringPref(resolved, kSyncLastErrorPref, "");
-  WriteStringPref(resolved, kSyncCountsJsonPref, "{}");
-  NotifyObservers(resolved);
-}
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  rt.clearing_cloud_data = false;
 
-void BrowseokaySyncService::FinishWithError(Profile* profile,
-                                            const std::string& error) {
-  Profile* resolved = ResolveTargetProfile(profile);
-  if (!resolved) {
+  const int code = loader->ResponseInfo() && loader->ResponseInfo()->headers
+                       ? loader->ResponseInfo()->headers->response_code()
+                       : 0;
+  if (!body || code >= 400) {
+    rt.last_error_override =
+        base::StringPrintf("清除云端数据失败 (HTTP %d)", code);
+    NotifyObservers(target);
     return;
   }
-  runtime_by_profile_[ProfileIdFor(resolved)].syncing = false;
-  WriteStringPref(resolved, kSyncLastErrorPref, error);
-  NotifyObservers(resolved);
+
+  rt.last_error_override.clear();
+  rt.per_type_counts.clear();
+  rt.counts = SyncCounts{};
+  if (syncer::SyncService* sync = SyncServiceFactory::GetForProfile(target)) {
+    sync->ResetSyncDataForCustomAuth();
+  }
+  NotifyObservers(target);
 }
 
 }  // namespace browseokay

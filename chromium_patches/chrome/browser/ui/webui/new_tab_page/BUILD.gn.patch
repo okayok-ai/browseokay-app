@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/webui/new_tab_page/BUILD.gn b/chrome/browser/ui/webui/new_tab_page/BUILD.gn
+index 2de4e00261631..7fb77b3cee11a 100644
+--- a/chrome/browser/ui/webui/new_tab_page/BUILD.gn
++++ b/chrome/browser/ui/webui/new_tab_page/BUILD.gn
+@@ -187,8 +187,15 @@ source_set("impl") {
+   ]
+ 
+   if (!is_android) {
++    sources += [
++      "browseokay_ntp_handler.cc",
++      "browseokay_ntp_handler.h",
++    ]
+     deps += [
++      "//chrome/browser/browseokay",
++      "//chrome/browser/tab_list",
+       "//chrome/browser/ui:browser_window_header",
++      "//chrome/browser/ui/customize_chrome",
+       "//chrome/browser/ui/user_education",
+       "//chrome/browser/ui/views/new_tab_footer",
+       "//chrome/browser/ui/views/side_panel",

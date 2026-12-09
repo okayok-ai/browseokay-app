@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/resources/new_tab_page/new_tab_page.gni b/chrome/browser/resources/new_tab_page/new_tab_page.gni
+index 60311bea0d2c9..159c97c867803 100644
+--- a/chrome/browser/resources/new_tab_page/new_tab_page.gni
++++ b/chrome/browser/resources/new_tab_page/new_tab_page.gni
+@@ -10,6 +10,9 @@ import("./ntp_promo/ntp_promo.gni")
+ # List of files that don't need to be passed to html_to_wrapper().
+ all_ts_files = [
+                  "background_manager.ts",
++                 "browseokay_ntp_shared.ts",
++                 "browseokay_sites_grid.html.ts",
++                 "browseokay_sites_grid.ts",
+                  "customize_buttons_proxy.ts",
+                  "customize_dialog_types.ts",
+                  "i18n_setup.ts",
+@@ -43,6 +46,7 @@ all_web_component_files = [
+ all_css_files =
+     [
+       "app.css",
++      "browseokay_sites_grid.css",
+       "doodle_share_dialog.css",
+       "iframe.css",
+       "lens_form.css",

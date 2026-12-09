@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/import_data_handler.h b/chrome/browser/ui/webui/settings/import_data_handler.h
-index 89cd5efda8587..56baca2d0abda 100644
+index 89cd5efda8587..144bc1cac85de 100644
 --- a/chrome/browser/ui/webui/settings/import_data_handler.h
 +++ b/chrome/browser/ui/webui/settings/import_data_handler.h
 @@ -10,6 +10,9 @@
@@ -23,7 +23,7 @@ index 89cd5efda8587..56baca2d0abda 100644
   public:
    ImportDataHandler();
  
-@@ -53,6 +58,23 @@ class ImportDataHandler : public SettingsPageUIHandler,
+@@ -53,6 +58,25 @@ class ImportDataHandler : public SettingsPageUIHandler,
    // dialog to choose the bookmarks HTML file.
    void HandleImportFromBookmarksFile(const base::ListValue& args);
  
@@ -36,6 +36,8 @@ index 89cd5efda8587..56baca2d0abda 100644
 +  void HandleGetBrowseokaySyncState(const base::ListValue& args);
 +  void HandleSetBrowseokaySyncTypeEnabled(const base::ListValue& args);
 +  void HandleTriggerBrowseokaySyncNow(const base::ListValue& args);
++  void HandleSetBrowseokaySyncPassphrase(const base::ListValue& args);
++  void HandleEnterBrowseokaySyncPassphrase(const base::ListValue& args);
 +  void HandleClearBrowseokayCloudSyncData(const base::ListValue& args);
 +
 +  // browseokay::BrowseokayAccountService::Observer:
@@ -47,7 +49,7 @@ index 89cd5efda8587..56baca2d0abda 100644
    void SendBrowserProfileData(const std::string& callback_id);
  
    // importer::ImporterProgressObserver:
-@@ -74,6 +96,12 @@ class ImportDataHandler : public SettingsPageUIHandler,
+@@ -74,6 +98,12 @@ class ImportDataHandler : public SettingsPageUIHandler,
    bool import_did_succeed_{false};
    bool importer_list_loaded_{false};
  

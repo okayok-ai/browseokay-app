@@ -3,6 +3,20 @@
 
 assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
 
+source_set("sync_auth_provider") {
+  sources = [
+    "sync/browseokay_sync_auth_provider.cc",
+    "sync/browseokay_sync_auth_provider.h",
+  ]
+
+  deps = [
+    "//base",
+    "//components/signin/public/identity_manager",
+    "//components/sync/service",
+    "//google_apis",
+  ]
+}
+
 source_set("browseokay") {
   sources = [
     "account/browseokay_account_service.cc",
@@ -30,6 +44,8 @@ source_set("browseokay") {
     "update/update_check.mm",
     "handoff/user_control_tracker.cc",
     "handoff/user_control_tracker.h",
+    "harness/browseokay_harness_manager.cc",
+    "harness/browseokay_harness_manager.h",
     "migration/browser_data_migrator.h",
     "migration/browser_data_migrator.mm",
     "snapshot/snapshot_builder.cc",
@@ -41,6 +57,12 @@ source_set("browseokay") {
     "space/space_session_keys.h",
     "sync/browseokay_sync_service.cc",
     "sync/browseokay_sync_service.h",
+    "totp/browseokay_totp_service.cc",
+    "totp/browseokay_totp_service.h",
+    "totp/totp_autofill_helper.cc",
+    "totp/totp_autofill_helper.h",
+    "totp/totp_crypto.cc",
+    "totp/totp_crypto.h",
     "ui/ego_task_icons.cc",
     "ui/ego_task_icons.h",
     "ui/migrate_dialog.h",
@@ -62,16 +84,19 @@ source_set("browseokay") {
   ]
 
   deps = [
+    ":sync_auth_provider",
     "//base",
     "//cc/paint",
     "//chrome/app:generated_resources",
     "//chrome/browser:browser_process",
+    "//chrome/browser/sync",
     "//chrome/browser/ui/dialogs:browser_dialogs",
     "//chrome/common",
     "//components/pref_registry",
     "//components/prefs",
     "//chrome/browser/bookmarks",
     "//chrome/browser/history",
+    "//chrome/browser/infobars",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/reading_list",
     "//chrome/browser/resources/browseokay_spaces:resources",
@@ -81,10 +106,12 @@ source_set("browseokay") {
     "//chrome/browser/ui/browser_window:create_browser_window",
     "//chrome/browser/ui/navigator",
     "//chrome/browser/ui/tabs:tab_strip",
-    "//chrome/browser/ui/webui",
+    "//chrome/browser/ui/webui:webui_util",
     "//components/bookmarks/browser",
     "//components/download/public/common:public",
     "//components/history/core/browser",
+    "//components/infobars/content",
+    "//components/infobars/core",
     "//components/keyed_service/core",
     "//components/optimization_guide/content/browser",
     "//components/optimization_guide/proto:optimization_guide_proto",
@@ -93,7 +120,13 @@ source_set("browseokay") {
     "//components/permissions",
     "//components/reading_list/core",
     "//components/sessions",
+    "//components/sync/base",
+    "//components/sync/model",
+    "//components/sync/service",
+    "//components/vector_icons",
     "//components/version_info",
+    "//third_party/boringssl",
+    "//google_apis",
     "//components/viz/common",
     "//content/public/browser",
     "//extensions/browser",
@@ -121,10 +154,16 @@ source_set("browseokay") {
   ]
 
   if (is_mac) {
+    sources += [
+      "totp/totp_mac.h",
+      "totp/totp_mac.mm",
+    ]
     frameworks = [
       "AppKit.framework",
       "Foundation.framework",
+      "LocalAuthentication.framework",
       "Security.framework",
+      "Vision.framework",
     ]
   }
 }

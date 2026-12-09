@@ -1,0 +1,196 @@
+diff --git a/chrome/browser/resources/settings/ai_page/ai_page.ts b/chrome/browser/resources/settings/ai_page/ai_page.ts
+index 3d1d0e1ce1caa..fbbec91df3b42 100644
+--- a/chrome/browser/resources/settings/ai_page/ai_page.ts
++++ b/chrome/browser/resources/settings/ai_page/ai_page.ts
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
+ import '../controls/settings_toggle_button.js';
+ import '../icons.html.js';
+@@ -16,9 +17,35 @@ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
+ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
+ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
+ import {assert, assertNotReached} from 'chrome://resources/js/assert.js';
++import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
++interface BrowseokayAiModel {
++  id: string;
++  capability: string;
++  runtime: string;
++  provider: string;
++  name: string;
++  description?: string;
++  creditsCost: number;
++  default?: boolean;
++}
++
++interface BrowseokayLocalModelStatus {
++  installed: boolean;
++  filesPresent: number;
++  totalBytes: number;
++  path: string;
++}
++
++interface BrowseokayAiState {
++  offline: boolean;
++  models: BrowseokayAiModel[];
++  selected: Record<string, string>;
++  localModel: BrowseokayLocalModelStatus;
++}
++
+ import type {SettingsToggleButtonElement} from '../controls/settings_toggle_button.js';
+ import {loadTimeData} from '../i18n_setup.js';
+ import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
+@@ -63,6 +90,9 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+       showGoogleSearchAiModeWorkspaceControl_: {type: Boolean},
+       showDictationControl_: {type: Boolean},
+       historySearchPref_: {type: Object},
++      aiState_: {type: Object},
++      localActionBusy_: {type: Boolean},
++      statusBanner_: {type: String},
+       // <if expr="_google_chrome">
+       showOnDeviceAiSettings_: {type: Boolean},
+       onDeviceAiPref_: {type: Object},
+@@ -90,6 +120,9 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+       loadTimeData.getBoolean('showGoogleSearchAiModeWorkspaceControl');
+   protected accessor showDictationControl_: boolean =
+       loadTimeData.getBoolean('showDictationControl');
++  protected accessor aiState_: BrowseokayAiState|null = null;
++  protected accessor localActionBusy_: boolean = false;
++  protected accessor statusBanner_: string = '';
+   // <if expr="_google_chrome">
+   protected accessor showOnDeviceAiSettings_: boolean =
+       loadTimeData.getBoolean('showOnDeviceAiSettings');
+@@ -114,6 +147,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+     this.mirrorPref(
+         SettingsAiPageFeaturePrefName.HISTORY_SEARCH, 'historySearchPref_');
+     this.maybeLogVisibilityMetrics_();
++    this.refreshBrowseokayAiState_();
+     // <if expr="_google_chrome">
+     const setOnDeviceAiPref = (onDeviceAiEnabled: OnDeviceAiEnabled) =>
+         this.setOnDeviceAiPref_(onDeviceAiEnabled);
+@@ -389,6 +423,119 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+         `Failed to find associated control for child '${childViewId}'`);
+     return control;
+   }
++
++  protected async refreshBrowseokayAiState_() {
++    try {
++      const state =
++          await sendWithPromise<BrowseokayAiState>('getBrowseokayAiState');
++      this.aiState_ = state;
++      this.statusBanner_ = state.offline ?
++          '当前无法连接 api.browseokay.okayok.ai，已显示本地离线可用模型。' :
++          '';
++    } catch (_) {
++      this.statusBanner_ = '加载 Browseokay AI 模型目录失败。';
++    }
++  }
++
++  protected getModelsFor_(capability: string): BrowseokayAiModel[] {
++    if (!this.aiState_ || !Array.isArray(this.aiState_.models)) {
++      return [];
++    }
++    return this.aiState_.models.filter(m => m.capability === capability);
++  }
++
++  protected getSelectedModel_(capability: string): string {
++    if (!this.aiState_ || !this.aiState_.selected) {
++      return capability === 'asr' ? 'local:sensevoice-int8' : '';
++    }
++    const v = this.aiState_.selected[capability] || '';
++    if (!v && capability === 'asr') {
++      return 'local:sensevoice-int8';
++    }
++    return v;
++  }
++
++  protected formatModelOption_(m: BrowseokayAiModel): string {
++    if (m.runtime === 'local') {
++      return `本地模型 · ${m.name}（免费离线）`;
++    }
++    const costLabel =
++        m.creditsCost > 0 ? `（${m.creditsCost} 积分/次）` : '';
++    return `云端模型 · ${m.name}${costLabel}`;
++  }
++
++  protected getLocalModelSublabel_(): string {
++    const lm = this.aiState_?.localModel;
++    if (!lm) {
++      return '正在检查本地模型状态…';
++    }
++    const mb = (lm.totalBytes / (1024 * 1024)).toFixed(1);
++    if (lm.installed) {
++      return `已就绪 · ${mb} MB（3/3 文件已通过 SHA-256 校验）`;
++    }
++    if (lm.filesPresent > 0) {
++      return `部分文件存在（${lm.filesPresent}/3 · ${mb} MB），点击下载补全并校验`;
++    }
++    return '尚未下载（约 229 MB，开启实时字幕或语音搜索时会自动下载，也可在此预下载）';
++  }
++
++  private async saveModelSelection_(capability: string, event: Event) {
++    const select = event.target as HTMLSelectElement;
++    const value = select.value;
++    try {
++      await sendWithPromise('setBrowseokayAiModel', capability, value);
++      if (this.aiState_) {
++        this.aiState_ = {
++          ...this.aiState_,
++          selected: {...this.aiState_.selected, [capability]: value},
++        };
++      }
++      this.statusBanner_ = '模型设置已保存。';
++    } catch (_) {
++      this.statusBanner_ = '保存模型设置失败。';
++    }
++  }
++
++  protected onAsrModelChange_(e: Event) {
++    this.saveModelSelection_('asr', e);
++  }
++
++  protected onTranslateModelChange_(e: Event) {
++    this.saveModelSelection_('translate', e);
++  }
++
++  protected onVisionModelChange_(e: Event) {
++    this.saveModelSelection_('vision', e);
++  }
++
++  protected onChatModelChange_(e: Event) {
++    this.saveModelSelection_('chat', e);
++  }
++
++  protected async onDownloadLocalModelClick_() {
++    this.localActionBusy_ = true;
++    try {
++      await sendWithPromise('downloadLocalAsrModel');
++      this.statusBanner_ =
++          '已启动本地 SenseVoice-Small (INT8) 下载与 SHA-256 校验，稍后重新进入此页查看就绪状态。';
++    } finally {
++      this.localActionBusy_ = false;
++    }
++  }
++
++  protected async onDeleteLocalModelClick_() {
++    this.localActionBusy_ = true;
++    try {
++      const localModel = await sendWithPromise<BrowseokayLocalModelStatus>(
++          'deleteLocalAsrModel');
++      if (this.aiState_) {
++        this.aiState_ = {...this.aiState_, localModel};
++      }
++      this.statusBanner_ = '本地语音模型缓存已清理。';
++    } finally {
++      this.localActionBusy_ = false;
++    }
++  }
+ }
+ 
+ declare global {

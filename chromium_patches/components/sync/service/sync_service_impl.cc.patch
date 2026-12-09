@@ -1,0 +1,81 @@
+diff --git a/components/sync/service/sync_service_impl.cc b/components/sync/service/sync_service_impl.cc
+index d37ce22f7d962..a2a04371ebf27 100644
+--- a/components/sync/service/sync_service_impl.cc
++++ b/components/sync/service/sync_service_impl.cc
+@@ -204,7 +204,7 @@ void MaybeClearAccountKeyedPreferences(
+     const signin::AccountsInCookieJarInfo& accounts_in_cookie_jar_info,
+     SyncUserSettingsImpl& user_settings) {
+ #if !BUILDFLAG(IS_IOS) && !BUILDFLAG(IS_ANDROID)
+-  if (accounts_in_cookie_jar_info.AreAccountsFresh()) {
++  if (identity_manager && accounts_in_cookie_jar_info.AreAccountsFresh()) {
+     // Clear settings for accounts no longer in the cookie jar. On Android
+     // and iOS this is done when the account is removed from the OS instead.
+     std::vector<GaiaId> gaia_ids =
+@@ -227,13 +227,15 @@ SyncServiceImpl::SyncServiceImpl(InitParams init_params)
+           std::move(init_params.create_http_post_provider_factory)),
+       os_crypt_async_(init_params.os_crypt_async),
+       sync_prefs_(sync_client_->GetPrefService()),
+-      identity_manager_(sync_prefs_.IsLocalSyncEnabled()
++      identity_manager_(sync_prefs_.IsLocalSyncEnabled() ||
++                                init_params.custom_auth_provider
+                             ? nullptr
+                             : sync_client_->GetIdentityManager()),
+       auth_manager_(std::make_unique<SyncAuthManager>(
+           identity_manager_,
+           /*delegate=*/this,
+-          init_params.account_managed_status_finder_timeout)),
++          init_params.account_managed_status_finder_timeout,
++          std::move(init_params.custom_auth_provider))),
+       channel_(init_params.channel),
+       debug_identifier_(std::move(init_params.debug_identifier)),
+       sync_service_url_(
+@@ -244,7 +246,8 @@ SyncServiceImpl::SyncServiceImpl(InitParams init_params)
+           std::move(init_params.network_connection_tracker)) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   DCHECK(sync_client_);
+-  DCHECK(IsLocalSyncEnabled() || identity_manager_ != nullptr);
++  DCHECK(IsLocalSyncEnabled() || identity_manager_ != nullptr ||
++         auth_manager_->UsesCustomAuthProvider());
+   CHECK(os_crypt_async_);
+ 
+   // If Sync is disabled via command line flag, then SyncServiceImpl
+@@ -431,9 +434,11 @@ void SyncServiceImpl::Initialize(DataTypeController::TypeVector controllers) {
+       std::make_unique<LocalDataMigrationItemQueue>(this,
+                                                     data_type_manager_.get());
+ 
+-  device_statistics_scheduler_ = std::make_unique<DeviceStatisticsScheduler>(
+-      /*delegate=*/this, sync_client_->GetPrefService(),
+-      sync_client_->GetIdentityManager(), sync_service_url_);
++  if (identity_manager_) {
++    device_statistics_scheduler_ = std::make_unique<DeviceStatisticsScheduler>(
++        /*delegate=*/this, sync_client_->GetPrefService(),
++        sync_client_->GetIdentityManager(), sync_service_url_);
++  }
+ }
+ 
+ void SyncServiceImpl::StartSyncingWithServer() {
+@@ -1208,7 +1213,7 @@ void SyncServiceImpl::OnActionableProtocolError(
+       // TODO(crbug.com/40066949): Simplify once kSync becomes unreachable or is
+       // deleted from the codebase. See ConsentLevel::kSync documentation for
+       // details.
+-      if (!IsLocalSyncEnabled() &&
++      if (!IsLocalSyncEnabled() && identity_manager_ &&
+           identity_manager_->HasPrimaryAccount(signin::ConsentLevel::kSync)) {
+         signin::PrimaryAccountMutator* account_mutator =
+             identity_manager_->GetPrimaryAccountMutator();
+@@ -2253,6 +2258,15 @@ void SyncServiceImpl::SendExplicitPassphraseToPlatformClient() {
+       weak_factory_.GetWeakPtr()));
+ }
+ 
++void SyncServiceImpl::ResetSyncDataForCustomAuth() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  StopAndClear(ResetEngineReason::kResetLocalData);
++  if (IsSignedIn() && HasSyncConsent()) {
++    user_settings_->SetInitialSyncFeatureSetupComplete();
++  }
++  NotifyObservers();
++}
++
+ void SyncServiceImpl::SendExplicitPassphraseToPlatformClientImpl() {
+ #if BUILDFLAG(IS_ANDROID)
+   CHECK(engine_ && engine_->IsInitialized());

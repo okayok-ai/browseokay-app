@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/resources/side_panel/customize_chrome/appearance.css b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
+index 4ba6e885993a5..946015a00d64c 100644
+--- a/chrome/browser/resources/side_panel/customize_chrome/appearance.css
++++ b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
+@@ -12,18 +12,16 @@
+  * #css_wrapper_metadata_end */
+ 
+ #themeSnapshot {
+-  display: block;
++  display: none;
+ }
+ 
+ #themeSnapshot:focus {
+   outline: none;
+ }
+ 
+-#editButtonsContainer {
+-  display: flex;
+-  gap: 8px;
+-  margin: 0 16px 16px;
+-  width: calc(100% - 32px);
++#editButtonsContainer,
++#editButtonsContainer + .sp-hr {
++  display: none;
+ }
+ 
+ #thirdPartyManageLinkButton {

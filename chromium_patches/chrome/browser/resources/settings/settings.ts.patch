@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/resources/settings/settings.ts b/chrome/browser/resources/settings/settings.ts
+index 9c917126cce2f..763efb26a671d 100644
+--- a/chrome/browser/resources/settings/settings.ts
++++ b/chrome/browser/resources/settings/settings.ts
+@@ -72,6 +72,7 @@ export type {AppearanceBrowserProxy} from './appearance_page/appearance_browser_
+ export {SettingsAppearancePageElement, SystemTheme} from './appearance_page/appearance_page.js';
+ export {SettingsAppearancePageIndexElement} from './appearance_page/appearance_page_index.js';
+ export {HomeUrlInputElement} from './appearance_page/home_url_input.js';
++export {SettingsAuthenticatorPageElement} from './authenticator_page/authenticator_page.js';
+ export {SettingsAutofillAiEntriesListElement} from './autofill_page/autofill_ai_entries_list.js';
+ export {SettingsAutofillPageElement} from './autofill_page/autofill_page.js';
+ export {SettingsAutofillPageIndexElement} from './autofill_page/autofill_page_index.js';

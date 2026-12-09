@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/ui/browser_window/public/browser_window_features.h b/chrome/browser/ui/browser_window/public/browser_window_features.h
+index 51a4352ef2907..ec81058962656 100644
+--- a/chrome/browser/ui/browser_window/public/browser_window_features.h
++++ b/chrome/browser/ui/browser_window/public/browser_window_features.h
+@@ -62,6 +62,7 @@ class BrowserWindowInterface;
+ class BrowserWindowModalDialogDelegate;
+ class BrowserWindowThemeObserver;
+ class BrowserWindowZoomObserver;
++class BrowseokayAiSidePanelCoordinator;
+ class CallToActionLock;
+ class ChromeLabsCoordinator;
+ class ColorProviderBrowserHelper;
+@@ -324,6 +325,8 @@ class BrowserWindowFeatures {
+   std::unique_ptr<BookmarksServiceFeature> bookmarks_service_feature_;
+   std::unique_ptr<BookmarksSidePanelCoordinator>
+       bookmarks_side_panel_coordinator_;
++  std::unique_ptr<BrowseokayAiSidePanelCoordinator>
++      browseokay_ai_side_panel_coordinator_;
+ 
+   // Listens for browser-related breadcrumb events to be added to crash reports.
+   std::unique_ptr<BreadcrumbManagerBrowserAgent>

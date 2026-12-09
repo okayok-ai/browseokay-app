@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/people_page/account_page.html.ts b/chrome/browser/resources/settings/people_page/account_page.html.ts
-index 5891f293cdc27..11bfe09f3b301 100644
+index 5891f293cdc27..214f54cf5f885 100644
 --- a/chrome/browser/resources/settings/people_page/account_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/account_page.html.ts
 @@ -4,7 +4,9 @@
@@ -12,7 +12,7 @@ index 5891f293cdc27..11bfe09f3b301 100644
  
  import type {SettingsAccountPageElement} from './account_page.js';
  
-@@ -13,6 +15,207 @@ export function getHtml(this: SettingsAccountPageElement) {
+@@ -13,6 +15,321 @@ export function getHtml(this: SettingsAccountPageElement) {
  <settings-subpage page-title="$i18n{accountPageTitle}"
      route-path="${this.routePath}">
  
@@ -156,6 +156,48 @@ index 5891f293cdc27..11bfe09f3b301 100644
 +            aria-labelledby="boExtensionsLabel">
 +        </cr-toggle>
 +      </div>
++
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boPasswordsLabel">密码</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.passwordsEnabled}">
++            仅保存在此设备上
++          </div>
++          <div class="cr-secondary-text"
++              ?hidden="${!this.browseokaySync_.passwordsEnabled ||
++                  !this.browseokaySync_.counts.passwords}">
++            已加密同步 ${this.browseokaySync_.counts.passwords} 条密码
++          </div>
++        </div>
++        <cr-toggle id="boPasswordsToggle"
++            .checked="${this.browseokaySync_.passwordsEnabled}"
++            data-type="passwords"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boPasswordsLabel">
++        </cr-toggle>
++      </div>
++
++      <div class="list-item">
++        <div class="cr-padded-text">
++          <div id="boAutofillLabel">地址、表单与自动填充</div>
++          <div class="cr-secondary-text"
++              ?hidden="${this.browseokaySync_.autofillEnabled}">
++            仅保存在此设备上
++          </div>
++          <div class="cr-secondary-text"
++              ?hidden="${!this.browseokaySync_.autofillEnabled ||
++                  !this.browseokaySync_.counts.autofill}">
++            已同步 ${this.browseokaySync_.counts.autofill} 条自动填充信息
++          </div>
++        </div>
++        <cr-toggle id="boAutofillToggle"
++            .checked="${this.browseokaySync_.autofillEnabled}"
++            data-type="autofill"
++            @change="${this.onBrowseokaySyncToggleChange_}"
++            aria-labelledby="boAutofillLabel">
++        </cr-toggle>
++      </div>
 +    </div>
 +
 +    <div id="sync-section">
@@ -188,18 +230,90 @@ index 5891f293cdc27..11bfe09f3b301 100644
 +            @click="${this.onManageBrowseokayAccountClick_}" external>
 +        </cr-link-row>
 +
++        <cr-link-row id="browseokay-credits-usage" class="hr"
++            label="AI 用量与账单"
++            sub-label="查看 AI 积分余额、消费趋势与充值记录"
++            @click="${this.onBrowseokayCreditsClick_}" external>
++        </cr-link-row>
++
 +        <cr-expand-button id="boEncryptionExpand"
 +            ?expanded="${this.encryptionExpanded_}"
 +            @expanded-changed="${this.onEncryptionExpandedChanged_}"
 +            class="hr">
 +          加密与云端存储
 +          <div class="secondary">
-+            您的同步数据通过 HTTPS 加密传输并按 Browseokay 账号隔离保存
++            ${this.getEncryptionSummary_()}
 +          </div>
 +        </cr-expand-button>
 +
 +        <cr-collapse id="encryptionCollapse"
 +            ?opened="${this.encryptionExpanded_}">
++          ${this.browseokaySync_.passphraseRequired ? html`
++            <div class="bo-passphrase-box">
++              <div class="bo-passphrase-title">输入自定义同步口令以解锁数据</div>
++              <div class="cr-secondary-text">
++                检测到您的云端数据使用了自定义口令加密，输入后即可恢复多设备同步。
++              </div>
++              <div class="bo-passphrase-inputs">
++                <cr-input id="boUnlockPassphraseInput"
++                    type="password"
++                    label="同步口令"
++                    .value="${this.passphraseInput_}"
++                    @value-changed="${this.onPassphraseValueChanged_}"
++                    ?invalid="${!!this.passphraseError_}"
++                    .errorMessage="${this.passphraseError_}">
++                </cr-input>
++                <cr-button class="action-button"
++                    id="boUnlockPassphraseBtn"
++                    @click="${this.onUnlockPassphraseClick_}">
++                  解锁同步数据
++                </cr-button>
++              </div>
++            </div>
++          ` : ''}
++
++          ${!this.browseokaySync_.usingCustomPassphrase &&
++              !this.browseokaySync_.passphraseRequired ? html`
++            <div class="cr-row first bo-clear-cloud-row">
++              <div class="cr-secondary-text flex">
++                可选升级：使用您自己保管的自定义口令对所有同步数据进行全量端到端加密（服务器无法解密）。注意：忘记口令后只能清除云端数据重新同步。
++              </div>
++              <cr-button id="bo-toggle-passphrase-btn"
++                  @click="${this.onShowPassphraseSetupClick_}">
++                ${this.showingPassphraseSetup_ ? '取消' : '设置同步口令'}
++              </cr-button>
++            </div>
++            ${this.showingPassphraseSetup_ ? html`
++              <div class="bo-passphrase-box">
++                <div class="bo-passphrase-inputs">
++                  <cr-input id="boNewPassphraseInput"
++                      type="password"
++                      label="设置自定义口令（至少 6 位）"
++                      .value="${this.passphraseInput_}"
++                      @value-changed="${this.onPassphraseValueChanged_}">
++                  </cr-input>
++                  <cr-input id="boConfirmPassphraseInput"
++                      type="password"
++                      label="确认自定义口令"
++                      .value="${this.passphraseConfirmInput_}"
++                      @value-changed="${this.onPassphraseConfirmValueChanged_}"
++                      ?invalid="${!!this.passphraseError_}"
++                      .errorMessage="${this.passphraseError_}">
++                  </cr-input>
++                  <cr-button class="action-button"
++                      id="boSavePassphraseBtn"
++                      @click="${this.onSaveCustomPassphraseClick_}">
++                    启用口令加密
++                  </cr-button>
++                </div>
++              </div>
++            ` : ''}
++          ` : ''}
++
++          ${this.passphraseSuccess_ ? html`
++            <div class="bo-passphrase-success">${this.passphraseSuccess_}</div>
++          ` : ''}
++
 +          <div class="cr-row first bo-clear-cloud-row">
 +            <div class="cr-secondary-text flex">
 +              如需从云端移除所有已同步的浏览数据（不影响本机数据），可在此清除云端副本。
@@ -220,7 +334,7 @@ index 5891f293cdc27..11bfe09f3b301 100644
    ${this.shouldShowPageContents_() ? html`
      <!-- Account card -->
      <settings-sync-account-control embedded-in-subpage
-@@ -46,13 +249,11 @@ export function getHtml(this: SettingsAccountPageElement) {
+@@ -46,13 +363,11 @@ export function getHtml(this: SettingsAccountPageElement) {
              ?hidden="${!!this.syncStatus_?.hasError}" external>
          </cr-link-row>
  
@@ -239,7 +353,7 @@ index 5891f293cdc27..11bfe09f3b301 100644
  
          <!-- Control how browsing history is used -->
          ${!this.isEeaChoiceCountry_ ? html`
-@@ -118,6 +319,7 @@ export function getHtml(this: SettingsAccountPageElement) {
+@@ -118,6 +433,7 @@ export function getHtml(this: SettingsAccountPageElement) {
        </div>
      </div>
    ` : ''}

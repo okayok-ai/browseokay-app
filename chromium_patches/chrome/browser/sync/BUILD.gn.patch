@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/sync/BUILD.gn b/chrome/browser/sync/BUILD.gn
+index 619487052fb20..eaecf8bea04b7 100644
+--- a/chrome/browser/sync/BUILD.gn
++++ b/chrome/browser/sync/BUILD.gn
+@@ -121,6 +121,7 @@ source_set("sync") {
+     # TODO(crbug.com/374910357): Investigate for a better dependency injection.
+     "//chrome/browser/account_settings",
+     "//chrome/browser/autofill",
++    "//chrome/browser/browseokay:sync_auth_provider",
+     "//chrome/browser/desktop_to_mobile_promos:utils",
+     "//chrome/browser/favicon",
+     "//chrome/browser/prefs:util",

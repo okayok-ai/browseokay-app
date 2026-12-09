@@ -72,6 +72,22 @@ inline constexpr char kClosedSpacesPref[] = "browseokay.closed_spaces";
 inline constexpr char kSpaceOrderPref[] = "browseokay.space_order";
 inline constexpr char kAiAsrModelPref[] = "browseokay.ai.asr_model";
 inline constexpr char kAiTranslateModelPref[] = "browseokay.ai.translate_model";
+inline constexpr char kAiVisionModelPref[] = "browseokay.ai.vision_model";
+inline constexpr char kAiChatModelPref[] = "browseokay.ai.chat_model";
+inline constexpr char kTotpRequireTouchIdPref[] =
+    "browseokay.totp.require_touch_id";
+inline constexpr char kNtpWallpaperJsonPref[] = "browseokay.ntp.wallpaper_json";
+inline constexpr char kNtpDimPref[] = "browseokay.ntp.dim";
+inline constexpr char kNtpBlurPref[] = "browseokay.ntp.blur";
+inline constexpr char kNtpMinimalModePref[] = "browseokay.ntp.minimal_mode";
+inline constexpr char kNtpShowClockPref[] = "browseokay.ntp.show_clock";
+inline constexpr char kNtpDailyWallpaperPref[] =
+    "browseokay.ntp.daily_wallpaper";
+inline constexpr char kNtpDailyLastDatePref[] = "browseokay.ntp.daily_last_date";
+inline constexpr char kNtpConfigJsonPref[] = "browseokay.ntp.config_json";
+inline constexpr char kNtpSitesJsonPref[] = "browseokay.ntp.sites_json";
+inline constexpr char kNtpPendingActionJsonPref[] =
+    "browseokay.ntp.pending_action_json";
 
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry);
 void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
