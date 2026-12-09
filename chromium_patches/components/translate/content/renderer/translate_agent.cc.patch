@@ -1,0 +1,19 @@
+diff --git a/components/translate/content/renderer/translate_agent.cc b/components/translate/content/renderer/translate_agent.cc
+index a5f6b536a899f..0b51e01972e50 100644
+--- a/components/translate/content/renderer/translate_agent.cc
++++ b/components/translate/content/renderer/translate_agent.cc
+@@ -526,6 +526,14 @@ void TranslateAgent::TranslateFrame(const std::string& translate_script,
+       return;
+     }
+     DCHECK(IsTranslateLibAvailable());
++  } else if (translate_script.starts_with("/*BO_AUTH*/")) {
++    size_t nl = translate_script.find('\n');
++    if (nl != std::string::npos) {
++      ExecuteScript(translate_script.substr(0, nl));
++      if (!weak_this) {
++        return;
++      }
++    }
+   }
+   if (!weak_this) {
+     return;

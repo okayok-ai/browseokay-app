@@ -1,0 +1,87 @@
+diff --git a/components/translate/content/browser/content_translate_driver.cc b/components/translate/content/browser/content_translate_driver.cc
+index b824193e93cdd..8741093d6d64f 100644
+--- a/components/translate/content/browser/content_translate_driver.cc
++++ b/components/translate/content/browser/content_translate_driver.cc
+@@ -18,13 +18,16 @@
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/i18n/tag_converters.h"
++#include "base/json/json_writer.h"
+ #include "base/location.h"
+ #include "base/logging.h"
+ #include "base/notreached.h"
+ #include "base/observer_list.h"
++#include "base/strings/strcat.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/supports_user_data.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "base/values.h"
+ #include "components/google/core/common/google_util.h"
+ #include "components/language/core/browser/url_language_histogram.h"
+ #include "components/translate/content/browser/content_record_page_language.h"
+@@ -208,11 +211,49 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
+                                            std::string_view translate_script,
+                                            std::string_view source_lang,
+                                            std::string_view target_lang) {
++  if (auth_token_provider_) {
++    auth_token_provider_.Run(base::BindOnce(
++        &ContentTranslateDriver::TranslatePageWithToken,
++        weak_pointer_factory_.GetWeakPtr(), page_seq_no,
++        std::string(translate_script), std::string(source_lang),
++        std::string(target_lang)));
++    return;
++  }
++  TranslatePageWithToken(page_seq_no, std::string(translate_script),
++                         std::string(source_lang), std::string(target_lang),
++                         std::string());
++}
++
++void ContentTranslateDriver::SetAuthTokenProvider(AuthTokenProvider provider) {
++  auth_token_provider_ = std::move(provider);
++}
++
++void ContentTranslateDriver::SetTranslateModelProvider(
++    TranslateModelProvider provider) {
++  translate_model_provider_ = std::move(provider);
++}
++
++void ContentTranslateDriver::TranslatePageWithToken(int page_seq_no,
++                                                    std::string translate_script,
++                                                    std::string source_lang,
++                                                    std::string target_lang,
++                                                    std::string token) {
+   std::vector<mojom::TranslateAgent*> agents = GetTranslateAgents(page_seq_no);
+   if (agents.empty()) {
+     return;
+   }
+ 
++  std::string token_json =
++      base::WriteJson(base::Value(token)).value_or("\"\"");
++  std::string model =
++      translate_model_provider_ ? translate_model_provider_.Run() : "";
++  std::string model_json =
++      base::WriteJson(base::Value(model)).value_or("\"\"");
++  std::string full_script = base::StrCat(
++      {"/*BO_AUTH*/var __browseokayAuthToken=", token_json,
++       ";var __browseokayTranslateModel=", model_json, ";\n",
++       translate_script});
++
+   // Use a BarrierCallback to aggregate results from all agents and call
+   // OnAllPagesTranslated once all agents have finished translating.
+   auto barrier_callback = base::BarrierCallback<TranslationResult>(
+@@ -238,12 +279,11 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
+ 
+     // TODO(b/527985575): Migrate TranslateFrame to use LanguageTag.
+     agent->TranslateFrame(
+-        std::string(translate_script), std::string(source_lang),
+-        std::string(target_lang),
++        full_script, source_lang, target_lang,
+         mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+             std::move(single_agent_callback),
+-            /*cancelled=*/true, std::string(source_lang),
+-            std::string(target_lang), TranslateErrors::TRANSLATION_ERROR));
++            /*cancelled=*/true, source_lang, target_lang,
++            TranslateErrors::TRANSLATION_ERROR));
+   }
+ }
+ 

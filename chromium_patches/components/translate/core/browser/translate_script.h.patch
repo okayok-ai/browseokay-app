@@ -1,0 +1,32 @@
+diff --git a/components/translate/core/browser/translate_script.h b/components/translate/core/browser/translate_script.h
+index 0ab572edd38f6..0ecb0d7d82447 100644
+--- a/components/translate/core/browser/translate_script.h
++++ b/components/translate/core/browser/translate_script.h
+@@ -46,7 +46,10 @@ class TranslateScript {
+   }
+ 
+   // Clears the translate script, so it will be fetched next time we translate.
+-  void Clear() { data_.clear(); }
++  void Clear() {
++    data_.clear();
++    pending_local_load_ = false;
++  }
+ 
+   // Clears the translate script if the data region has changed.
+   void ClearIfDataRegionChanged(PrefService* prefs);
+@@ -99,9 +102,15 @@ class TranslateScript {
+   // The callback when the script is fetched or a server error occured.
+   void OnScriptFetchComplete(bool success, const std::string& data);
+ 
++  // Completes local embedded script preparation asynchronously.
++  void NotifyLocalLoadComplete();
++
+   // URL fetcher to fetch the translate script.
+   std::unique_ptr<TranslateUrlFetcher> fetcher_;
+ 
++  // True when an async local load notification task is already queued.
++  bool pending_local_load_ = false;
++
+   // The JS injected in the page to do the translation.
+   std::string data_;
+ 

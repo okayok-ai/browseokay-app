@@ -1,0 +1,31 @@
+diff --git a/components/translate/content/browser/content_translate_driver.h b/components/translate/content/browser/content_translate_driver.h
+index d1bff284c2302..d3115f258e30e 100644
+--- a/components/translate/content/browser/content_translate_driver.h
++++ b/components/translate/content/browser/content_translate_driver.h
+@@ -100,6 +100,11 @@ class ContentTranslateDriver : public TranslateDriver,
+                      std::string_view translate_script,
+                      std::string_view source_lang,
+                      std::string_view target_lang) override;
++  using AuthTokenProvider =
++      base::RepeatingCallback<void(base::OnceCallback<void(std::string)>)>;
++  void SetAuthTokenProvider(AuthTokenProvider provider);
++  using TranslateModelProvider = base::RepeatingCallback<std::string()>;
++  void SetTranslateModelProvider(TranslateModelProvider provider);
+   void RevertTranslation(int page_seq_no) override;
+   bool IsIncognito() const override;
+   const std::string& GetContentsMimeType() override;
+@@ -159,6 +164,14 @@ class ContentTranslateDriver : public TranslateDriver,
+   // html translations with reading mode open, both main and side panel agents
+   // will be returned.
+   std::vector<mojom::TranslateAgent*> GetTranslateAgents(int page_seq_no);
++  void TranslatePageWithToken(int page_seq_no,
++                              std::string translate_script,
++                              std::string source_lang,
++                              std::string target_lang,
++                              std::string token);
++
++  AuthTokenProvider auth_token_provider_;
++  TranslateModelProvider translate_model_provider_;
+ 
+   raw_ptr<TranslateManager> translate_manager_ = nullptr;
+ 

@@ -1,0 +1,36 @@
+diff --git a/components/translate/core/browser/translate_language_list.cc b/components/translate/core/browser/translate_language_list.cc
+index a99374b961e85..99fcc42844f79 100644
+--- a/components/translate/core/browser/translate_language_list.cc
++++ b/components/translate/core/browser/translate_language_list.cc
+@@ -281,29 +281,8 @@ void TranslateLanguageList::RequestLanguageList() {
+   }
+ 
+   request_pending_ = false;
+-
+-  if (language_list_fetcher_.get() &&
+-      (language_list_fetcher_->state() == TranslateUrlFetcher::IDLE ||
+-       language_list_fetcher_->state() == TranslateUrlFetcher::FAILED)) {
+-    GURL url = TranslateLanguageUrl();
+-    url = AddHostLocaleToUrl(url);
+-    url = AddApiKeyToUrl(url);
+-
+-    NotifyEvent(__LINE__,
+-                base::StringPrintf("Language list fetch starts (URL: %s)",
+-                                   url.spec().c_str()));
+-
+-    bool result = language_list_fetcher_->Request(
+-        url,
+-        base::BindOnce(&TranslateLanguageList::OnLanguageListFetchComplete,
+-                       base::Unretained(this)),
+-        // Use the strictest mode for request headers, since incognito state is
+-        // not known.
+-        /*is_incognito=*/true);
+-    if (!result) {
+-      NotifyEvent(__LINE__, "Request is omitted due to retry limit");
+-    }
+-  }
++  // Browseokay: our LLM-backed /v1/translate supports the built-in default
++  // language list natively; skip legacy Google /translate_a/l requests.
+ }
+ 
+ void TranslateLanguageList::SetResourceRequestsAllowed(bool allowed) {

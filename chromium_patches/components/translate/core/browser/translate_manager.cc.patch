@@ -1,0 +1,13 @@
+diff --git a/components/translate/core/browser/translate_manager.cc b/components/translate/core/browser/translate_manager.cc
+index e4eb491c4dbc2..f5301e9e28608 100644
+--- a/components/translate/core/browser/translate_manager.cc
++++ b/components/translate/core/browser/translate_manager.cc
+@@ -750,7 +750,7 @@ LanguageState* TranslateManager::GetLanguageState() {
+   return &language_state_;
+ }
+ 
+-bool TranslateManager::ignore_missing_key_for_testing_ = false;
++bool TranslateManager::ignore_missing_key_for_testing_ = true;
+ 
+ // static
+ void TranslateManager::SetIgnoreMissingKeyForTesting(bool ignore) {

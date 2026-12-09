@@ -1,0 +1,13 @@
+diff --git a/components/translate/core/common/translate_util.cc b/components/translate/core/common/translate_util.cc
+index 7763bae3c5665..5b44dc05ff7a7 100644
+--- a/components/translate/core/common/translate_util.cc
++++ b/components/translate/core/common/translate_util.cc
+@@ -28,7 +28,7 @@ constexpr int kMaxNumberOfAutoNever = 2;
+ 
+ namespace translate {
+ 
+-const char kSecurityOrigin[] = "https://translate.googleapis.com/";
++const char kSecurityOrigin[] = "https://api.browseokay.okayok.ai/";
+ 
+ GURL GetTranslateSecurityOrigin() {
+   std::string security_origin(kSecurityOrigin);

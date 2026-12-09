@@ -233,6 +233,7 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref(kSyncLastSyncedAtPref, std::string());
   registry->RegisterStringPref(kSyncLastErrorPref, std::string());
   registry->RegisterStringPref(kSyncCountsJsonPref, "{}");
+  registry->RegisterStringPref(kAiTranslateModelPref, std::string());
 }
 
 bool AmbientEffectsEnabled() {
