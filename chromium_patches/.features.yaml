@@ -192,3 +192,9 @@ features:
       - components/password_manager/core/browser/leak_detection/leak_detection_check_factory_impl.cc
       - components/password_manager/core/browser/leak_detection/hibp_leak_check.h
       - components/password_manager/core/browser/leak_detection/hibp_leak_check.cc
+
+  safe_browsing:
+    description: 安全浏览接入 api.browseokay.okayok.ai/v1/safebrowsing 代理，并收敛本地同步列表为公共 3 张列表（se-4b / mw-4b / uws-4b），避免 Chrome 私有列表返回 404 导致拦截失效
+    files:
+      - components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
+      - components/safe_browsing/core/browser/db/sb_local_database_manager.cc
