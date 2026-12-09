@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/resources/settings/a11y_page/live_translate.html.ts b/chrome/browser/resources/settings/a11y_page/live_translate.html.ts
+index 94859e1cb8d2a..1fe16a96e6973 100644
+--- a/chrome/browser/resources/settings/a11y_page/live_translate.html.ts
++++ b/chrome/browser/resources/settings/a11y_page/live_translate.html.ts
+@@ -14,7 +14,7 @@ export function getHtml(this: SettingsLiveTranslateElement) {
+       pref-key="accessibility.captions.live_translate_enabled"
+       @change="${this.onLiveTranslateEnabledChange_}"
+       label="$i18n{captionsEnableLiveTranslateTitle}"
+-      sub-label="$i18n{captionsEnableLiveTranslateSubtitle}">
++      sub-label="自动翻译实时字幕，由 Browseokay AI 翻译服务提供支持（可在 Browseokay AI 设置中切换模型）。">
+   </settings-toggle-button>
+ </div>
+ <cr-collapse ?opened="${this.isLiveTranslateEnabled_}">

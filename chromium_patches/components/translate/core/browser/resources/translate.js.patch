@@ -1,5 +1,5 @@
 diff --git a/components/translate/core/browser/resources/translate.js b/components/translate/core/browser/resources/translate.js
-index 71381eaec140b..09b5a7755e336 100644
+index 71381eaec140b..50b1f0f03ea17 100644
 --- a/components/translate/core/browser/resources/translate.js
 +++ b/components/translate/core/browser/resources/translate.js
 @@ -1,37 +1,13 @@
@@ -45,7 +45,7 @@ index 71381eaec140b..09b5a7755e336 100644
    const ERROR = {
      'NONE': 0,
      'INITIALIZATION_ERROR': 2,
-@@ -43,396 +19,1544 @@ cr.googleTranslate = (function() {
+@@ -43,396 +19,1975 @@ cr.googleTranslate = (function() {
      'SCRIPT_LOAD_ERROR': 10,
    };
  
@@ -60,7 +60,7 @@ index 71381eaec140b..09b5a7755e336 100644
 -    2: ERROR['UNSUPPORTED_LANGUAGE'],
 -  };
 +  const SKIP_TAGS = new Set([
-+    'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION',
++    'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT',
 +    'CODE', 'PRE', 'KBD', 'SAMP', 'SVG', 'MATH', 'CANVAS', 'IFRAME',
 +    'OBJECT', 'EMBED', 'TEMPLATE', 'AUDIO', 'VIDEO', 'HEAD', 'META',
 +    'LINK', 'TITLE',
@@ -72,8 +72,8 @@ index 71381eaec140b..09b5a7755e336 100644
 -  let errorCode = ERROR['NONE'];
 +  const INLINE_TAGS = new Set([
 +    'A', 'ABBR', 'B', 'BDI', 'BDO', 'BIG', 'BR', 'CITE', 'DATA', 'DEL',
-+    'DFN', 'EM', 'FONT', 'I', 'INS', 'LABEL', 'MARK', 'Q', 'S', 'SMALL',
-+    'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR',
++    'DFN', 'EM', 'FONT', 'I', 'INS', 'LABEL', 'MARK', 'Q', 'RUBY', 'S',
++    'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR',
 +  ]);
  
 -  /**
@@ -81,20 +81,21 @@ index 71381eaec140b..09b5a7755e336 100644
 -   * @type {boolean}
 -   */
 -  let finished = false;
-+  const OPAQUE_INLINE_TAGS = new Set(['BR', 'WBR', 'IMG']);
++  const BREAK_INLINE_TAGS = new Set(['BR', 'WBR']);
++  const OPAQUE_INLINE_TAGS = new Set(['IMG']);
 +
-+  const TRANSLATABLE_ATTRS = ['placeholder', 'title'];
++  const TRANSLATABLE_ATTRS = ['placeholder'];
 +
-+  const MAX_FIRST_BATCH_ITEMS = 4;
-+  const MAX_BATCH_ITEMS = 16;
-+  const MAX_BATCH_CHARS = 2200;
-+  const MAX_BG_BATCH_ITEMS = 32;
-+  const MAX_BG_BATCH_CHARS = 4800;
-+  const MAX_HIGH_CONCURRENCY = 5;
-+  const MAX_BG_CONCURRENCY = 5;
-+  const MAX_TOTAL_CONCURRENCY = 8;
-+  const MAX_BLOCK_SERIALIZED_CHARS = 2400;
-+  const MAX_BLOCK_INLINE_TAGS = 32;
++  const MAX_FIRST_BATCH_ITEMS = 6;
++  const MAX_BATCH_ITEMS = 10;
++  const MAX_BATCH_CHARS = 1200;
++  const MAX_BG_BATCH_ITEMS = 14;
++  const MAX_BG_BATCH_CHARS = 1800;
++  const MAX_HIGH_CONCURRENCY = 6;
++  const MAX_BG_CONCURRENCY = 4;
++  const MAX_TOTAL_CONCURRENCY = 10;
++  const MAX_BLOCK_SERIALIZED_CHARS = 3200;
++  const MAX_BLOCK_INLINE_TAGS = 48;
 +  const SCREEN1_TOP_MARGIN_PX = 250;
 +  const SCREEN1_BOTTOM_MARGIN_PX = 900;
 +  const VIEWPORT_TOP_MARGIN_PX = 1200;
@@ -177,7 +178,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +  const appliedText = new WeakMap();     // Text -> string
 +  const appliedBlockText = new WeakMap();// Element -> string
 +  const appliedAttr = new WeakMap();     // Element -> Map<attrName, string>
-+  let trackedNodes = new WeakSet();      // Node already queued/observed in current gen
++  let pendingBlockKeys = new WeakMap(); // Element -> serialized trimmed key currently queued/in-flight
 +  let fallbackAttemptedBlocks = new WeakSet();
 +  const observerUnitMap = new WeakMap(); // Element -> unit[]
 +
@@ -213,6 +214,107 @@ index 71381eaec140b..09b5a7755e336 100644
 +    return base.replace(/\/+$/, '') + '/v1/translate';
 +  }
 +
++  const CSS_BLOCK_DISPLAYS = new Set([
++    'block', 'flex', 'grid', 'table', 'table-row', 'table-cell',
++    'table-caption', 'table-header-group', 'table-row-group', 'list-item',
++    'flow-root', 'inline-grid', 'inline-table',
++  ]);
++
++  function isElementHidden(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return false;
++    }
++    if (el.hidden || el.getAttribute('aria-hidden') === 'true') {
++      return true;
++    }
++    if (el.tagName === 'OPTION' || el.tagName === 'OPTGROUP') {
++      return el.style?.display === 'none';
++    }
++    try {
++      const cs = window.getComputedStyle(el);
++      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse')) {
++        return true;
++      }
++    } catch (_) {}
++    return false;
++  }
++
++  function isCssBlockLike(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return false;
++    }
++    try {
++      const cs = window.getComputedStyle(el);
++      if (!cs) {
++        return false;
++      }
++      const d = cs.display;
++      if (CSS_BLOCK_DISPLAYS.has(d)) {
++        return true;
++      }
++      if (d === 'inline-flex') {
++        if ((cs.flexDirection || '').startsWith('column')) {
++          return true;
++        }
++        let textChildren = 0;
++        for (let k = el.firstElementChild; k; k = k.nextElementSibling) {
++          if (!isElementHidden(k) && (k.textContent || '').trim()) {
++            textChildren++;
++            if (textChildren >= 2) {
++              return true;
++            }
++          }
++        }
++      }
++    } catch (_) {}
++    return false;
++  }
++
++  function isInlineRenderable(el) {
++    if (INLINE_TAGS.has(el.tagName)) {
++      return true;
++    }
++    try {
++      const d = window.getComputedStyle(el)?.display;
++      return d === 'inline' || d === 'contents' || d === 'inline-block';
++    } catch (_) {
++      return false;
++    }
++  }
++
++  function isNonTranslatableInlineSubtree(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return false;
++    }
++    if (el.tagName === 'RT' || el.tagName === 'RP') {
++      return true;
++    }
++    const lang = (el.getAttribute('lang') || '').toLowerCase();
++    if (lang.includes('fonipa')) {
++      return true;
++    }
++    if (el.classList?.contains('IPA') ||
++        el.classList?.contains('ext-phonos') ||
++        el.classList?.contains('katex') ||
++        el.classList?.contains('MathJax') ||
++        el.classList?.contains('mjx-container') ||
++        el.classList?.contains('mwe-math-element') ||
++        el.classList?.contains('mwe-math-fallback-image-inline') ||
++        el.classList?.contains('texhtml')) {
++      return true;
++    }
++    if (el.tagName === 'SUP') {
++      if (el.classList?.contains('reference') || el.classList?.contains('mw-ref')) {
++        return true;
++      }
++      const txt = (el.textContent || '').trim();
++      if (/^\[[\w\s.\-]{1,16}\]$/.test(txt)) {
++        return true;
++      }
++    }
++    return false;
++  }
++
 +  function isSkippedElement(el) {
 +    let cur = el;
 +    while (cur && cur.nodeType === Node.ELEMENT_NODE) {
@@ -221,7 +323,9 @@ index 71381eaec140b..09b5a7755e336 100644
 +      }
 +      if (cur.isContentEditable ||
 +          cur.getAttribute('translate') === 'no' ||
-+          cur.classList?.contains('notranslate')) {
++          cur.classList?.contains('notranslate') ||
++          isElementHidden(cur) ||
++          isNonTranslatableInlineSubtree(cur)) {
 +        return true;
 +      }
 +      cur = cur.parentElement;
@@ -236,7 +340,45 @@ index 71381eaec140b..09b5a7755e336 100644
 +    return SKIP_TAGS.has(el.tagName) ||
 +      el.isContentEditable ||
 +      el.getAttribute('translate') === 'no' ||
-+      el.classList?.contains('notranslate');
++      el.classList?.contains('notranslate') ||
++      isElementHidden(el) ||
++      isNonTranslatableInlineSubtree(el);
++  }
++
++  function isAlreadyTargetLanguage(raw, targetLang) {
++    if (!raw || !targetLang) {
++      return false;
++    }
++    const norm = targetLang.toLowerCase().replace(/_/g, '-');
++    const plain = raw.replace(/<\/?(?:t|x|b)\d+\s*\/?>/g, '').trim();
++    if (!plain) {
++      return false;
++    }
++    const han = (plain.match(/\p{Script=Han}/gu) || []).length;
++    const kana = (plain.match(/\p{Script=Hiragana}|\p{Script=Katakana}/gu) || []).length;
++    const hangul = (plain.match(/\p{Script=Hangul}/gu) || []).length;
++    const latin = (plain.match(/[A-Za-z]/g) || []).length;
++    const total = han + kana + hangul + latin;
++    if (total === 0) {
++      return false;
++    }
++    if (norm === 'zh' || norm.startsWith('zh-')) {
++      return (han / total) >= 0.65 && ((kana + hangul) / total) < 0.15;
++    }
++    if (norm === 'ja' || norm.startsWith('ja-')) {
++      return (kana / total) >= 0.15 || ((han / total) >= 0.65 && kana > 0);
++    }
++    if (norm === 'ko' || norm.startsWith('ko-')) {
++      return (hangul / total) >= 0.5;
++    }
++    if (norm === 'en' || norm.startsWith('en-')) {
++      const pageHint = ((document.documentElement?.lang || activeSourceLang || '').toLowerCase());
++      const nonLatinSource = /^(?:zh|ja|ko|ru|uk|bg|ar|fa|he|th|hi|el)\b/.test(pageHint);
++      if (nonLatinSource) {
++        return (latin / total) >= 0.95;
++      }
++    }
++    return false;
 +  }
 +
 +  function isNonTranslatableText(raw) {
@@ -261,17 +403,194 @@ index 71381eaec140b..09b5a7755e336 100644
 +    if (/^[\w\-. ()]+\.(pdf|png|jpe?g|gif|webp|svg|zip|tar|gz|dmg|pkg|exe|mp4|mov|mp3|wav|docx?|xlsx?|pptx?|csv|json|txt)$/i.test(trimmed)) {
 +      return true;
 +    }
-+    // Pure git commit hash or lowercase code/path identifier (e.g. third_party, src/core/main).
++    // Pure git commit hash, path identifier, snake_case/camelCase code identifiers, or CLI flags.
++    // Note: keep natural hyphenated words like "web-based" or "note-taking" translatable!
 +    if (/^[0-9a-f]{7,40}$/i.test(trimmed)) {
 +      return true;
 +    }
 +    if (/^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+$/.test(trimmed)) {
 +      return true;
 +    }
-+    if (/^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+$/.test(trimmed)) {
++    if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(trimmed)) {
++      return true;
++    }
++    if (/^[a-z]+[A-Z][a-zA-Z0-9]*$/.test(trimmed)) {
++      return true;
++    }
++    if (/^--[a-z0-9][a-z0-9_-]*$/i.test(trimmed)) {
++      return true;
++    }
++    if (activeTargetLang && isAlreadyTargetLanguage(trimmed, activeTargetLang)) {
 +      return true;
 +    }
 +    return false;
++  }
++
++  function escapeMicroHtmlText(str) {
++    return str
++      .replace(/&/g, '&amp;')
++      .replace(/</g, '&lt;')
++      .replace(/>/g, '&gt;');
++  }
++
++  function unescapeMicroHtmlText(str) {
++    return str
++      .replace(/&lt;/g, '<')
++      .replace(/&gt;/g, '>')
++      .replace(/&amp;/g, '&');
++  }
++
++  function hasTranslatableDescendantText(el) {
++    for (let c = el.firstChild; c; c = c.nextSibling) {
++      if (c.nodeType === Node.TEXT_NODE) {
++        if (!isNonTranslatableText(c.nodeValue)) {
++          return true;
++        }
++      } else if (c.nodeType === Node.ELEMENT_NODE && !isSelfSkipped(c)) {
++        if (hasTranslatableDescendantText(c)) {
++          return true;
++        }
++      }
++    }
++    return false;
++  }
++
++  function hasOnlyInlineDescendants(el) {
++    if (!el || el.tagName === 'SELECT') {
++      return false;
++    }
++    for (let c = el.firstChild; c; c = c.nextSibling) {
++      if (c.nodeType !== Node.ELEMENT_NODE) {
++        continue;
++      }
++      if (c.shadowRoot) {
++        return false;
++      }
++      if (isSelfSkipped(c) || BREAK_INLINE_TAGS.has(c.tagName) || OPAQUE_INLINE_TAGS.has(c.tagName)) {
++        // Skipped/void inline children are allowed as <xN/> or <bN/> placeholders.
++        continue;
++      }
++      if (isCssBlockLike(c)) {
++        return false;
++      }
++      if (!isInlineRenderable(c)) {
++        return false;
++      }
++      if (!hasOnlyInlineDescendants(c)) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  function isOpaqueInlineElement(el) {
++    return isSelfSkipped(el) ||
++      OPAQUE_INLINE_TAGS.has(el.tagName) ||
++      !hasTranslatableDescendantText(el);
++  }
++
++  function unwrapSingleInlineChain(el) {
++    let cur = el;
++    while (cur && cur.childNodes.length === 1) {
++      const only = cur.firstChild;
++      if (!only || only.nodeType !== Node.ELEMENT_NODE) {
++        break;
++      }
++      if (only.shadowRoot ||
++          BREAK_INLINE_TAGS.has(only.tagName) ||
++          isCssBlockLike(only) ||
++          !isInlineRenderable(only) ||
++          isOpaqueInlineElement(only)) {
++        break;
++      }
++      cur = only;
++    }
++    return { outer: el, inner: cur };
++  }
++
++  function chainContainsAnchor(outer, inner) {
++    let cur = outer;
++    while (cur) {
++      if (cur.tagName === 'A') {
++        return true;
++      }
++      if (cur === inner) {
++        break;
++      }
++      cur = cur.firstElementChild;
++    }
++    return false;
++  }
++
++  function trySerializeInlineBlock(el) {
++    const inlineNodes = [];
++    const placeholders = [];
++    const breaks = [];
++    const textNodes = [];
++    let hasElementTag = false;
++
++    function walk(node) {
++      let out = '';
++      let opaqueGroup = null;
++      const flushOpaqueGroup = () => {
++        if (opaqueGroup && opaqueGroup.length > 0) {
++          const idx = placeholders.length;
++          placeholders.push(opaqueGroup);
++          out += '<x' + idx + '/>';
++          opaqueGroup = null;
++        }
++      };
++
++      for (let c = node.firstChild; c; c = c.nextSibling) {
++        if (c.nodeType === Node.TEXT_NODE) {
++          flushOpaqueGroup();
++          textNodes.push(c);
++          out += escapeMicroHtmlText(c.nodeValue || '');
++        } else if (c.nodeType === Node.ELEMENT_NODE) {
++          hasElementTag = true;
++          if (BREAK_INLINE_TAGS.has(c.tagName)) {
++            flushOpaqueGroup();
++            const bIdx = breaks.length;
++            breaks.push(c);
++            out += '<b' + bIdx + '/>';
++          } else if (isOpaqueInlineElement(c)) {
++            if (!opaqueGroup) {
++              opaqueGroup = [];
++            }
++            opaqueGroup.push(c);
++          } else {
++            flushOpaqueGroup();
++            const entry = unwrapSingleInlineChain(c);
++            const idx = inlineNodes.length;
++            inlineNodes.push(entry);
++            const inner = walk(entry.inner);
++            out += '<t' + idx + '>' + inner + '</t' + idx + '>';
++          }
++        }
++      }
++      flushOpaqueGroup();
++      return out;
++    }
++
++    const raw = walk(el);
++    const trimmed = raw.trim();
++    const plainWithoutTags = trimmed.replace(/<\/?(?:t|x|b)\d+\s*\/?>/g, '');
++    if (!trimmed || isNonTranslatableText(plainWithoutTags)) {
++      return null;
++    }
++    if ((inlineNodes.length + placeholders.length + breaks.length) > MAX_BLOCK_INLINE_TAGS ||
++        trimmed.length > MAX_BLOCK_SERIALIZED_CHARS) {
++      return null;
++    }
++    return {
++      hasElementTag,
++      raw,
++      trimmed,
++      inlineNodes,
++      placeholders,
++      breaks,
++      textNodes,
++    };
 +  }
  
 -  /**
@@ -303,112 +622,6 @@ index 71381eaec140b..09b5a7755e336 100644
 -      readyTime = performance.now();
 -      libReady = true;
 -      invokeReadyCallback();
-+  function escapeMicroHtmlText(str) {
-+    return str
-+      .replace(/&/g, '&amp;')
-+      .replace(/</g, '&lt;')
-+      .replace(/>/g, '&gt;');
-+  }
-+
-+  function unescapeMicroHtmlText(str) {
-+    return str
-+      .replace(/&lt;/g, '<')
-+      .replace(/&gt;/g, '>')
-+      .replace(/&amp;/g, '&');
-+  }
-+
-+  function hasTranslatableDescendantText(el) {
-+    for (let c = el.firstChild; c; c = c.nextSibling) {
-+      if (c.nodeType === Node.TEXT_NODE) {
-+        if (!isNonTranslatableText(c.nodeValue)) {
-+          return true;
-+        }
-+      } else if (c.nodeType === Node.ELEMENT_NODE && !isSelfSkipped(c)) {
-+        if (hasTranslatableDescendantText(c)) {
-+          return true;
-+        }
-+      }
-+    }
-+    return false;
-+  }
-+
-+  function hasOnlyInlineDescendants(el) {
-+    for (let c = el.firstChild; c; c = c.nextSibling) {
-+      if (c.nodeType !== Node.ELEMENT_NODE) {
-+        continue;
-+      }
-+      if (c.shadowRoot) {
-+        return false;
-+      }
-+      if (isSelfSkipped(c) || OPAQUE_INLINE_TAGS.has(c.tagName)) {
-+        // Skipped/void inline children are allowed as <xN/> placeholders.
-+        continue;
-+      }
-+      if (!INLINE_TAGS.has(c.tagName)) {
-+        return false;
-+      }
-+      if (!hasOnlyInlineDescendants(c)) {
-+        return false;
-+      }
-+    }
-+    return true;
-+  }
-+
-+  function isOpaqueInlineElement(el) {
-+    return isSelfSkipped(el) ||
-+      OPAQUE_INLINE_TAGS.has(el.tagName) ||
-+      !hasTranslatableDescendantText(el);
-+  }
-+
-+  function trySerializeInlineBlock(el) {
-+    const inlineNodes = [];
-+    const placeholders = [];
-+    const textNodes = [];
-+    let hasElementTag = false;
-+
-+    function walk(node) {
-+      let out = '';
-+      for (let c = node.firstChild; c; c = c.nextSibling) {
-+        if (c.nodeType === Node.TEXT_NODE) {
-+          textNodes.push(c);
-+          out += escapeMicroHtmlText(c.nodeValue || '');
-+        } else if (c.nodeType === Node.ELEMENT_NODE) {
-+          hasElementTag = true;
-+          if (isOpaqueInlineElement(c)) {
-+            const idx = placeholders.length;
-+            placeholders.push(c);
-+            out += '<x' + idx + '/>';
-+          } else {
-+            const idx = inlineNodes.length;
-+            inlineNodes.push(c);
-+            const inner = walk(c);
-+            out += '<t' + idx + '>' + inner + '</t' + idx + '>';
-+          }
-+        }
-+      }
-+      return out;
-+    }
-+
-+    const raw = walk(el);
-+    const trimmed = raw.trim();
-+    const plainWithoutTags = trimmed.replace(/<\/?(?:t|x)\d+\s*\/?>/g, '');
-+    if (!trimmed || isNonTranslatableText(plainWithoutTags)) {
-+      return null;
-+    }
-+    if ((inlineNodes.length + placeholders.length) > MAX_BLOCK_INLINE_TAGS ||
-+        trimmed.length > MAX_BLOCK_SERIALIZED_CHARS) {
-+      return null;
-+    }
-+    return {
-+      hasElementTag,
-+      raw,
-+      trimmed,
-+      inlineNodes,
-+      placeholders,
-+      textNodes,
-+    };
-+  }
-+
 +  function snapshotInlineBlock(blockEl, inlineNodes) {
 +    if (blockSnapshots.has(blockEl)) {
        return;
@@ -428,8 +641,8 @@ index 71381eaec140b..09b5a7755e336 100644
 +      }
 +    }
 +    saveTexts(blockEl);
-+    for (const inlineEl of inlineNodes) {
-+      inlineChildren.set(inlineEl, Array.from(inlineEl.childNodes));
++    for (const entry of inlineNodes) {
++      inlineChildren.set(entry.inner, Array.from(entry.inner.childNodes));
 +    }
 +    blockSnapshots.set(blockEl, {
 +      children: Array.from(blockEl.childNodes),
@@ -438,26 +651,129 @@ index 71381eaec140b..09b5a7755e336 100644
 +    });
 +  }
 +
-+  function parseAndReconstruct(blockEl, translatedTrimmed, rawOriginal, inlineNodes, placeholders) {
-+    const tagRe = /<\/?(?:t|x)\d+\s*\/?>/g;
-+    const seenInline = new Set();
-+    const seenPlaceholders = new Set();
-+    const childrenMap = new Map();
-+    childrenMap.set(blockEl, []);
-+    for (const el of inlineNodes) {
-+      childrenMap.set(el, []);
++  function buildPlannedNodesList(tokens) {
++    const out = [];
++    for (const tok of tokens) {
++      if (tok.kind === 'text') {
++        if (tok.value) {
++          out.push(document.createTextNode(tok.value));
++        }
++      } else if (tok.kind === 'inline') {
++        out.push(tok.entry.outer);
++      } else if (tok.kind === 'placeholder') {
++        out.push(...tok.nodes);
++      } else if (tok.kind === 'break') {
++        out.push(tok.el);
++      }
++    }
++    return out;
++  }
++
++  function expectedElementsMatchContainer(containerEl, tokens) {
++    const expectedEls = [];
++    for (const tok of tokens) {
++      if (tok.kind === 'inline') {
++        expectedEls.push(tok.entry.outer);
++      } else if (tok.kind === 'placeholder') {
++        expectedEls.push(...tok.nodes);
++      } else if (tok.kind === 'break') {
++        expectedEls.push(tok.el);
++      }
++    }
++    const actualEls = [];
++    for (let c = containerEl.firstChild; c; c = c.nextSibling) {
++      if (c.nodeType !== Node.TEXT_NODE && c.nodeType !== Node.COMMENT_NODE) {
++        actualEls.push(c);
++      }
++    }
++    if (expectedEls.length !== actualEls.length) {
++      return false;
++    }
++    for (let i = 0; i < expectedEls.length; i++) {
++      if (expectedEls[i] !== actualEls[i]) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  function applyContainerInPlace(containerEl, tokens) {
++    // Partition existing childNodes around non-text elements into N+1 slots,
++    // and collect desired slot strings across those same N+1 slots.
++    const elementAnchors = [];
++    const slotTextNodes = [[]];
++    for (let c = containerEl.firstChild; c; c = c.nextSibling) {
++      if (c.nodeType === Node.TEXT_NODE) {
++        slotTextNodes[slotTextNodes.length - 1].push(c);
++      } else if (c.nodeType !== Node.COMMENT_NODE) {
++        elementAnchors.push(c);
++        slotTextNodes.push([]);
++      }
 +    }
 +
-+    const stack = [{ el: blockEl, expectedIdx: -1 }];
++    const desiredSlotTexts = new Array(elementAnchors.length + 1).fill('');
++    let slotIdx = 0;
++    for (const tok of tokens) {
++      if (tok.kind === 'text') {
++        desiredSlotTexts[slotIdx] += tok.value;
++      } else if (tok.kind === 'inline') {
++        slotIdx++;
++      } else if (tok.kind === 'placeholder') {
++        slotIdx += tok.nodes.length;
++      } else if (tok.kind === 'break') {
++        slotIdx++;
++      }
++    }
++
++    for (let i = 0; i < desiredSlotTexts.length; i++) {
++      const existing = slotTextNodes[i];
++      const desired = desiredSlotTexts[i];
++      if (existing.length > 0) {
++        existing[0].nodeValue = desired;
++        for (let j = 1; j < existing.length; j++) {
++          existing[j].nodeValue = '';
++        }
++      } else if (desired !== '') {
++        const anchor = i < elementAnchors.length ? elementAnchors[i] : null;
++        containerEl.insertBefore(document.createTextNode(desired), anchor);
++      }
++    }
++  }
++
++  function parseAndReconstruct(blockEl, translatedTrimmed, rawOriginal, inlineNodes, placeholders, breaks) {
++    const tagRe = /<\/?(?:t|x|b)\d+\s*\/?>/g;
++    const seenInline = new Set();
++    const seenPlaceholders = new Set();
++    const seenBreaks = new Set();
++    const tokenMap = new Map();
++    tokenMap.set(blockEl, []);
++    for (const entry of inlineNodes) {
++      tokenMap.set(entry.inner, []);
++    }
++
++    const pushTextToken = (containerEl, chunk) => {
++      if (!chunk) return;
++      const list = tokenMap.get(containerEl);
++      const prev = list[list.length - 1];
++      if (prev && prev.kind === 'text') {
++        prev.value += chunk;
++      } else {
++        list.push({ kind: 'text', value: chunk });
++      }
++    };
++
++    const stack = [{
++      el: blockEl,
++      expectedIdx: -1,
++      insideAnchor: blockEl.tagName === 'A',
++    }];
 +    let lastIndex = 0;
 +    let match;
 +
 +    while ((match = tagRe.exec(translatedTrimmed)) !== null) {
 +      if (match.index > lastIndex) {
 +        const chunk = unescapeMicroHtmlText(translatedTrimmed.slice(lastIndex, match.index));
-+        if (chunk) {
-+          childrenMap.get(stack[stack.length - 1].el).push(document.createTextNode(chunk));
-+        }
++        pushTextToken(stack[stack.length - 1].el, chunk);
 +      }
 +      lastIndex = match.index + match[0].length;
 +      const tok = match[0];
@@ -466,63 +782,119 @@ index 71381eaec140b..09b5a7755e336 100644
 +        const id = parseInt(tok.slice(2), 10);
 +        if (id >= 0 && id < placeholders.length && !seenPlaceholders.has(id)) {
 +          seenPlaceholders.add(id);
-+          childrenMap.get(stack[stack.length - 1].el).push(placeholders[id]);
++          tokenMap.get(stack[stack.length - 1].el).push({
++            kind: 'placeholder',
++            nodes: placeholders[id],
++            id,
++          });
++        }
++      } else if (tok.startsWith('<b')) {
++        const id = parseInt(tok.slice(2), 10);
++        if (id >= 0 && id < breaks.length && !seenBreaks.has(id)) {
++          seenBreaks.add(id);
++          tokenMap.get(stack[stack.length - 1].el).push({
++            kind: 'break',
++            el: breaks[id],
++            id,
++          });
 +        }
 +      } else if (tok.startsWith('</t')) {
 +        const id = parseInt(tok.slice(3), 10);
 +        if (stack.length > 1 && stack[stack.length - 1].expectedIdx === id) {
 +          stack.pop();
++        } else {
++          return false;
 +        }
 +      } else if (tok.startsWith('<t')) {
 +        const id = parseInt(tok.slice(2), 10);
 +        if (id >= 0 && id < inlineNodes.length && !seenInline.has(id)) {
++          const entry = inlineNodes[id];
++          const top = stack[stack.length - 1];
++          const entryHasAnchor = chainContainsAnchor(entry.outer, entry.inner);
++          // Refuse nested anchors or inverted outer/inner wrapping.
++          if ((top.insideAnchor && entryHasAnchor) || entry.outer.contains(top.el)) {
++            return false;
++          }
 +          seenInline.add(id);
-+          const targetEl = inlineNodes[id];
-+          childrenMap.get(stack[stack.length - 1].el).push(targetEl);
-+          stack.push({ el: targetEl, expectedIdx: id });
++          tokenMap.get(top.el).push({ kind: 'inline', entry, id });
++          stack.push({
++            el: entry.inner,
++            expectedIdx: id,
++            insideAnchor: top.insideAnchor || entryHasAnchor,
++          });
++        } else {
++          return false;
 +        }
 +      }
 +    }
 +
 +    if (lastIndex < translatedTrimmed.length) {
 +      const tail = unescapeMicroHtmlText(translatedTrimmed.slice(lastIndex));
-+      if (tail) {
-+        childrenMap.get(stack[stack.length - 1].el).push(document.createTextNode(tail));
-+      }
++      pushTextToken(stack[stack.length - 1].el, tail);
 +    }
 +
-+    // Refuse structural mutation if the model dropped any interactive inline
-+    // element or non-linebreak placeholder (or left mismatched open tags).
-+    // Note: models legitimately omit responsive <br>/<wbr> tags in target languages.
-+    const missingRequiredPlaceholder = placeholders.some(
-+      (el, idx) => !seenPlaceholders.has(idx) && el.tagName !== 'BR' && el.tagName !== 'WBR'
-+    );
++    // Refuse structural mutation if the model dropped any inline element
++    // or non-linebreak placeholder (or left mismatched open tags).
 +    if (seenInline.size !== inlineNodes.length ||
-+        missingRequiredPlaceholder ||
++        seenPlaceholders.size !== placeholders.length ||
 +        stack.length !== 1) {
 +      return false;
 +    }
 +
 +    const leading = rawOriginal.match(/^\s*/)?.[0] || '';
 +    const trailing = rawOriginal.match(/\s*$/)?.[0] || '';
-+    const topList = childrenMap.get(blockEl);
++    const topTokens = tokenMap.get(blockEl);
 +    if (leading) {
-+      topList.unshift(document.createTextNode(leading));
++      if (topTokens.length > 0 && topTokens[0].kind === 'text') {
++        topTokens[0].value = leading + topTokens[0].value;
++      } else {
++        topTokens.unshift({ kind: 'text', value: leading });
++      }
 +    }
 +    if (trailing) {
-+      topList.push(document.createTextNode(trailing));
++      const lastTok = topTokens[topTokens.length - 1];
++      if (lastTok && lastTok.kind === 'text') {
++        lastTok.value += trailing;
++      } else {
++        topTokens.push({ kind: 'text', value: trailing });
++      }
 +    }
 +
 +    snapshotInlineBlock(blockEl, inlineNodes);
++
++    const containers = [blockEl, ...inlineNodes.map((e) => e.inner)];
++    const canInPlace = containers.every((el) => expectedElementsMatchContainer(el, tokenMap.get(el)));
++
++    let ok = true;
 +    withApplyingDom(() => {
-+      for (const el of inlineNodes) {
-+        const kids = childrenMap.get(el);
-+        el.replaceChildren(...kids);
++      if (canInPlace) {
++        for (const el of containers) {
++          applyContainerInPlace(el, tokenMap.get(el));
++        }
++        appliedBlockText.set(blockEl, blockEl.textContent || '');
++        return;
 +      }
-+      blockEl.replaceChildren(...topList);
-+      appliedBlockText.set(blockEl, blockEl.textContent || '');
++      try {
++        for (const entry of inlineNodes) {
++          entry.inner.replaceChildren(...buildPlannedNodesList(tokenMap.get(entry.inner)));
++        }
++        blockEl.replaceChildren(...buildPlannedNodesList(topTokens));
++        appliedBlockText.set(blockEl, blockEl.textContent || '');
++      } catch (_) {
++        const snap = blockSnapshots.get(blockEl);
++        if (snap) {
++          for (const [textNode, origVal] of snap.texts.entries()) {
++            textNode.nodeValue = origVal;
++          }
++          for (const [inlineEl, origKids] of snap.inlineChildren.entries()) {
++            inlineEl.replaceChildren(...origKids);
++          }
++          blockEl.replaceChildren(...snap.children);
++        }
++        ok = false;
++      }
 +    });
-+    return true;
++    return ok;
 +  }
 +
 +  function drainObserverRecords() {
@@ -594,6 +966,28 @@ index 71381eaec140b..09b5a7755e336 100644
 +        }
 +      }
 +    }
++  }
++
++  function isLinkListContainer(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return false;
++    }
++    const links = el.querySelectorAll ? el.querySelectorAll('a') : null;
++    if (!links || links.length < 3) {
++      return false;
++    }
++    for (let c = el.firstChild; c; c = c.nextSibling) {
++      if (c.nodeType === Node.TEXT_NODE) {
++        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.nodeValue || '')) {
++          return false;
++        }
++      } else if (c.nodeType === Node.ELEMENT_NODE && c.tagName !== 'A') {
++        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.textContent || '')) {
++          return false;
++        }
++      }
++    }
++    return true;
    }
  
 -  function onTranslateProgress(progress, opt_finished, opt_error) {
@@ -609,9 +1003,10 @@ index 71381eaec140b..09b5a7755e336 100644
 -      errorCode = TRANSLATE_ERROR_TO_ERROR_CODE_MAP[opt_error];
 -      lib.restore();
 -      invokeResultCallback();
-+  function isLinkListContainer(el) {
-+    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
-+      return false;
++  function collectLeafTextUnits(rootEl) {
++    const leaves = [];
++    if (!rootEl) {
++      return leaves;
      }
 -    // Translate works differently depending on the prescence of the native
 -    // IntersectionObserver APIs.
@@ -625,33 +1020,6 @@ index 71381eaec140b..09b5a7755e336 100644
 -    if (finished) {
 -      endTime = performance.now();
 -      invokeResultCallback();
-+    const links = el.querySelectorAll ? el.querySelectorAll('a') : null;
-+    if (!links || links.length < 3) {
-+      return false;
-     }
-+    for (let c = el.firstChild; c; c = c.nextSibling) {
-+      if (c.nodeType === Node.TEXT_NODE) {
-+        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.nodeValue || '')) {
-+          return false;
-+        }
-+      } else if (c.nodeType === Node.ELEMENT_NODE && c.tagName !== 'A') {
-+        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.textContent || '')) {
-+          return false;
-+        }
-+      }
-+    }
-+    return true;
-   }
- 
--  function invokeReadyCallback() {
--    if (readyCallback) {
--      readyCallback();
--      readyCallback = null;
-+  function collectLeafTextUnits(rootEl) {
-+    const leaves = [];
-+    if (!rootEl) {
-+      return leaves;
-+    }
 +    const w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
 +    let n;
 +    while ((n = w.nextNode())) {
@@ -677,10 +1045,10 @@ index 71381eaec140b..09b5a7755e336 100644
 +    return leaves;
    }
  
--  function invokeResultCallback() {
--    if (resultCallback) {
--      resultCallback();
--      resultCallback = null;
+-  function invokeReadyCallback() {
+-    if (readyCallback) {
+-      readyCallback();
+-      readyCallback = null;
 +  function collectUnitsFromRoot(root, units) {
 +    if (!root) {
 +      return;
@@ -717,11 +1085,18 @@ index 71381eaec140b..09b5a7755e336 100644
 +          }
 +          const ser = trySerializeInlineBlock(node);
 +          if (ser) {
-+            for (const inlineEl of ser.inlineNodes) {
-+              collectElementAttrs(inlineEl, units);
++            for (const entry of ser.inlineNodes) {
++              let cur = entry.outer;
++              while (cur) {
++                collectElementAttrs(cur, units);
++                if (cur === entry.inner) break;
++                cur = cur.firstElementChild;
++              }
 +            }
-+            for (const phEl of ser.placeholders) {
-+              collectElementAttrs(phEl, units);
++            for (const group of ser.placeholders) {
++              for (const phEl of group) {
++                collectElementAttrs(phEl, units);
++              }
 +            }
 +            if (!ser.hasElementTag && ser.textNodes.length === 1) {
 +              const tNode = ser.textNodes[0];
@@ -741,8 +1116,10 @@ index 71381eaec140b..09b5a7755e336 100644
 +              });
 +              continue;
 +            }
-+            if (!trackedNodes.has(node)) {
-+              trackedNodes.add(node);
++            if (!pendingBlockKeys.has(node) ||
++                (pendingBlockKeys.get(node) !== ser.trimmed) ||
++                (!inFlightKeys.has(ser.trimmed) && !highKeySet.has(ser.trimmed) && !bgKeySet.has(ser.trimmed) && !translationCache.has(ser.trimmed))) {
++              pendingBlockKeys.set(node, ser.trimmed);
 +              units.push({
 +                kind: 'block',
 +                el: node,
@@ -751,6 +1128,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +                trimmed: ser.trimmed,
 +                inlineNodes: ser.inlineNodes,
 +                placeholders: ser.placeholders,
++                breaks: ser.breaks,
 +              });
 +            }
 +            continue;
@@ -789,17 +1167,31 @@ index 71381eaec140b..09b5a7755e336 100644
      }
    }
  
--  window.addEventListener('pagehide', function(event) {
--    if (libReady && event.persisted) {
--      lib.restore();
+-  function invokeResultCallback() {
+-    if (resultCallback) {
+-      resultCallback();
+-      resultCallback = null;
 +  function preserveWhitespace(original, translated) {
 +    if (typeof translated !== 'string' || !translated.trim()) {
 +      return original;
      }
--  });
 +    const leading = original.match(/^\s*/)?.[0] || '';
 +    const trailing = original.match(/\s*$/)?.[0] || '';
 +    return leading + translated.trim() + trailing;
+   }
+ 
+-  window.addEventListener('pagehide', function(event) {
+-    if (libReady && event.persisted) {
+-      lib.restore();
++  function stripHallucinatedMicroTags(original, translated) {
++    if (typeof translated !== 'string') {
++      return translated;
++    }
++    if (/<\/?(?:t|x|b)\d+\s*\/?>/.test(original || '')) {
++      return translated;
+     }
+-  });
++    return translated.replace(/<\/?(?:t|x|b)\d+\s*\/?>/g, '');
 +  }
  
 -  // Public API.
@@ -816,8 +1208,10 @@ index 71381eaec140b..09b5a7755e336 100644
 +      return;
 +    }
 +    if (unit.kind === 'title') {
++      const cleanTitle = stripHallucinatedMicroTags(unit.original, translated).trim();
++      if (!cleanTitle) return;
 +      withApplyingDom(() => {
-+        document.title = translated.trim();
++        document.title = cleanTitle;
 +      });
 +      return;
 +    }
@@ -826,7 +1220,11 @@ index 71381eaec140b..09b5a7755e336 100644
 +        return;
        }
 -    },
-+      const nextVal = preserveWhitespace(unit.original, translated);
++      const cleanText = stripHallucinatedMicroTags(unit.original, translated);
++      if (!cleanText || !cleanText.trim()) {
++        return;
++      }
++      const nextVal = preserveWhitespace(unit.original, cleanText);
 +      withApplyingDom(() => {
 +        unit.node.nodeValue = nextVal;
 +        appliedText.set(unit.node, nextVal);
@@ -837,7 +1235,10 @@ index 71381eaec140b..09b5a7755e336 100644
 +      if (!unit.el.isConnected) {
 +        return;
 +      }
-+      const nextVal = translated.trim();
++      const nextVal = stripHallucinatedMicroTags(unit.original, translated).trim();
++      if (!nextVal) {
++        return;
++      }
 +      withApplyingDom(() => {
 +        if (unit.attrName === 'value') {
 +          unit.el.value = nextVal;
@@ -857,10 +1258,15 @@ index 71381eaec140b..09b5a7755e336 100644
 +      if (!unit.el.isConnected) {
 +        return;
 +      }
-+      for (const el of unit.inlineNodes) {
-+        if (!el.isConnected) return;
++      for (const entry of unit.inlineNodes) {
++        if (!entry.outer.isConnected || !entry.inner.isConnected) return;
 +      }
-+      for (const el of unit.placeholders) {
++      for (const group of unit.placeholders) {
++        for (const el of group) {
++          if (!el.isConnected) return;
++        }
++      }
++      for (const el of (unit.breaks || [])) {
 +        if (!el.isConnected) return;
 +      }
 +      const ok = parseAndReconstruct(
@@ -868,8 +1274,10 @@ index 71381eaec140b..09b5a7755e336 100644
 +        translated.trim(),
 +        unit.original,
 +        unit.inlineNodes,
-+        unit.placeholders
++        unit.placeholders,
++        unit.breaks || []
 +      );
++      pendingBlockKeys.delete(unit.el);
 +      if (!ok && !fallbackAttemptedBlocks.has(unit.el)) {
 +        fallbackAttemptedBlocks.add(unit.el);
 +        const leaves = collectLeafTextUnits(unit.el);
@@ -879,14 +1287,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +      }
 +    }
 +  }
- 
--    /**
--     * Setter for resultCallback. No op if already set.
--     * @param {function} callback The function to be invoked.
--     */
--    set resultCallback(callback) {
--      if (!resultCallback) {
--        resultCallback = callback;
++
 +  function abortInflight() {
 +    if (intersectionObserver) {
 +      intersectionObserver.disconnect();
@@ -907,7 +1308,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +      } catch (_) {}
 +    }
 +    observedRoots = new WeakSet();
-+    trackedNodes = new WeakSet();
++    pendingBlockKeys = new WeakMap();
 +    fallbackAttemptedBlocks = new WeakSet();
 +    pendingMutationRoots.clear();
 +    if (mutationTimer !== null) {
@@ -946,7 +1347,14 @@ index 71381eaec140b..09b5a7755e336 100644
 +    }
 +    activeControllers = [];
 +  }
-+
+ 
+-    /**
+-     * Setter for resultCallback. No op if already set.
+-     * @param {function} callback The function to be invoked.
+-     */
+-    set resultCallback(callback) {
+-      if (!resultCallback) {
+-        resultCallback = callback;
 +  function popNextBatch(queue, keySet, maxItems = MAX_BATCH_ITEMS, maxChars = MAX_BATCH_CHARS) {
 +    const batch = [];
 +    let chars = 0;
@@ -986,8 +1394,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +      unitWaiters.delete(key);
 +      for (const unit of waiters) {
 +        applyUnitTranslation(unit, translated);
-       }
--    },
++      }
 +    }
 +  }
 +
@@ -1011,12 +1418,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +    } catch (_) {}
 +    return false;
 +  }
- 
--    /**
--     * Whether the library is ready.
--     * The translate function should only be called when |libReady| is true.
--     * @type {boolean}
--     */
++
 +  async function translateBatchTexts(texts, sourceLang, targetLang, gen, onItem) {
 +    if (billingStopReason || gen !== generation) {
 +      return false;
@@ -1074,8 +1476,14 @@ index 71381eaec140b..09b5a7755e336 100644
 +          abortInflight();
 +        }
 +        return false;
-+      }
-+
+       }
+-    },
+ 
+-    /**
+-     * Whether the library is ready.
+-     * The translate function should only be called when |libReady| is true.
+-     * @type {boolean}
+-     */
 +      const ct = (resp.headers.get('content-type') || '').toLowerCase();
 +      if (ct.includes('application/x-ndjson') && resp.body && typeof resp.body.getReader === 'function') {
 +        const reader = resp.body.getReader();
@@ -1250,6 +1658,29 @@ index 71381eaec140b..09b5a7755e336 100644
 +      r.right >= -120 && r.left <= w + 120;
 +  }
 +
++  const PRIMARY_PROSE_TAGS = new Set([
++    'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'BLOCKQUOTE', 'FIGCAPTION', 'TD', 'TH', 'DT', 'DD',
++  ]);
++
++  function getUnitPriorityScore(unit, rect) {
++    if (unit.kind === 'title') {
++      return -1e9;
++    }
++    const baseTop = rect ? rect.top : 1e8;
++    const anchor = unit.anchorEl || unit.el;
++    if (!anchor || anchor.nodeType !== Node.ELEMENT_NODE) {
++      return baseTop;
++    }
++    if (anchor.closest && anchor.closest('nav, footer, aside, [role="navigation"]')) {
++      return baseTop + 600;
++    }
++    if (PRIMARY_PROSE_TAGS.has(anchor.tagName) ||
++        (anchor.closest && anchor.closest('main, article, [role="main"]'))) {
++      return baseTop - 300;
++    }
++    return baseTop;
++  }
++
 +  function enqueueUnits(units, priority, gen) {
 +    if (!units || units.length === 0 || gen !== generation || billingStopReason) {
 +      return 0;
@@ -1268,7 +1699,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +        continue;
 +      }
 +      const r = getUnitAnchorRect(unit);
-+      ordered.push({ unit, top: r ? r.top : 1e8 });
++      ordered.push({ unit, top: getUnitPriorityScore(unit, r) });
 +    }
 +    ordered.sort((a, b) => a.top - b.top);
 +
@@ -1679,7 +2110,10 @@ index 71381eaec140b..09b5a7755e336 100644
 -      }
 -      return true;
 -    },
--
++      initialSuccessCount = 0;
++      initialBatchDone = false;
++      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
+ 
 -    /**
 -     * Reverts the page contents to its original value, effectively reverting
 -     * any performed translation.  Does nothing if the page was not translated.
@@ -1687,10 +2121,7 @@ index 71381eaec140b..09b5a7755e336 100644
 -    revert() {
 -      lib.restore();
 -    },
-+      initialSuccessCount = 0;
-+      initialBatchDone = false;
-+      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
- 
+-
 -    /**
 -     * Called when an error is caught while executing script fetched in
 -     * translate_script.cc.
@@ -1834,7 +2265,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +        scheduleBackgroundPrefetch(gen, 20);
 +      });
 +      return true;
-+    },
+     },
 +
 +    revert() {
 +      generation++;
@@ -1890,7 +2321,7 @@ index 71381eaec140b..09b5a7755e336 100644
 +
 +    onTranslateElementError() {
 +      errorCode = ERROR['UNEXPECTED_SCRIPT_ERROR'];
-     },
++    },
 +
 +    onTranslateElementLoad() {},
 +    onLoadCSS() {},

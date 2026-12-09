@@ -417,6 +417,9 @@ void CloudLiveCaptionRecognizer::OnUploadComplete(
   }
   if (!response_body || status_code >= 400 ||
       (loader && loader->NetError() != net::OK && status_code == 0)) {
+    LOG(WARNING) << "CloudLiveCaptionRecognizer /v1/asr failed: status="
+                 << status_code
+                 << " net_error=" << (loader ? loader->NetError() : 0);
     EmitCaptionAndHalt(
         "[Browseokay AI] 云端语音识别请求失败，请检查网络或切换模型。");
     return;
@@ -464,7 +467,6 @@ void CloudLiveCaptionRecognizer::EmitCaptionAndHalt(
     client_remote_->OnSpeechRecognitionRecognitionEvent(
         media::SpeechRecognitionResult(message, /*is_final=*/true),
         base::DoNothing());
-    client_remote_->OnSpeechRecognitionError();
   }
 }
 

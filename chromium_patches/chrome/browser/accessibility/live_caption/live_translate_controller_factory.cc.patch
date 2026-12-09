@@ -1,0 +1,32 @@
+diff --git a/chrome/browser/accessibility/live_caption/live_translate_controller_factory.cc b/chrome/browser/accessibility/live_caption/live_translate_controller_factory.cc
+index 993f491a572fe..c4db26b42ace2 100644
+--- a/chrome/browser/accessibility/live_caption/live_translate_controller_factory.cc
++++ b/chrome/browser/accessibility/live_caption/live_translate_controller_factory.cc
+@@ -6,6 +6,8 @@
+ 
+ #include "base/feature_list.h"
+ #include "base/no_destructor.h"
++#include "build/branding_buildflags.h"
++#include "chrome/browser/accessibility/live_caption/browseokay_translation_dispatcher.h"
+ #include "chrome/browser/on_device_translation/service_controller_manager_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/live_caption/features.h"
+@@ -62,6 +64,10 @@ LiveTranslateControllerFactory::BuildServiceInstanceForBrowserContext(
+   std::unique_ptr<TranslationDispatcher> on_device_dispatcher;
+   std::unique_ptr<TranslationDispatcher> google_api_dispatcher;
+ 
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  google_api_dispatcher =
++      std::make_unique<BrowseokayTranslationDispatcher>(context);
++#else
+   // Only set on_device_dispatcher if feature flag is set and installer is
+   // available.
+   if (base::FeatureList::IsEnabled(
+@@ -77,6 +83,7 @@ LiveTranslateControllerFactory::BuildServiceInstanceForBrowserContext(
+   }
+   google_api_dispatcher = std::make_unique<GoogleApiTranslationDispatcher>(
+       google_apis::GetAPIKey(), context);
++#endif
+ 
+   return std::make_unique<LiveTranslateController>(
+       profile->GetPrefs(), std::move(on_device_dispatcher),
