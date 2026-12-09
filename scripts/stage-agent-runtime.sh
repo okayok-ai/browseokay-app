@@ -325,6 +325,16 @@ stage_sdk() {
   fi
 }
 
+stage_harness_templates() {
+  local resources="$1" harness_src="$APP_REPO/harness" harness_dst="$resources/harness" f
+  [[ -d "$harness_src" ]] || return 0
+  mkdir -p "$harness_dst"
+  for f in package.json browseokay.patch.yml launch.mjs; do
+    [[ -f "$harness_src/$f" ]] || die "missing harness template file: $harness_src/$f"
+    install -m 0644 "$harness_src/$f" "$harness_dst/$f"
+  done
+}
+
 write_manifest() {
   local helpers="$1" resources="$2" node_src="$3" node_signer="$4" node_team="$5"
   python3 - "$helpers" "$resources" "$node_src" "$node_signer" "$node_team" >"$resources/manifest.json" <<'MANIFEST_PY'
@@ -472,6 +482,8 @@ main() {
   stage_helper "$helpers" "$resources"
   log "copying ego-browser SDK payload"
   stage_sdk "$resources"
+  log "copying DeepSeek Harness launcher templates (excluding node_modules)"
+  stage_harness_templates "$resources"
   log "writing manifest.json"
   local node_signer node_team
   node_signer="$(codesign -dv --verbose=4 "$NODE_BIN" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)"

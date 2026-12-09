@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.html.ts b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
-index 26ea2c60e8c18..0a88daf449ca9 100644
+index 26ea2c60e8c18..771b1dec62b44 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.html.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
 @@ -11,6 +11,85 @@ export function getHtml(this: SettingsAiPageElement) {
@@ -52,7 +52,7 @@ index 26ea2c60e8c18..0a88daf449ca9 100644
 +          aria-label="AI 侧边栏对话模型"
 +          @change="${this.onChatModelChange_}">
 +        <option value="" ?selected="${this.getSelectedModel_('chat') === ''}">
-+          跟随服务端默认模型（deepseek-v3.2）
++          跟随服务端默认模型（DeepSeek-V4.1-Flash）
 +        </option>
 +        ${this.getModelsFor_('chat').map(m => html`
 +          <option value="${m.id}"

@@ -1,0 +1,48 @@
+# Browseokay DeepSeek Harness profile overlay
+# Routes all Agent LLM traffic through Browseokay's authenticated Vercel AI Gateway
+# proxy (https://api.browseokay.okayok.ai/v1) using the per-profile Bearer token.
+
+- id: llm-pi-ai
+  config:
+    providers:
+      browseokay:
+        displayName: Browseokay AI Gateway
+        apiKeyEnv: BROWSEOKAY_AUTH_TOKEN
+        api: openai-completions
+        baseURL: https://api.browseokay.okayok.ai/v1
+        retryPolicy:
+          mode: normal
+          maxRetries: 3
+        models:
+          - id: deepseek/deepseek-v4.1-flash
+            name: DeepSeek-V4.1-Flash
+            contextWindow: 1048576
+            maxTokens: 32768
+          - id: deepseek/deepseek-v3.2
+            name: DeepSeek V3.2
+            contextWindow: 128000
+            maxTokens: 8192
+          - id: google/gemini-2.5-flash
+            name: Gemini 2.5 Flash
+            contextWindow: 1000000
+            maxTokens: 8192
+          - id: openai/gpt-4.1-mini
+            name: GPT-4.1 Mini
+            contextWindow: 1000000
+            maxTokens: 16384
+          - id: anthropic/claude-haiku-4.5
+            name: Claude Haiku 4.5
+            contextWindow: 200000
+            maxTokens: 8192
+
+- id: agent-default-model
+  config:
+    provider: browseokay
+    model: deepseek/deepseek-v4.1-flash
+
+- id: system-prompt
+  config:
+    personaPrefix: >-
+      You are Browseokay AI powered by DeepSeek Harness ({{model}}). When the
+      user asks to operate, inspect, or automate pages in Browseokay Browser, use
+      the `ego-browser` skill if available.

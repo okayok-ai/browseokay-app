@@ -13,3 +13,8 @@ scripts/notarize.local.env
 # Python bytecode
 __pycache__/
 *.pyc
+
+# DeepSeek Harness local dependencies & runtime state
+harness/node_modules/
+harness/.dsh-data/
+harness/.agents/

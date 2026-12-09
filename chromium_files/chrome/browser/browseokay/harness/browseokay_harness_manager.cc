@@ -40,7 +40,7 @@
 namespace browseokay {
 namespace {
 
-constexpr char kDefaultChatModel[] = "cloud:deepseek/deepseek-v3.2";
+constexpr char kDefaultChatModel[] = "cloud:deepseek/deepseek-v4.1-flash";
 constexpr char kReadyPrefix[] = "dsh web: ";
 constexpr char kInstallingPrefix[] = "dsh status: installing";
 constexpr char kErrorPrefix[] = "dsh error: ";
