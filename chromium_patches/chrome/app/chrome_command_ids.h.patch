@@ -1,5 +1,5 @@
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index cec69090c1de7..94f7199ef2fa4 100644
+index cec69090c1de7..5b3f91f010a81 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
 @@ -52,7 +52,28 @@
@@ -31,12 +31,10 @@ index cec69090c1de7..94f7199ef2fa4 100644
  #define IDC_NEW_TAB                     34014
  #define IDC_CLOSE_TAB                   34015
  #define IDC_SELECT_NEXT_TAB             34016
-@@ -412,6 +433,10 @@
+@@ -412,6 +433,8 @@
  #define IDC_CONTENT_CONTEXT_ARCHIVE_GLIC 50233
  #define IDC_CONTENT_CONTEXT_GLIC    50234
  #define IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION 50235
-+#define IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE 50236
-+#define IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME 50237
 +#define IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR 50238
 +#define IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE 50239
  // Context menu items in the bookmark bar

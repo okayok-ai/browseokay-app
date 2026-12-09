@@ -1,27 +1,19 @@
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 58c3f8242142d..1400e8c924dd8 100644
+index 58c3f8242142d..43d460d609388 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -14,14 +14,18 @@
- #include <string>
- #include <utility>
- 
-+#include "base/base64.h"
- #include "base/check.h"
- #include "base/command_line.h"
- #include "base/containers/fixed_flat_map.h"
+@@ -20,8 +20,10 @@
  #include "base/feature_list.h"
  #include "base/functional/bind.h"
  #include "base/functional/callback.h"
 +#include "base/functional/callback_helpers.h"
  #include "base/i18n/break_iterator.h"
  #include "base/i18n/rtl.h"
-+#include "base/json/json_reader.h"
 +#include "base/json/json_writer.h"
  #include "base/logging.h"
  #include "base/metrics/field_trial.h"
  #include "base/metrics/histogram_functions.h"
-@@ -31,10 +35,12 @@
+@@ -31,10 +33,12 @@
  #include "base/observer_list.h"
  #include "base/strings/escape.h"
  #include "base/strings/strcat.h"
@@ -34,7 +26,7 @@ index 58c3f8242142d..1400e8c924dd8 100644
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
  #include "chrome/app/chrome_command_ids.h"
-@@ -158,6 +164,7 @@
+@@ -158,6 +162,7 @@
  #include "chrome/common/channel_info.h"
  #include "chrome/common/chrome_constants.h"
  #include "chrome/common/chrome_features.h"
@@ -42,36 +34,32 @@ index 58c3f8242142d..1400e8c924dd8 100644
  #include "chrome/common/chrome_render_frame.mojom.h"
  #include "chrome/common/chrome_switches.h"
  #include "chrome/common/content_restriction.h"
-@@ -242,7 +249,23 @@
- #include "content/public/browser/render_widget_host_view.h"
+@@ -204,6 +209,7 @@
+ #include "components/prefs/pref_member.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/reading_list/core/reading_list_model.h"
++#include "components/search_engines/search_engine_type.h"
+ #include "components/search_engines/search_engines_pref_names.h"
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_service.h"
+@@ -243,6 +249,13 @@
  #include "content/public/browser/spare_render_process_host_manager.h"
  #include "content/public/browser/ssl_status.h"
-+#include "content/public/browser/storage_partition.h"
  #include "content/public/browser/web_contents.h"
 +#include "google_apis/google_api_keys.h"
-+#include "base/strings/string_number_conversions.h"
-+#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/shell/local_shell.h"
 +#include "chrome/browser/browseokay/totp/browseokay_totp_service.h"
 +#include "chrome/browser/browseokay/totp/totp_autofill_helper.h"
 +#if BUILDFLAG(IS_MAC)
 +#include "chrome/browser/browseokay/totp/totp_mac.h"
 +#endif
-+#include "ui/gfx/codec/png_codec.h"
-+#include "net/http/http_response_headers.h"
-+#include "services/network/public/cpp/resource_request.h"
-+#include "services/network/public/cpp/shared_url_loader_factory.h"
-+#include "services/network/public/cpp/simple_url_loader.h"
-+#include "services/network/public/mojom/url_response_head.mojom.h"
  #include "content/public/common/buildflags.h"
  #include "content/public/common/referrer.h"
  #include "content/public/common/url_constants.h"
-@@ -669,13 +692,17 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -669,13 +682,15 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 170},
         {IDC_CONTENT_CONTEXT_CONTEXTUAL_TASKS_SUBMENU, 171},
         {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 172},
-+       {IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE, 173},
-+       {IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME, 174},
 +       {IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR, 175},
 +       {IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE, 176},
         // To add new items:
@@ -85,124 +73,132 @@ index 58c3f8242142d..1400e8c924dd8 100644
    // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:RenderViewContextMenuItem)
  
    // LINT.IfChange(ContextMenuOptionDesktop)
-@@ -2337,6 +2364,20 @@ void RenderViewContextMenu::AppendImageItems() {
-   menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_COPYIMAGELOCATION,
-                                   IDS_CONTENT_CONTEXT_COPYIMAGELOCATION);
+@@ -1347,6 +1362,19 @@ void RenderViewContextMenu::InitMenu() {
+     }
+   }
  
-+  if (params_.src_url.is_valid() &&
-+      (params_.src_url.SchemeIsHTTPOrHTTPS() ||
-+       params_.src_url.SchemeIs("data"))) {
-+    menu_model_.AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE,
-+                        u"AI \u8bc6\u56fe\u4e0e\u63d0\u53d6\u6587\u5b57");
-+  }
-+  if (params_.has_image_contents ||
-+      params_.media_type == ContextMenuDataMediaType::kImage ||
-+      params_.media_type == ContextMenuDataMediaType::kCanvas) {
-+    menu_model_.AddItem(
-+        IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR,
-+        u"\u8bc6\u522b\u4e8c\u7ef4\u7801\u5e76\u6dfb\u52a0\u5230\u9a8c\u8bc1\u5668");
++  if (media_image &&
++      (params_.has_image_contents ||
++       params_.media_type == ContextMenuDataMediaType::kImage)) {
++    size_t count_before_2fa = menu_model_.GetItemCount();
++    if (count_before_2fa > 0 &&
++        menu_model_.GetTypeAt(count_before_2fa - 1) !=
++            ui::MenuModel::TYPE_SEPARATOR) {
++      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
++    }
++    menu_model_.AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR,
++                        u"\u626b\u63cf 2FA \u4e8c\u7ef4\u7801");
 +  }
 +
-   // Don't double-add for linked images, which also add the item.
-   if (params_.link_url.is_empty()) {
-     AppendQRCodeGeneratorItem(/*for_image=*/true, /*draw_icon=*/false,
-@@ -2345,6 +2386,10 @@ void RenderViewContextMenu::AppendImageItems() {
+   if (content_type_->SupportsGroup(
+           ContextMenuContentType::ITEM_GROUP_MEDIA_VIDEO)) {
+     AppendVideoItems();
+@@ -1360,6 +1388,16 @@ void RenderViewContextMenu::InitMenu() {
+   if (content_type_->SupportsGroup(
+           ContextMenuContentType::ITEM_GROUP_MEDIA_CANVAS)) {
+     AppendCanvasItems();
++    if (!media_image) {
++      size_t count_before_canvas_2fa = menu_model_.GetItemCount();
++      if (count_before_canvas_2fa > 0 &&
++          menu_model_.GetTypeAt(count_before_canvas_2fa - 1) !=
++              ui::MenuModel::TYPE_SEPARATOR) {
++        menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
++      }
++      menu_model_.AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR,
++                          u"\u626b\u63cf 2FA \u4e8c\u7ef4\u7801");
++    }
+   }
+ 
+   if (content_type_->SupportsGroup(
+@@ -1611,8 +1649,12 @@ Profile* RenderViewContextMenu::GetProfile() const {
  }
  
- void RenderViewContextMenu::AppendSearchWebForImageItems() {
-+  if (!google_apis::HasAPIKeyConfigured()) {
-+    return;
+ int RenderViewContextMenu::GetSearchForImageIdc() const {
++  const TemplateURL* provider = GetImageSearchProvider();
++  auto* service = TemplateURLServiceFactory::GetForProfile(GetProfile());
+   if (base::FeatureList::IsEnabled(lens::features::kLensStandalone) &&
+-      search::DefaultSearchProviderIsGoogle(GetProfile())) {
++      provider && service &&
++      provider->GetEngineType(service->search_terms_data()) ==
++          SEARCH_ENGINE_GOOGLE) {
+     return IDC_CONTENT_CONTEXT_SEARCHLENSFORIMAGE;
+   }
+   return IDC_CONTENT_CONTEXT_SEARCHWEBFORIMAGE;
+@@ -1625,7 +1667,11 @@ int RenderViewContextMenu::GetRegionSearchIdc() const {
+ }
+ 
+ int RenderViewContextMenu::GetSearchForVideoFrameIdc() const {
+-  return search::DefaultSearchProviderIsGoogle(GetProfile())
++  const TemplateURL* provider = GetImageSearchProvider();
++  auto* service = TemplateURLServiceFactory::GetForProfile(GetProfile());
++  return (provider && service &&
++          provider->GetEngineType(service->search_terms_data()) ==
++              SEARCH_ENGINE_GOOGLE)
+              ? IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME
+              : IDC_CONTENT_CONTEXT_SEARCHWEBFORVIDEOFRAME;
+ }
+@@ -1645,6 +1691,18 @@ const TemplateURL* RenderViewContextMenu::GetImageSearchProvider() const {
+     return nullptr;
+   }
+ 
++  // Always prefer Google Lens / Reverse Image Search regardless of the user's
++  // default text search engine, since Baidu/Sogou/360 lack image_url and Bing
++  // CN redirects drop POST bodies.
++  for (const TemplateURL* turl : service->GetTemplateURLs()) {
++    if (turl->GetEngineType(service->search_terms_data()) ==
++            SEARCH_ENGINE_GOOGLE &&
++        !turl->image_url().empty() &&
++        turl->image_url_ref().IsValid(service->search_terms_data())) {
++      return turl;
++    }
 +  }
 +
-   if (!params_.has_image_contents) {
-     return;
+   const TemplateURL* provider = service->GetDefaultSearchProvider();
+   if (!provider) {
+     return nullptr;
+@@ -1660,7 +1718,9 @@ const TemplateURL* RenderViewContextMenu::GetImageSearchProvider() const {
+ 
+ std::u16string RenderViewContextMenu::GetImageSearchProviderName(
+     const TemplateURL* provider) const {
+-  if (search::DefaultSearchProviderIsGoogle(GetProfile())) {
++  auto* service = TemplateURLServiceFactory::GetForProfile(GetProfile());
++  if (service && provider->GetEngineType(service->search_terms_data()) ==
++                     SEARCH_ENGINE_GOOGLE) {
+     // The image search branding label should always be 'Google'.
+     return provider->short_name();
    }
-@@ -2490,42 +2535,55 @@ void RenderViewContextMenu::AppendVideoItems() {
-   if (base::FeatureList::IsEnabled(media::kContextMenuSearchForVideoFrame) &&
-       IsSearchAllowedByPolicy()) {
-     const int search_for_video_frame_idc = GetSearchForVideoFrameIdc();
--    auto* entry_point_controller =
--        GetBrowser() ? lens::LensOverlayEntryPointController::From(GetBrowser())
--                     : nullptr;
--    bool item_added = false;
--    ui::ImageModel icon = GetLensContextMenuIcon();
--
--    if (entry_point_controller && entry_point_controller->IsEnabled() &&
--        lens::features::UseLensOverlayForVideoFrameSearch()) {
--      // Add the item only if the entrypoint is visible.
--      if (entry_point_controller->AreVisible()) {
--        target_model->AddItemWithStringIdAndIcon(
--            search_for_video_frame_idc,
--            IDS_LENS_OVERLAY_VIDEO_ENTRYPOINT_LABEL_ALT3, icon);
--        item_added = true;
--      }
-+    if (search_for_video_frame_idc ==
-+            IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME &&
-+        !google_apis::HasAPIKeyConfigured()) {
-+      // Skip Google Lens video-frame item when Google API keys are absent.
+@@ -2373,11 +2433,9 @@ void RenderViewContextMenu::AppendSearchWebForImageItems() {
+         search_for_image_idc, IDS_LENS_OVERLAY_IMAGE_ENTRYPOINT_LABEL_ALT3,
+         icon);
+   } else {
+-    menu_model_.AddItemWithIcon(
+-        search_for_image_idc,
+-        l10n_util::GetStringFUTF16(IDS_CONTENT_CONTEXT_SEARCHLENSFORIMAGE,
+-                                   provider->short_name()),
+-        icon);
++    std::u16string label = l10n_util::GetStringFUTF16(
++        IDS_CONTENT_CONTEXT_SEARCHLENSFORIMAGE, provider->short_name());
++    menu_model_.AddItem(search_for_image_idc, label);
+   }
+   const int command_index =
+       menu_model_.GetIndexOfCommandId(search_for_image_idc).value();
+@@ -2508,11 +2566,10 @@ void RenderViewContextMenu::AppendVideoItems() {
      } else {
--      const auto* provider = GetImageSearchProvider();
--      if (provider) {
+       const auto* provider = GetImageSearchProvider();
+       if (provider) {
 -        target_model->AddItemWithIcon(
 -            search_for_video_frame_idc,
 -            l10n_util::GetStringFUTF16(IDS_CONTENT_CONTEXT_SEARCHFORVIDEOFRAME,
 -                                       GetImageSearchProviderName(provider)),
 -            icon);
--        item_added = true;
-+      auto* entry_point_controller =
-+          GetBrowser() ? lens::LensOverlayEntryPointController::From(GetBrowser())
-+                       : nullptr;
-+      bool item_added = false;
-+      ui::ImageModel icon = GetLensContextMenuIcon();
-+
-+      if (entry_point_controller && entry_point_controller->IsEnabled() &&
-+          lens::features::UseLensOverlayForVideoFrameSearch()) {
-+        // Add the item only if the entrypoint is visible.
-+        if (entry_point_controller->AreVisible()) {
-+          target_model->AddItemWithStringIdAndIcon(
-+              search_for_video_frame_idc,
-+              IDS_LENS_OVERLAY_VIDEO_ENTRYPOINT_LABEL_ALT3, icon);
-+          item_added = true;
-+        }
-+      } else {
-+        const auto* provider = GetImageSearchProvider();
-+        if (provider) {
-+          target_model->AddItemWithIcon(
-+              search_for_video_frame_idc,
-+              l10n_util::GetStringFUTF16(IDS_CONTENT_CONTEXT_SEARCHFORVIDEOFRAME,
-+                                         GetImageSearchProviderName(provider)),
-+              icon);
-+          item_added = true;
-+        }
++        std::u16string label = l10n_util::GetStringFUTF16(
++            IDS_CONTENT_CONTEXT_SEARCHFORVIDEOFRAME,
++            GetImageSearchProviderName(provider));
++        target_model->AddItem(search_for_video_frame_idc, label);
+         item_added = true;
        }
--    }
- 
--    if (item_added) {
--      // Used for interactive tests. See LensOverlayControllerCUJTest.
--      target_model->SetElementIdentifierAt(target_model->GetItemCount() - 1,
--                                           kSearchForVideoFrameItem);
-+      if (item_added) {
-+        // Used for interactive tests. See LensOverlayControllerCUJTest.
-+        target_model->SetElementIdentifierAt(target_model->GetItemCount() - 1,
-+                                             kSearchForVideoFrameItem);
- 
--      MaybePrepareForLensQuery();
-+        MaybePrepareForLensQuery();
-+      }
      }
-   }
- 
-+  if ((params_.media_flags & ContextMenuData::kMediaEncrypted) == 0 &&
-+      (params_.media_flags & ContextMenuData::kMediaHasReadableVideoFrame) !=
-+          0) {
-+    target_model->AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME,
-+                          u"用 Browseokay AI 识别视频画面");
-+  }
-+
-   if (use_submenu && video_frame_submenu_model_.GetItemCount() > 0) {
-     menu_model_.AddSubMenu(
-         IDC_CONTENT_CONTEXT_VIDEO_FRAME,
-@@ -3114,6 +3172,13 @@ void RenderViewContextMenu::AppendOtherEditableItems() {
+@@ -3114,6 +3171,18 @@ void RenderViewContextMenu::AppendOtherEditableItems() {
      menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE,
                                      IDS_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE);
    }
@@ -210,26 +206,21 @@ index 58c3f8242142d..1400e8c924dd8 100644
 +      profile &&
 +      browseokay::totp::BrowseokayTotpService::GetInstance()->HasEntriesForUrl(
 +          profile, params_.page_url)) {
++    size_t count = menu_model_.GetItemCount();
++    if (count > 0 &&
++        menu_model_.GetTypeAt(count - 1) != ui::MenuModel::TYPE_SEPARATOR) {
++      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
++    }
 +    menu_model_.AddItem(IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE,
 +                        u"\u586b\u5165 2FA \u9a8c\u8bc1\u7801");
 +  }
  
  #if BUILDFLAG(IS_CHROMEOS)
    // Insert a submenu of clipboard history descriptors.
-@@ -3588,6 +3653,24 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+@@ -3588,6 +3657,14 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
      case IDC_CONTENT_CONTEXT_COPYIMAGELOCATION:
        return params_.src_url.is_valid();
  
-+    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE:
-+      return params_.src_url.is_valid() &&
-+             (params_.src_url.SchemeIsHTTPOrHTTPS() ||
-+              params_.src_url.SchemeIs("data"));
-+
-+    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME:
-+      return (params_.media_flags & ContextMenuData::kMediaEncrypted) == 0 &&
-+             (params_.media_flags & ContextMenuData::kMediaHasReadableVideoFrame) !=
-+                 0;
-+
 +    case IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR:
 +      return params_.has_image_contents ||
 +             params_.media_type == ContextMenuDataMediaType::kImage ||
@@ -241,18 +232,10 @@ index 58c3f8242142d..1400e8c924dd8 100644
      case IDC_CONTENT_CONTEXT_SAVEAVAS:
      case IDC_CONTENT_CONTEXT_SAVEPLUGINAS:
        return IsSaveAsEnabled();
-@@ -4002,6 +4085,22 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4002,6 +4079,14 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
        ExecSearchWebForImage();
        break;
  
-+    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_IMAGE:
-+      ExecBrowseokayAiImage();
-+      break;
-+
-+    case IDC_CONTENT_CONTEXT_BROWSEOKAY_AI_VIDEO_FRAME:
-+      ExecBrowseokayAiVideoFrame();
-+      break;
-+
 +    case IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR:
 +      ExecBrowseokayScan2faQr();
 +      break;
@@ -264,35 +247,11 @@ index 58c3f8242142d..1400e8c924dd8 100644
      case IDC_CONTENT_CONTEXT_GLICSHAREIMAGE:
        ExecGlicShareImage();
        break;
-@@ -5509,6 +5608,564 @@ void RenderViewContextMenu::ExecSearchWebForImage() {
+@@ -5509,6 +5594,288 @@ void RenderViewContextMenu::ExecSearchWebForImage() {
    core_tab_helper->SearchByImage(render_frame_host, params().src_url);
  }
  
 +namespace {
-+
-+constexpr char kBrowseokayVisionEndpoint[] = "https://api.browseokay.okayok.ai/v1/vision";
-+constexpr char kBrowseokayLoginUrl[] = "https://browseokay.okayok.ai/login?source=browser";
-+constexpr char kBrowseokayCreditsUrl[] = "https://browseokay.okayok.ai/settings/credits";
-+constexpr size_t kMaxVisionResponseBytes = 256 * 1024;
-+
-+constexpr net::NetworkTrafficAnnotationTag kBrowseokayVisionAnnotation =
-+    net::DefineNetworkTrafficAnnotation("browseokay_ai_vision", R"(
-+      semantics {
-+        sender: "Browseokay AI Image Recognition"
-+        description:
-+          "Sends the right-clicked image URL or data URL to Browseokay's "
-+          "vision endpoint to describe the image and extract text."
-+        trigger:
-+          "User clicks 'AI 识图与提取文字' in the image or video context menu."
-+        data:
-+          "Image URL or data URL."
-+        destination: OTHER
-+        destination_other: "api.browseokay.okayok.ai"
-+      }
-+      policy {
-+        cookies_allowed: NO
-+        setting: "Triggered only explicitly by user action."
-+      })");
 +
 +void ShowBrowseokayAiOverlay(content::WebContents* web_contents,
 +                             const std::string& status_text,
@@ -418,259 +377,7 @@ index 58c3f8242142d..1400e8c924dd8 100644
 +                                        ISOLATED_WORLD_ID_CHROME_INTERNAL);
 +}
 +
-+void OnBrowseokayVisionComplete(
-+    std::unique_ptr<network::SimpleURLLoader> loader,
-+    base::WeakPtr<content::WebContents> web_contents,
-+    std::string overlay_title,
-+    std::optional<std::string> response_body) {
-+  if (!web_contents) {
-+    return;
-+  }
-+
-+  int status_code = 0;
-+  if (loader && loader->ResponseInfo() && loader->ResponseInfo()->headers) {
-+    status_code = loader->ResponseInfo()->headers->response_code();
-+  }
-+
-+  if (status_code == 401) {
-+    ShowBrowseokayAiOverlay(
-+        web_contents.get(), overlay_title,
-+        "\u4f7f\u7528 AI \u8bc6\u56fe\u9700\u5148\u767b\u5f55 Browseokay \u8d26\u53f7\u3002\n"
-+        "\u65b0\u7528\u6237\u6ce8\u518c\u5373\u514d\u8d39\u9886\u53d6 100 \u79ef\u5206\u3002",
-+        /*is_loading=*/false, "",
-+        "\u767b\u5f55\u9886\u53d6 100 \u79ef\u5206", kBrowseokayLoginUrl);
-+    return;
-+  }
-+
-+  if (status_code == 402) {
-+    int balance = 0;
-+    std::string topup_url = kBrowseokayCreditsUrl;
-+    if (response_body) {
-+      if (auto dict = base::JSONReader::ReadDict(*response_body,
-+                                                 base::JSON_PARSE_RFC)) {
-+        balance = dict->FindInt("balance").value_or(0);
-+        if (const std::string* u = dict->FindString("topupUrl");
-+            u && !u->empty()) {
-+          topup_url = *u;
-+        }
-+      }
-+    }
-+    ShowBrowseokayAiOverlay(
-+        web_contents.get(), overlay_title,
-+        "\u5f53\u524d\u79ef\u5206\u4e0d\u8db3\uff08\u5269\u4f59 " +
-+            base::NumberToString(balance) +
-+            " \u79ef\u5206\uff0c\u8bc6\u56fe\u9700 5 \u79ef\u5206\uff09\u3002",
-+        /*is_loading=*/false, "",
-+        "\u53bb\u5145\u503c\u79ef\u5206", topup_url);
-+    return;
-+  }
-+
-+  if (!response_body || status_code >= 400 ||
-+      (loader && loader->NetError() != net::OK && status_code == 0)) {
-+    std::string err = "AI \u8bc6\u56fe\u8bf7\u6c42\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002";
-+    if (status_code >= 400) {
-+      err = "AI \u8bc6\u56fe\u670d\u52a1\u8fd4\u56de\u9519\u8bef (" +
-+            base::NumberToString(status_code) + ")\u3002";
-+    }
-+    ShowBrowseokayAiOverlay(web_contents.get(), overlay_title, err,
-+                            /*is_loading=*/false);
-+    return;
-+  }
-+
-+  std::optional<base::DictValue> dict =
-+      base::JSONReader::ReadDict(*response_body, base::JSON_PARSE_RFC);
-+  if (!dict) {
-+    ShowBrowseokayAiOverlay(web_contents.get(), overlay_title,
-+                            "AI \u8fd4\u56de\u683c\u5f0f\u5f02\u5e38\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
-+                            /*is_loading=*/false);
-+    return;
-+  }
-+
-+  const std::string* text = dict->FindString("text");
-+  if (!text || text->empty()) {
-+    const std::string* err_msg = dict->FindString("error");
-+    ShowBrowseokayAiOverlay(
-+        web_contents.get(), overlay_title,
-+        err_msg && !err_msg->empty() ? *err_msg : "\u672a\u8bc6\u522b\u5230\u6709\u6548\u5185\u5bb9\u3002",
-+        /*is_loading=*/false);
-+    return;
-+  }
-+
-+  std::string note;
-+  std::optional<int> used = dict->FindInt("creditsUsed");
-+  std::optional<int> remaining = dict->FindInt("remainingCredits");
-+  if (used.has_value() && remaining.has_value()) {
-+    note = "\u672c\u6b21\u6d88\u8017 " + base::NumberToString(*used) +
-+           " \u79ef\u5206 \u00b7 \u5269\u4f59 " +
-+           base::NumberToString(*remaining) + " \u79ef\u5206";
-+  }
-+
-+  ShowBrowseokayAiOverlay(web_contents.get(), overlay_title, *text,
-+                          /*is_loading=*/false, note);
-+}
-+
-+void SendBrowseokayVisionWithToken(
-+    base::WeakPtr<content::WebContents> web_contents,
-+    std::string overlay_title,
-+    std::string req_json,
-+    std::string token) {
-+  if (!web_contents) {
-+    return;
-+  }
-+  if (token.empty()) {
-+    ShowBrowseokayAiOverlay(
-+        web_contents.get(), overlay_title,
-+        "\u4f7f\u7528 AI \u8bc6\u56fe\u9700\u5148\u767b\u5f55 Browseokay \u8d26\u53f7\u3002\n"
-+        "\u65b0\u7528\u6237\u6ce8\u518c\u5373\u514d\u8d39\u9886\u53d6 100 \u79ef\u5206\uff08\u7ea6 20 \u6b21\u8bc6\u56fe\uff09\u3002",
-+        /*is_loading=*/false, "",
-+        "\u767b\u5f55\u9886\u53d6 100 \u79ef\u5206", kBrowseokayLoginUrl);
-+    return;
-+  }
-+
-+  auto resource_request = std::make_unique<network::ResourceRequest>();
-+  resource_request->url = GURL(kBrowseokayVisionEndpoint);
-+  resource_request->method = "POST";
-+  resource_request->credentials_mode = network::mojom::CredentialsMode::kOmit;
-+  resource_request->headers.SetHeader(net::HttpRequestHeaders::kAuthorization,
-+                                      "Bearer " + token);
-+
-+  auto loader = network::SimpleURLLoader::Create(std::move(resource_request),
-+                                                 kBrowseokayVisionAnnotation);
-+  loader->SetAllowHttpErrorResults(true);
-+  loader->AttachStringForUpload(req_json, "application/json");
-+  loader->SetTimeoutDuration(base::Seconds(30));
-+
-+  network::SimpleURLLoader* raw_loader = loader.get();
-+  auto url_loader_factory = web_contents->GetBrowserContext()
-+                                ->GetDefaultStoragePartition()
-+                                ->GetURLLoaderFactoryForBrowserProcess();
-+  raw_loader->DownloadToString(
-+      url_loader_factory.get(),
-+      base::BindOnce(&OnBrowseokayVisionComplete, std::move(loader),
-+                     web_contents, std::move(overlay_title)),
-+      kMaxVisionResponseBytes);
-+}
-+
-+void StartBrowseokayVisionForPayload(
-+    base::WeakPtr<content::WebContents> web_contents,
-+    std::string overlay_title,
-+    std::string req_json) {
-+  if (!web_contents) {
-+    return;
-+  }
-+  Profile* profile =
-+      Profile::FromBrowserContext(web_contents->GetBrowserContext());
-+  if (!profile) {
-+    return;
-+  }
-+  browseokay::BrowseokayAccountService::GetInstance()->GetBearerToken(
-+      profile->GetOriginalProfile(),
-+      base::BindOnce(&SendBrowseokayVisionWithToken, web_contents,
-+                     std::move(overlay_title), std::move(req_json)));
-+}
-+
-+void OnVideoFrameCapturedForAi(
-+    base::WeakPtr<content::WebContents> web_contents,
-+    const SkBitmap& bitmap,
-+    const gfx::Rect& /*region_bounds*/) {
-+  if (!web_contents) {
-+    return;
-+  }
-+  if (bitmap.isNull() || bitmap.empty()) {
-+    ShowBrowseokayAiOverlay(
-+        web_contents.get(), "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
-+        "\u65e0\u6cd5\u83b7\u53d6\u5f53\u524d\u89c6\u9891\u5e27\uff0c\u8bf7\u786e\u8ba4\u89c6\u9891\u5df2\u52a0\u8f7d\u3002",
-+        /*is_loading=*/false);
-+    return;
-+  }
-+  std::optional<std::vector<uint8_t>> png =
-+      gfx::PNGCodec::FastEncodeBGRASkBitmap(bitmap,
-+                                            /*discard_transparency=*/true);
-+  if (!png || png->empty()) {
-+    ShowBrowseokayAiOverlay(
-+        web_contents.get(), "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
-+        "\u89c6\u9891\u5e27\u7f16\u7801\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
-+        /*is_loading=*/false);
-+    return;
-+  }
-+
-+  base::DictValue req_dict;
-+  req_dict.Set("imageDataUrl",
-+               "data:image/png;base64," + base::Base64Encode(*png));
-+  req_dict.Set("lang", "zh-CN");
-+  if (Profile* profile =
-+          Profile::FromBrowserContext(web_contents->GetBrowserContext())) {
-+    if (PrefService* prefs = profile->GetPrefs()) {
-+      const std::string model = prefs->GetString(browseokay::kAiVisionModelPref);
-+      if (!model.empty()) {
-+        req_dict.Set("model", model);
-+      }
-+    }
-+  }
-+  std::optional<std::string> req_json = base::WriteJson(req_dict);
-+  if (!req_json) {
-+    return;
-+  }
-+
-+  StartBrowseokayVisionForPayload(web_contents, "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
-+                                 std::move(*req_json));
-+}
-+
 +}  // namespace
-+
-+void RenderViewContextMenu::ExecBrowseokayAiImage() {
-+  if (!source_web_contents_ || !params_.src_url.is_valid()) {
-+    return;
-+  }
-+
-+  base::DictValue req_dict;
-+  if (params_.src_url.SchemeIs("data")) {
-+    req_dict.Set("imageDataUrl", params_.src_url.spec());
-+  } else {
-+    req_dict.Set("imageUrl", params_.src_url.spec());
-+  }
-+  req_dict.Set("lang", "zh-CN");
-+  if (Profile* profile = Profile::FromBrowserContext(
-+          source_web_contents_->GetBrowserContext())) {
-+    if (PrefService* prefs = profile->GetPrefs()) {
-+      const std::string model = prefs->GetString(browseokay::kAiVisionModelPref);
-+      if (!model.empty()) {
-+        req_dict.Set("model", model);
-+      }
-+    }
-+  }
-+
-+  std::optional<std::string> req_json = base::WriteJson(req_dict);
-+  if (!req_json) {
-+    return;
-+  }
-+
-+  ShowBrowseokayAiOverlay(source_web_contents_, "AI \u8bc6\u56fe\u4e0e\u63d0\u53d6\u6587\u5b57",
-+                          "\u6b63\u5728\u8bc6\u522b\u56fe\u7247\u5185\u5bb9\u4e0e\u6587\u5b57\uff0c\u8bf7\u7a0d\u5019...",
-+                          /*is_loading=*/true);
-+  StartBrowseokayVisionForPayload(source_web_contents_->GetWeakPtr(),
-+                                 "AI \u8bc6\u56fe\u4e0e\u63d0\u53d6\u6587\u5b57",
-+                                 std::move(*req_json));
-+}
-+
-+void RenderViewContextMenu::ExecBrowseokayAiVideoFrame() {
-+  if (!source_web_contents_) {
-+    return;
-+  }
-+  RenderFrameHost* frame_host = GetRenderFrameHost();
-+  if (!frame_host) {
-+    return;
-+  }
-+
-+  ShowBrowseokayAiOverlay(source_web_contents_, "AI \u89c6\u9891\u753b\u9762\u8bc6\u56fe",
-+                          "\u6b63\u5728\u6293\u53d6\u89c6\u9891\u753b\u9762\u5e76\u8bc6\u522b\uff0c\u8bf7\u7a0d\u5019...",
-+                          /*is_loading=*/true);
-+
-+  frame_host->RequestVideoFrameAtWithBoundsHint(
-+      gfx::Point(params_.x, params_.y), gfx::Size(1280, 1280), 1280 * 1280,
-+      base::BindOnce(&OnVideoFrameCapturedForAi,
-+                     source_web_contents_->GetWeakPtr()));
-+}
 +
 +void RenderViewContextMenu::ExecBrowseokayScan2faQr() {
 +  if (!source_web_contents_) {
@@ -829,3 +536,19 @@ index 58c3f8242142d..1400e8c924dd8 100644
  void RenderViewContextMenu::ExecLoadImage() {
    RenderFrameHost* render_frame_host = GetRenderFrameHost();
    if (!render_frame_host) {
+@@ -6121,14 +6488,7 @@ void RenderViewContextMenu::AddItemWithOptionalIcon(
+     int command,
+     int string,
+     const gfx::VectorIcon& icon) {
+-  if (features::IsMenuSimplificationEnabled() && !icon.is_empty()) {
+-    menu_model_.AddItemWithStringIdAndIcon(
+-        command, string,
+-        ui::ImageModel::FromVectorIcon(icon, ui::kColorMenuIcon,
+-                                       ui::SimpleMenuModel::kDefaultIconSize));
+-  } else {
+-    menu_model_.AddItemWithStringId(command, string);
+-  }
++  menu_model_.AddItemWithStringId(command, string);
+ }
+ 
+ bool RenderViewContextMenu::IsPasswordField() const {

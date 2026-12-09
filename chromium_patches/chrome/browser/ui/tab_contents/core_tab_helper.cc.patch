@@ -1,0 +1,116 @@
+diff --git a/chrome/browser/ui/tab_contents/core_tab_helper.cc b/chrome/browser/ui/tab_contents/core_tab_helper.cc
+index 0b9009cb93bb6..89ad5edae5e3c 100644
+--- a/chrome/browser/ui/tab_contents/core_tab_helper.cc
++++ b/chrome/browser/ui/tab_contents/core_tab_helper.cc
+@@ -29,6 +29,7 @@
+ #include "components/lens/lens_features.h"
+ #include "components/lens/lens_url_utils.h"
+ #include "components/search/search.h"
++#include "components/search_engines/search_engine_type.h"
+ #include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -83,6 +84,21 @@ gfx::Image DownscaleImage(const gfx::Image& image) {
+       lens::kMaxAreaForImageSearch);
+ }
+ 
++const TemplateURL* FindImageSearchProvider(TemplateURLService* service) {
++  if (!service) {
++    return nullptr;
++  }
++  for (const TemplateURL* turl : service->GetTemplateURLs()) {
++    if (turl->GetEngineType(service->search_terms_data()) ==
++            SEARCH_ENGINE_GOOGLE &&
++        !turl->image_url().empty() &&
++        turl->image_url_ref().IsValid(service->search_terms_data())) {
++      return turl;
++    }
++  }
++  return service->GetDefaultSearchProvider();
++}
++
+ }  // namespace
+ 
+ CoreTabHelper::CoreTabHelper(WebContents* web_contents)
+@@ -284,9 +300,14 @@ void CoreTabHelper::SearchByImageImpl(
+   }
+ 
+   TemplateURLService* template_url_service = GetTemplateURLService();
+-  const TemplateURL* const default_provider =
+-      template_url_service->GetDefaultSearchProvider();
+-  DCHECK(default_provider);
++  const TemplateURL* const image_provider =
++      FindImageSearchProvider(template_url_service);
++  if (!image_provider || image_provider->image_url().empty()) {
++    return;
++  }
++  const bool is_google_image_search =
++      image_provider->GetEngineType(
++          template_url_service->search_terms_data()) == SEARCH_ENGINE_GOOGLE;
+   TemplateURLRef::SearchTermsArgs search_args =
+       TemplateURLRef::SearchTermsArgs(std::u16string());
+ 
+@@ -307,12 +328,12 @@ void CoreTabHelper::SearchByImageImpl(
+ 
+   std::string additional_query_params_modified = additional_query_params;
+   if (base::FeatureList::IsEnabled(lens::features::kLensStandalone) &&
+-      search::DefaultSearchProviderIsGoogle(template_url_service)) {
++      is_google_image_search) {
+     lens::AppendLogsQueryParam(&additional_query_params_modified,
+                                std::move(log_data));
+   }
+ 
+-  if (search::DefaultSearchProviderIsGoogle(template_url_service)) {
++  if (is_google_image_search) {
+     search_args.processed_image_dimensions =
+         base::NumberToString(image.Size().width()) + "," +
+         base::NumberToString(image.Size().height());
+@@ -321,7 +342,7 @@ void CoreTabHelper::SearchByImageImpl(
+   search_args.image_original_size = original_image.Size();
+   search_args.additional_query_params = additional_query_params_modified;
+   TemplateURLRef::PostContent post_content;
+-  GURL search_url(default_provider->image_url_ref().ReplaceSearchTerms(
++  GURL search_url(image_provider->image_url_ref().ReplaceSearchTerms(
+       search_args, template_url_service->search_terms_data(), &post_content));
+   PostContentToURL(post_content, search_url);
+ }
+@@ -507,20 +528,25 @@ void CoreTabHelper::DoSearchByImage(
+   }
+ 
+   TemplateURLService* template_url_service = GetTemplateURLService();
+-  const TemplateURL* const default_provider =
+-      template_url_service->GetDefaultSearchProvider();
+-  DCHECK(default_provider);
++  const TemplateURL* const image_provider =
++      FindImageSearchProvider(template_url_service);
++  if (!image_provider || image_provider->image_url().empty()) {
++    return;
++  }
++  const bool is_google_image_search =
++      image_provider->GetEngineType(
++          template_url_service->search_terms_data()) == SEARCH_ENGINE_GOOGLE;
+ 
+   std::string additional_query_params_modified = additional_query_params;
+   if (base::FeatureList::IsEnabled(lens::features::kLensStandalone) &&
+-      search::DefaultSearchProviderIsGoogle(template_url_service)) {
++      is_google_image_search) {
+     lens::AppendLogsQueryParam(&additional_query_params_modified,
+                                std::move(log_data));
+   }
+ 
+   TemplateURLRef::SearchTermsArgs search_args =
+       TemplateURLRef::SearchTermsArgs(std::u16string());
+-  if (search::DefaultSearchProviderIsGoogle(template_url_service)) {
++  if (is_google_image_search) {
+     search_args.processed_image_dimensions =
+         base::NumberToString(downscaled_size.width()) + "," +
+         base::NumberToString(downscaled_size.height());
+@@ -533,7 +559,7 @@ void CoreTabHelper::DoSearchByImage(
+   search_args.image_original_size = original_size;
+   search_args.additional_query_params = additional_query_params_modified;
+   TemplateURLRef::PostContent post_content;
+-  const TemplateURLRef& template_url = default_provider->image_url_ref();
++  const TemplateURLRef& template_url = image_provider->image_url_ref();
+   GURL search_url(template_url.ReplaceSearchTerms(
+       search_args, template_url_service->search_terms_data(), &post_content));
+ 

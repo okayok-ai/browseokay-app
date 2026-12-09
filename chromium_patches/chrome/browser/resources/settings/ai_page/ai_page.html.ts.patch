@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.html.ts b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
-index 26ea2c60e8c18..ee4989df7525f 100644
+index 26ea2c60e8c18..0a88daf449ca9 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.html.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
-@@ -11,6 +11,105 @@ export function getHtml(this: SettingsAiPageElement) {
+@@ -11,6 +11,85 @@ export function getHtml(this: SettingsAiPageElement) {
  <!-- TODO(crbug.com/362225975): Remove V2 suffixes. -->
  <settings-section page-title="$i18n{aiPageTitle}">
    <div>
@@ -37,26 +37,6 @@ index 26ea2c60e8c18..ee4989df7525f 100644
 +        ${this.getModelsFor_('translate').map(m => html`
 +          <option value="${m.id}"
 +              ?selected="${m.id === this.getSelectedModel_('translate')}">
-+            ${this.formatModelOption_(m)}
-+          </option>
-+        `)}
-+      </select>
-+    </div>
-+
-+    <div class="settings-box">
-+      <div class="start">
-+        <div>图像 / 视频帧 AI 识图模型</div>
-+        <div class="secondary">用于右键图片或视频帧 AI 识图与文字提取</div>
-+      </div>
-+      <select id="visionModelSelect" class="md-select bo-ai-select"
-+          aria-label="AI 识图模型"
-+          @change="${this.onVisionModelChange_}">
-+        <option value="" ?selected="${this.getSelectedModel_('vision') === ''}">
-+          跟随服务端默认模型
-+        </option>
-+        ${this.getModelsFor_('vision').map(m => html`
-+          <option value="${m.id}"
-+              ?selected="${m.id === this.getSelectedModel_('vision')}">
 +            ${this.formatModelOption_(m)}
 +          </option>
 +        `)}
@@ -108,7 +88,7 @@ index 26ea2c60e8c18..ee4989df7525f 100644
      <cr-link-row id="passwordChangeRowV2" class="hr"
          ?hidden="${!this.showPasswordChangeControl_}"
          start-icon="cr20:password-manager"
-@@ -80,8 +179,10 @@ export function getHtml(this: SettingsAiPageElement) {
+@@ -80,8 +159,10 @@ export function getHtml(this: SettingsAiPageElement) {
          sub-label="$i18n{googleSearchAiModeWorkspaceSublabel}"
          @click="${this.onGoogleSearchAiModeWorkspaceRowClick_}" external>
      </cr-link-row>

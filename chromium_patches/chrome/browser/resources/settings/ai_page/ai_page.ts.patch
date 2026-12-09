@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.ts b/chrome/browser/resources/settings/ai_page/ai_page.ts
-index 3d1d0e1ce1caa..fbbec91df3b42 100644
+index 3d1d0e1ce1caa..175fa857fd930 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.ts
 @@ -2,6 +2,7 @@
@@ -74,7 +74,7 @@ index 3d1d0e1ce1caa..fbbec91df3b42 100644
      // <if expr="_google_chrome">
      const setOnDeviceAiPref = (onDeviceAiEnabled: OnDeviceAiEnabled) =>
          this.setOnDeviceAiPref_(onDeviceAiEnabled);
-@@ -389,6 +423,119 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -389,6 +423,115 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
          `Failed to find associated control for child '${childViewId}'`);
      return control;
    }
@@ -157,10 +157,6 @@ index 3d1d0e1ce1caa..fbbec91df3b42 100644
 +
 +  protected onTranslateModelChange_(e: Event) {
 +    this.saveModelSelection_('translate', e);
-+  }
-+
-+  protected onVisionModelChange_(e: Event) {
-+    this.saveModelSelection_('vision', e);
 +  }
 +
 +  protected onChatModelChange_(e: Event) {
