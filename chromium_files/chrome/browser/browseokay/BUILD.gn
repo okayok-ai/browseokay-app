@@ -81,6 +81,8 @@ source_set("browseokay") {
     "ui/spaces_ui.h",
     "ui/task_status_ring_view.cc",
     "ui/task_status_ring_view.h",
+    "ui/webstore_banner_helper.cc",
+    "ui/webstore_banner_helper.h",
   ]
 
   deps = [
