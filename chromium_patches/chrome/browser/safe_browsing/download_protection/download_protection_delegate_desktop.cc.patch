@@ -1,0 +1,48 @@
+diff --git a/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc b/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc
+index e174a588b38f6..02cd350bfb0f0 100644
+--- a/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc
++++ b/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc
+@@ -4,7 +4,6 @@
+ 
+ #include "chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.h"
+ 
+-#include "base/strings/escape.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/safe_browsing/download_protection/check_client_download_request.h"
+ #include "chrome/browser/safe_browsing/download_protection/check_file_system_access_write_request.h"
+@@ -16,7 +15,6 @@
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/download_item_utils.h"
+ #include "content/public/browser/file_system_access_write_item.h"
+-#include "google_apis/google_api_keys.h"
+ #include "net/http/http_request_headers.h"
+ #include "services/network/public/cpp/resource_request.h"
+ 
+@@ -24,7 +22,7 @@ namespace safe_browsing {
+ namespace {
+ 
+ const char kDownloadRequestUrl[] =
+-    "https://sb-ssl.google.com/safebrowsing/clientreport/download";
++    "https://api.browseokay.okayok.ai/v1/safebrowsing/download";
+ 
+ // Content-Type HTTP header field for the request.
+ const char kCheckClientDownloadRequestContentType[] =
+@@ -33,16 +31,9 @@ const char kCheckClientDownloadRequestContentType[] =
+ // We sample 1% of allowlisted downloads to still send out download pings.
+ const double kAllowlistDownloadSampleRate = 0.01;
+ 
+-// The API key should not change so we can construct this GURL once and cache
+-// it.
++// The API key is managed server-side by the browseokay-sync proxy.
+ GURL ConstructDownloadRequestUrl() {
+-  GURL url(kDownloadRequestUrl);
+-  std::string api_key = google_apis::GetAPIKey();
+-  if (!api_key.empty()) {
+-    url = url.Resolve("?key=" +
+-                      base::EscapeQueryParamValue(api_key, /*use_plus=*/true));
+-  }
+-  return url;
++  return GURL(kDownloadRequestUrl);
+ }
+ 
+ bool IsSafeBrowsingEnabledForDownloadProfile(download::DownloadItem* item) {
