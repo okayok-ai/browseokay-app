@@ -1,0 +1,35 @@
+# Copyright 2026 Okayok AI
+
+import("//build/config/mac/rules.gni")
+
+declare_args() {
+  # Staged sherpa-onnx runtime libraries (staged outside git by
+  # scripts/stage-sherpa-onnx.sh so third-party binaries stay out of the repo).
+  browseokay_sherpa_stage_dir = ""
+}
+
+if (browseokay_sherpa_stage_dir == "") {
+  browseokay_sherpa_stage_dir = getenv("BROWSEOKAY_SHERPA_STAGE")
+}
+if (browseokay_sherpa_stage_dir == "") {
+  browseokay_sherpa_stage_dir =
+      "/Volumes/Data1/workspace/okayok/.stage/sherpa-onnx"
+}
+
+source_set("headers") {
+  public = [ "include/sherpa-onnx/c-api/c-api.h" ]
+  include_dirs = [ "include" ]
+}
+
+if (is_mac && current_cpu == "arm64") {
+  bundle_data("sherpa_onnx_libraries") {
+    sources = [
+      "$browseokay_sherpa_stage_dir/lib/mac_arm64/libonnxruntime.dylib",
+      "$browseokay_sherpa_stage_dir/lib/mac_arm64/libsherpa-onnx-c-api.dylib",
+    ]
+    outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
+  }
+} else {
+  group("sherpa_onnx_libraries") {
+  }
+}

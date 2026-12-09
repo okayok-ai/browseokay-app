@@ -1,0 +1,160 @@
+// Copyright 2026 Okayok AI
+// Browser-process strict cloud ASR recognizers backed by
+// https://api.browseokay.okayok.ai/v1/asr. Keeps speech_recognition.sb
+// air-gapped and Browseokay bearer tokens strictly inside the browser process.
+// Never silently falls back to local on-device SODA/Sherpa models.
+
+#ifndef CHROME_BROWSER_SPEECH_CLOUD_SPEECH_RECOGNIZER_H_
+#define CHROME_BROWSER_SPEECH_CLOUD_SPEECH_RECOGNIZER_H_
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/containers/span.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "media/mojo/mojom/audio_data.mojom.h"
+#include "media/mojo/mojom/speech_recognition.mojom.h"
+#include "media/mojo/mojom/speech_recognition_audio_forwarder.mojom.h"
+#include "media/mojo/mojom/speech_recognizer.mojom.h"
+#include "mojo/public/cpp/bindings/pending_receiver.h"
+#include "mojo/public/cpp/bindings/pending_remote.h"
+#include "mojo/public/cpp/bindings/receiver.h"
+#include "mojo/public/cpp/bindings/remote.h"
+
+namespace content {
+class BrowserContext;
+}
+
+namespace network {
+class SimpleURLLoader;
+}
+
+namespace speech {
+
+// Browser-side Live Caption recognizer that uploads buffered 16kHz WAV chunks
+// to Browseokay's /v1/asr endpoint when the user selects a `cloud:*` model.
+class CloudLiveCaptionRecognizer
+    : public media::mojom::SpeechRecognitionRecognizer {
+ public:
+  CloudLiveCaptionRecognizer(
+      content::BrowserContext* context,
+      mojo::PendingRemote<media::mojom::SpeechRecognitionRecognizerClient>
+          client,
+      media::mojom::SpeechRecognitionOptionsPtr options,
+      std::string model_id);
+  ~CloudLiveCaptionRecognizer() override;
+
+  CloudLiveCaptionRecognizer(const CloudLiveCaptionRecognizer&) = delete;
+  CloudLiveCaptionRecognizer& operator=(const CloudLiveCaptionRecognizer&) =
+      delete;
+
+  // media::mojom::SpeechRecognitionRecognizer:
+  void SendAudioToSpeechRecognitionService(
+      media::mojom::AudioDataS16Ptr buffer,
+      std::optional<base::TimeDelta> media_start_pts) override;
+  void MarkDone() override;
+  void OnLanguageChanged(const std::string& language) override;
+  void OnMaskOffensiveWordsChanged(bool mask_offensive_words) override;
+  void UpdateRecognitionContext(
+      const media::SpeechRecognitionRecognitionContext& recognition_context)
+      override;
+
+ private:
+  void MaybeFlushChunk(bool force);
+  void UploadChunk(std::vector<int16_t> samples, bool final_flush);
+  void OnTokenFetched(std::vector<int16_t> samples,
+                      bool final_flush,
+                      std::string token);
+  void OnUploadComplete(std::unique_ptr<network::SimpleURLLoader> loader,
+                        bool final_flush,
+                        std::optional<std::string> response_body);
+  void OnClientEventReply(bool continue_recognition);
+  void EmitCaptionAndHalt(const std::string& message);
+  void OnClientDisconnected();
+
+  raw_ptr<content::BrowserContext> context_;
+  mojo::Remote<media::mojom::SpeechRecognitionRecognizerClient> client_remote_;
+  std::string language_;
+  std::string model_id_;
+
+  std::vector<int16_t> pending_samples_;
+  size_t trailing_silence_samples_ = 0;
+  bool has_speech_in_chunk_ = false;
+  bool inflight_ = false;
+  bool halted_ = false;
+  bool stopped_ = false;
+  bool client_requesting_ = true;
+
+  std::vector<int16_t> queued_samples_;
+  bool queued_final_ = false;
+
+  base::WeakPtrFactory<CloudLiveCaptionRecognizer> weak_factory_{this};
+};
+
+// Browser-side WebSpeech session (`window.SpeechRecognition` / NTP mic) that
+// uploads buffered 16kHz WAV speech segments to /v1/asr without falling back.
+class CloudWebSpeechSession
+    : public media::mojom::SpeechRecognitionSession,
+      public media::mojom::SpeechRecognitionAudioForwarder {
+ public:
+  CloudWebSpeechSession(
+      content::BrowserContext* context,
+      mojo::PendingRemote<media::mojom::SpeechRecognitionSessionClient> client,
+      mojo::PendingReceiver<media::mojom::SpeechRecognitionAudioForwarder>
+          audio_forwarder,
+      std::string language,
+      std::string model_id,
+      bool continuous);
+  ~CloudWebSpeechSession() override;
+
+  CloudWebSpeechSession(const CloudWebSpeechSession&) = delete;
+  CloudWebSpeechSession& operator=(const CloudWebSpeechSession&) = delete;
+
+  // media::mojom::SpeechRecognitionSession:
+  void Abort() override;
+  void StopCapture() override;
+  void UpdateRecognitionContext(
+      const media::SpeechRecognitionRecognitionContext& recognition_context)
+      override;
+
+  // media::mojom::SpeechRecognitionAudioForwarder:
+  void AddAudioFromRenderer(media::mojom::AudioDataS16Ptr buffer) override;
+
+ private:
+  void FlushCapturedAudio(bool finish_session);
+  void OnTokenFetched(std::vector<int16_t> samples,
+                      bool finish_session,
+                      std::string token);
+  void OnUploadComplete(std::unique_ptr<network::SimpleURLLoader> loader,
+                      bool finish_session,
+                      std::optional<std::string> response_body);
+  void FinishWithError(media::mojom::SpeechRecognitionErrorCode code);
+  void EndSession();
+  void OnClientDisconnected();
+
+  raw_ptr<content::BrowserContext> context_;
+  mojo::Remote<media::mojom::SpeechRecognitionSessionClient> session_client_;
+  mojo::Receiver<media::mojom::SpeechRecognitionAudioForwarder>
+      audio_forwarder_{this};
+  std::string language_;
+  std::string model_id_;
+  bool continuous_ = false;
+
+  std::vector<int16_t> captured_samples_;
+  size_t trailing_silence_samples_ = 0;
+  bool audio_started_ = false;
+  bool sound_started_ = false;
+  bool capture_stopped_ = false;
+  bool ended_ = false;
+  size_t pending_uploads_ = 0;
+
+  base::WeakPtrFactory<CloudWebSpeechSession> weak_factory_{this};
+};
+
+}  // namespace speech
+
+#endif  // CHROME_BROWSER_SPEECH_CLOUD_SPEECH_RECOGNIZER_H_

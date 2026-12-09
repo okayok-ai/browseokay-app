@@ -1,0 +1,30 @@
+diff --git a/chrome/browser/speech/BUILD.gn b/chrome/browser/speech/BUILD.gn
+index 2e3db76307b84..56b42988e25cb 100644
+--- a/chrome/browser/speech/BUILD.gn
++++ b/chrome/browser/speech/BUILD.gn
+@@ -115,6 +115,8 @@ source_set("impl") {
+   if (!is_android) {
+     sources += [
+       "chrome_speech_recognition_service.cc",
++      "cloud_speech_recognizer.cc",
++      "cloud_speech_recognizer.h",
+       "on_device_live_caption_recognizer.cc",
+       "speech_recognition_client_browser_interface.cc",
+       "speech_recognition_client_browser_interface_factory.cc",
+@@ -124,6 +126,7 @@ source_set("impl") {
+ 
+     deps += [
+       "//chrome/browser/accessibility/live_caption",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/content_settings:content_settings_factory",
+       "//chrome/browser/profiles:profile",
+       "//components/content_settings/core/browser",
+@@ -137,6 +140,8 @@ source_set("impl") {
+       "//components/soda:constants",
+       "//components/soda:utils",
+       "//media",
++      "//services/network/public/cpp",
++      "//services/network/public/mojom",
+       "//services/on_device_model/public/mojom",
+     ]
+   }

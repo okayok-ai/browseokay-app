@@ -1,0 +1,22 @@
+diff --git a/content/browser/speech/speech_recognition_manager_impl.cc b/content/browser/speech/speech_recognition_manager_impl.cc
+index ed1d1d516a0d2..1181d014e7828 100644
+--- a/content/browser/speech/speech_recognition_manager_impl.cc
++++ b/content/browser/speech/speech_recognition_manager_impl.cc
+@@ -44,6 +44,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/common/content_client.h"
++#include "google_apis/google_api_keys.h"
+ #include "media/audio/audio_device_description.h"
+ #include "media/base/limits.h"
+ #include "media/base/media_switches.h"
+@@ -977,6 +978,9 @@ SpeechRecognitionSessionContext SpeechRecognitionManagerImpl::GetSessionContext(
+ bool SpeechRecognitionManagerImpl::UseOnDeviceSpeechRecognition(
+     const SpeechRecognitionSessionConfig& config) {
+ #if !BUILDFLAG(IS_FUCHSIA) && !BUILDFLAG(IS_ANDROID)
++  if (!google_apis::HasAPIKeyConfigured() && config.on_device_available) {
++    return true;
++  }
+   return config.on_device &&
+          (config.on_device_available || !config.allow_cloud_fallback);
+ #else

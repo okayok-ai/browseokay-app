@@ -213,3 +213,32 @@ features:
       - components/translate/core/browser/translate_script.cc
       - components/translate/core/browser/translate_script.h
       - components/translate/core/common/translate_util.cc
+
+  speech_live_captions:
+    description: >-
+      实时字幕与 Web Speech 语音识别：默认离线加载内置 sherpa-onnx（经 scripts/stage-sherpa-onnx.sh
+      外置 staging，不进 git）与从 models.okayok.ai 下载校检的 SenseVoice-int8 + Silero VAD 模型；
+      并在选择 cloud:* ASR 模型时可选路由到 api.browseokay.okayok.ai/v1/asr
+    files:
+      - chrome/BUILD.gn
+      - chrome/browser/accessibility/BUILD.gn
+      - chrome/browser/accessibility/DEPS
+      - chrome/browser/accessibility/soda_installer_impl.cc
+      - chrome/browser/accessibility/soda_installer_impl.h
+      - chrome/browser/renderer_context_menu/accessibility_labels_menu_observer.cc
+      - chrome/browser/speech/BUILD.gn
+      - chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
+      - chrome/browser/speech/chrome_speech_recognition_service.cc
+      - chrome/browser/speech/chrome_speech_recognition_service.h
+      - chrome/browser/speech/cloud_speech_recognizer.cc
+      - chrome/browser/speech/cloud_speech_recognizer.h
+      - chrome/services/speech/BUILD.gn
+      - chrome/services/speech/DEPS
+      - chrome/services/speech/speech_recognition_recognizer_impl.cc
+      - chrome/services/speech/speech_recognition_service_impl.cc
+      - chrome/services/speech/soda/BUILD.gn
+      - chrome/services/speech/soda/sherpa_soda_client.cc
+      - chrome/services/speech/soda/sherpa_soda_client.h
+      - content/browser/speech/speech_recognition_dispatcher_host.cc
+      - content/browser/speech/speech_recognition_manager_impl.cc
+      - third_party/sherpa_onnx/**

@@ -1,0 +1,18 @@
+diff --git a/chrome/browser/accessibility/BUILD.gn b/chrome/browser/accessibility/BUILD.gn
+index a0892824758aa..8edf615ae6d2d 100644
+--- a/chrome/browser/accessibility/BUILD.gn
++++ b/chrome/browser/accessibility/BUILD.gn
+@@ -111,9 +111,13 @@ source_set("impl") {
+   if (!is_android && !is_chromeos) {
+     sources += [ "soda_installer_impl.cc" ]
+     deps += [
++      "//build:branding_buildflags",
+       "//chrome/browser/component_updater",
+       "//components/soda",
+       "//components/soda:constants",
++      "//crypto",
++      "//services/network/public/cpp",
++      "//services/network/public/mojom",
+     ]
+   }
+ 

@@ -7,6 +7,7 @@ DIST_OUT="${DIST_OUT:-out/Dist}"
 
 "$ROOT/scripts/stage-agent-runtime.sh"
 "$ROOT/scripts/stage-sparkle.sh"
+"$ROOT/scripts/stage-sherpa-onnx.sh"
 
 cd "$CHROMIUM_SRC"
 mkdir -p "$DIST_OUT"

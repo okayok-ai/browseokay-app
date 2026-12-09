@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc b/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
+index 4cd81e4086330..b58662ea4495a 100644
+--- a/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
++++ b/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
+@@ -22,6 +22,7 @@
+ #include "content/public/browser/speech_recognition_session_context.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "google_apis/google_api_keys.h"
+ #include "media/mojo/mojom/speech_recognition_error.mojom.h"
+ #include "media/mojo/mojom/speech_recognition_result.mojom.h"
+ 
+@@ -254,6 +255,23 @@ void ChromeSpeechRecognitionManagerDelegate::CheckRenderFrameType(
+   check_permission = true;
+ #endif
+ 
++#if !BUILDFLAG(IS_ANDROID) && BUILDFLAG(ENABLE_SPEECH_SERVICE)
++  if (!google_apis::HasAPIKeyConfigured()) {
++    if (auto* installer = speech::SodaInstaller::GetInstance()) {
++      PrefService* local_state =
++          g_browser_process ? g_browser_process->local_state() : nullptr;
++      if (local_state) {
++        if (!installer->IsSodaBinaryInstalled()) {
++          installer->InstallSoda(local_state);
++        }
++        if (!installer->IsSodaInstalled(speech::LanguageCode::kEnUs)) {
++          installer->InstallLanguage(speech::kUsEnglishLocale, local_state);
++        }
++      }
++    }
++  }
++#endif
++
+   content::GetIOThreadTaskRunner({})->PostTask(
+       FROM_HERE,
+       base::BindOnce(std::move(callback), check_permission, allowed));

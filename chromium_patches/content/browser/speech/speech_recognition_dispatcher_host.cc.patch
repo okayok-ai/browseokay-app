@@ -1,0 +1,25 @@
+diff --git a/content/browser/speech/speech_recognition_dispatcher_host.cc b/content/browser/speech/speech_recognition_dispatcher_host.cc
+index f0d883e790075..fe5b8e983692a 100644
+--- a/content/browser/speech/speech_recognition_dispatcher_host.cc
++++ b/content/browser/speech/speech_recognition_dispatcher_host.cc
+@@ -28,6 +28,7 @@
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/common/content_client.h"
+ #include "content/public/common/content_switches.h"
++#include "google_apis/google_api_keys.h"
+ #include "ipc/constants.mojom.h"
+ #include "media/base/media_switches.h"
+ #include "media/mojo/mojom/speech_recognizer.mojom.h"
+@@ -250,6 +251,12 @@ void SpeechRecognitionDispatcherHost::StartRequestOnUI(
+ 
+   bool use_on_device = false;
+ #if !BUILDFLAG(IS_FUCHSIA) && !BUILDFLAG(IS_ANDROID)
++  bool force_local_when_unkeyed =
++      !google_apis::HasAPIKeyConfigured() && can_render_frame_use_on_device &&
++      on_device_available;
++  if (force_local_when_unkeyed) {
++    params->on_device = true;
++  }
+   use_on_device = can_render_frame_use_on_device && params->on_device &&
+                   (on_device_available || !params->allow_cloud_fallback);
+ #endif

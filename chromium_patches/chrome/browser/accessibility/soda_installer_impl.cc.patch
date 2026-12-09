@@ -1,0 +1,498 @@
+diff --git a/chrome/browser/accessibility/soda_installer_impl.cc b/chrome/browser/accessibility/soda_installer_impl.cc
+index 4a7690ada0f37..8a9c10ea4ee2a 100644
+--- a/chrome/browser/accessibility/soda_installer_impl.cc
++++ b/chrome/browser/accessibility/soda_installer_impl.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/accessibility/soda_installer_impl.h"
+ 
+ #include <algorithm>
++#include <array>
+ #include <map>
+ #include <string>
+ #include <vector>
+@@ -12,25 +13,191 @@
+ #include "base/check_op.h"
+ #include "base/containers/flat_set.h"
+ #include "base/feature_list.h"
++#include "base/files/file.h"
+ #include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/logging.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/notreached.h"
++#include "base/path_service.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
++#include "build/branding_buildflags.h"
++#include "build/build_config.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/component_updater/soda_component_installer.h"
+ #include "chrome/browser/component_updater/soda_language_pack_component_installer.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/soda/constants.h"
++#include "components/soda/pref_names.h"
+ #include "components/update_client/crx_update_item.h"
++#include "crypto/hash.h"
+ #include "media/base/media_switches.h"
++#include "net/base/load_flags.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/shared_url_loader_factory.h"
++#include "services/network/public/cpp/simple_url_loader.h"
+ #include "ui/base/l10n/l10n_util.h"
++#include "url/gurl.h"
++
++#if BUILDFLAG(IS_MAC)
++#include "base/apple/bundle_locations.h"
++#endif
+ 
+ namespace speech {
+ 
++namespace {
++
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++
++struct AsrModelFileSpec {
++  const char* name;
++  uint64_t approx_bytes;
++  const char* sha256_hex;
++};
++
++constexpr char kBrowseokayAsrModelBaseUrl[] =
++    "https://models.okayok.ai/models/asr/sensevoice-int8/";
++
++constexpr std::array<AsrModelFileSpec, 3> kBrowseokayAsrModelFiles = {{
++    {"silero_vad.onnx", 643854,
++     "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"},
++    {"tokens.txt", 315894,
++     "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"},
++    {"model.int8.onnx", 239233841,
++     "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"},
++}};
++
++constexpr uint64_t kTotalModelBytes = 643854ULL + 315894ULL + 239233841ULL;
++
++constexpr net::NetworkTrafficAnnotationTag kAsrModelDownloadAnnotation =
++    net::DefineNetworkTrafficAnnotation("browseokay_asr_model_download", R"(
++      semantics {
++        sender: "Browseokay On-Device Speech Recognition"
++        description:
++          "Downloads open-source SenseVoice and Silero VAD ONNX models from "
++          "models.okayok.ai for on-device multilingual speech recognition and "
++          "Live Caption."
++        trigger: "User enables Live Caption or uses Web Speech recognition."
++        data: "Static GET request for public model files; no user data sent."
++        destination: OTHER
++      }
++      policy {
++        cookies_allowed: NO
++        setting: "Accessibility Live Caption / Microphone permissions."
++      })");
++
++base::FilePath FindBundledSherpaLibraryPath() {
++  std::vector<base::FilePath> candidates;
++#if BUILDFLAG(IS_MAC)
++  base::FilePath framework_dir = base::apple::FrameworkBundlePath();
++  if (!framework_dir.empty()) {
++    candidates.push_back(framework_dir.AppendASCII("Libraries")
++                             .AppendASCII("libsherpa-onnx-c-api.dylib"));
++  }
++  base::FilePath module_dir;
++  if (base::PathService::Get(base::DIR_MODULE, &module_dir)) {
++    candidates.push_back(
++        module_dir.AppendASCII("libsherpa-onnx-c-api.dylib"));
++    candidates.push_back(module_dir.AppendASCII("Libraries")
++                             .AppendASCII("libsherpa-onnx-c-api.dylib"));
++  }
++#elif BUILDFLAG(IS_WIN)
++  base::FilePath exe_dir;
++  if (base::PathService::Get(base::DIR_EXE, &exe_dir)) {
++    candidates.push_back(exe_dir.AppendASCII("sherpa-onnx-c-api.dll"));
++  }
++#else
++  base::FilePath module_dir;
++  if (base::PathService::Get(base::DIR_MODULE, &module_dir)) {
++    candidates.push_back(module_dir.AppendASCII("libsherpa-onnx-c-api.so"));
++  }
++#endif
++  for (const auto& candidate : candidates) {
++    if (!candidate.empty() && base::PathExists(candidate)) {
++      return candidate;
++    }
++  }
++  return base::FilePath();
++}
++
++base::FilePath GetBrowseokayAsrModelDir() {
++  base::FilePath packs_dir = speech::GetSodaLanguagePacksDirectory();
++  if (packs_dir.empty()) {
++    return base::FilePath();
++  }
++  return packs_dir.AppendASCII("sensevoice-int8");
++}
++
++bool VerifyAsrModelFile(const base::FilePath& path,
++                        const AsrModelFileSpec& spec) {
++  std::optional<int64_t> size = base::GetFileSize(path);
++  if (!size.has_value() || *size != static_cast<int64_t>(spec.approx_bytes)) {
++    return false;
++  }
++  base::File file(path, base::File::FLAG_OPEN | base::File::FLAG_READ);
++  if (!file.IsValid()) {
++    return false;
++  }
++  std::array<uint8_t, crypto::hash::kSha256Size> digest{};
++  if (!crypto::hash::HashFile(crypto::hash::HashKind::kSha256, &file, digest)) {
++    return false;
++  }
++  return base::ToLowerASCII(base::HexEncode(digest)) == spec.sha256_hex;
++}
++
++bool AreBrowseokayAsrModelFilesPresent(const base::FilePath& model_dir) {
++  if (model_dir.empty()) {
++    return false;
++  }
++  for (const auto& spec : kBrowseokayAsrModelFiles) {
++    if (!VerifyAsrModelFile(model_dir.AppendASCII(spec.name), spec)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++bool PrepareModelDirAndCleanParts(const base::FilePath& model_dir) {
++  if (model_dir.empty() || !base::CreateDirectory(model_dir)) {
++    return false;
++  }
++  for (const auto& spec : kBrowseokayAsrModelFiles) {
++    base::FilePath part_path =
++        model_dir.AppendASCII(base::StrCat({spec.name, ".part"}));
++    if (base::PathExists(part_path)) {
++      base::DeleteFile(part_path);
++    }
++  }
++  return true;
++}
++
++bool MoveDownloadedModelFile(const base::FilePath& src,
++                             const base::FilePath& dst,
++                             size_t file_index) {
++  if (src.empty() || dst.empty() ||
++      file_index >= kBrowseokayAsrModelFiles.size() || !base::PathExists(src)) {
++    return false;
++  }
++  const AsrModelFileSpec& spec = kBrowseokayAsrModelFiles[file_index];
++  if (!VerifyAsrModelFile(src, spec)) {
++    LOG(ERROR) << "Downloaded ASR model file failed SHA-256 verification: "
++               << spec.name;
++    base::DeleteFile(src);
++    return false;
++  }
++  return base::ReplaceFile(src, dst, nullptr);
++}
++
++#endif  // !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++
++}  // namespace
++
+ SodaInstallerImpl::SodaInstallerImpl() = default;
+ 
+ SodaInstallerImpl::~SodaInstallerImpl() {
+@@ -62,18 +229,32 @@ void SodaInstallerImpl::InstallSoda(PrefService* global_prefs) {
+   }
+ 
+   is_soda_downloading_ = true;
++  soda_binary_install_start_time_ = base::Time::Now();
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  pending_global_prefs_ =
++      global_prefs ? global_prefs
++                   : (g_browser_process ? g_browser_process->local_state()
++                                        : nullptr);
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(&FindBundledSherpaLibraryPath),
++      base::BindOnce(&SodaInstallerImpl::OnBundledBinaryChecked,
++                     weak_factory_.GetWeakPtr()));
++#else
+   component_updater::RegisterSodaComponent(
+       g_browser_process->component_updater(), global_prefs,
+       base::BindOnce(&SodaInstallerImpl::OnSodaBinaryInstalled,
+                      weak_factory_.GetWeakPtr()),
+       base::BindOnce(&component_updater::SodaComponentInstallerPolicy::
+                          UpdateSodaComponentOnDemand));
+-  soda_binary_install_start_time_ = base::Time::Now();
+   if (!component_updater_observation_.IsObservingSource(
+           g_browser_process->component_updater())) {
+     component_updater_observation_.Observe(
+         g_browser_process->component_updater());
+   }
++#endif
+ }
+ 
+ void SodaInstallerImpl::InstallLanguage(std::string_view language,
+@@ -83,6 +264,13 @@ void SodaInstallerImpl::InstallLanguage(std::string_view language,
+   }
+ 
+   speech::LanguageCode locale = speech::GetLanguageCode(language);
++  if (locale == speech::LanguageCode::kNone) {
++    if (auto cfg =
++            speech::GetLanguageComponentConfigMatchingLanguageSubtag(language)) {
++      locale = cfg->language_code;
++      language = cfg->language_name;
++    }
++  }
+   if (installed_languages_.contains(locale) ||
+       language_pack_progress_.contains(locale)) {
+     return;
+@@ -90,18 +278,37 @@ void SodaInstallerImpl::InstallLanguage(std::string_view language,
+ 
+   language_pack_progress_.insert({locale, 0.0});
+   SodaInstaller::RegisterLanguage(language, global_prefs);
++  language_pack_install_start_time_[locale] = base::Time::Now();
++
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  pending_global_prefs_ =
++      global_prefs ? global_prefs
++                   : (g_browser_process ? g_browser_process->local_state()
++                                        : nullptr);
++  base::FilePath model_dir = GetBrowseokayAsrModelDir();
++  if (model_dir.empty()) {
++    FailModelDownload(locale);
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(&AreBrowseokayAsrModelFilesPresent, model_dir),
++      base::BindOnce(&SodaInstallerImpl::OnModelFilesChecked,
++                     weak_factory_.GetWeakPtr(), model_dir, locale));
++#else
+   component_updater::RegisterSodaLanguageComponent(
+       g_browser_process->component_updater(), language,
+       base::BindOnce(&SodaInstallerImpl::OnSodaLanguagePackInstalled,
+                      weak_factory_.GetWeakPtr()));
+ 
+-  language_pack_install_start_time_[locale] = base::Time::Now();
+-
+   if (!component_updater_observation_.IsObservingSource(
+           g_browser_process->component_updater())) {
+     component_updater_observation_.Observe(
+         g_browser_process->component_updater());
+   }
++#endif
+ }
+ 
+ void SodaInstallerImpl::UninstallLanguage(std::string_view language,
+@@ -274,4 +481,205 @@ void SodaInstallerImpl::UpdateAndNotifyOnSodaProgress(
+   NotifyOnSodaProgress(language_code, progress);
+ }
+ 
++void SodaInstallerImpl::OnBundledBinaryChecked(base::FilePath library_path) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  if (library_path.empty()) {
++    LOG(ERROR) << "Bundled libsherpa-onnx-c-api library not found.";
++    is_soda_downloading_ = false;
++    NotifyOnSodaInstallError(LanguageCode::kNone,
++                             ErrorCode::kUnspecifiedError);
++    return;
++  }
++  if (pending_global_prefs_) {
++    pending_global_prefs_->SetFilePath(prefs::kSodaBinaryPath, library_path);
++  }
++  OnSodaBinaryInstalled();
++#endif
++}
++
++void SodaInstallerImpl::OnModelFilesChecked(
++    base::FilePath model_dir,
++    speech::LanguageCode requested_locale,
++    bool present) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  if (present) {
++    MarkAllLanguagesInstalled(model_dir);
++    return;
++  }
++  if (model_download_active_) {
++    return;
++  }
++  model_download_active_ = true;
++  model_download_index_ = 0;
++  pending_model_dir_ = std::move(model_dir);
++  active_download_locale_ = requested_locale;
++
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(&PrepareModelDirAndCleanParts, pending_model_dir_),
++      base::BindOnce(&SodaInstallerImpl::OnModelDirPrepared,
++                     weak_factory_.GetWeakPtr()));
++#endif
++}
++
++void SodaInstallerImpl::OnModelDirPrepared(bool created) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  if (!created) {
++    FailModelDownload(active_download_locale_);
++    return;
++  }
++  StartNextModelFileDownload();
++#endif
++}
++
++void SodaInstallerImpl::StartNextModelFileDownload() {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  if (model_download_index_ >= kBrowseokayAsrModelFiles.size()) {
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE,
++        {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++         base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++        base::BindOnce(&AreBrowseokayAsrModelFilesPresent, pending_model_dir_),
++        base::BindOnce(&SodaInstallerImpl::OnModelFilesVerifiedAfterDownload,
++                       weak_factory_.GetWeakPtr()));
++    return;
++  }
++
++  auto url_loader_factory =
++      g_browser_process ? g_browser_process->shared_url_loader_factory()
++                        : nullptr;
++  if (!url_loader_factory) {
++    FailModelDownload(active_download_locale_);
++    return;
++  }
++
++  const AsrModelFileSpec& spec =
++      kBrowseokayAsrModelFiles[model_download_index_];
++  base::FilePath final_path = pending_model_dir_.AppendASCII(spec.name);
++  base::FilePath part_path =
++      pending_model_dir_.AppendASCII(base::StrCat({spec.name, ".part"}));
++
++  auto request = std::make_unique<network::ResourceRequest>();
++  request->url = GURL(base::StrCat({kBrowseokayAsrModelBaseUrl, spec.name}));
++  request->method = "GET";
++  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
++  request->load_flags = net::LOAD_DISABLE_CACHE;
++
++  model_loader_ = network::SimpleURLLoader::Create(std::move(request),
++                                                   kAsrModelDownloadAnnotation);
++  model_loader_->SetAllowHttpErrorResults(false);
++  model_loader_->SetRetryOptions(
++      2, network::SimpleURLLoader::RETRY_ON_5XX |
++             network::SimpleURLLoader::RETRY_ON_NETWORK_CHANGE);
++  model_loader_->SetOnDownloadProgressCallback(
++      base::BindRepeating(&SodaInstallerImpl::OnModelFileDownloadProgress,
++                          weak_factory_.GetWeakPtr()));
++  model_loader_->DownloadToFile(
++      url_loader_factory.get(),
++      base::BindOnce(&SodaInstallerImpl::OnModelFileDownloaded,
++                     weak_factory_.GetWeakPtr(), part_path, final_path),
++      part_path);
++#endif
++}
++
++void SodaInstallerImpl::OnModelFileDownloadProgress(uint64_t current) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  uint64_t completed_bytes = 0;
++  for (size_t i = 0; i < model_download_index_; ++i) {
++    completed_bytes += kBrowseokayAsrModelFiles[i].approx_bytes;
++  }
++  int progress = static_cast<int>(
++      100.0 *
++      std::clamp(static_cast<double>(completed_bytes + current) /
++                     static_cast<double>(kTotalModelBytes),
++                 0.0, 0.99));
++  for (auto& entry : language_pack_progress_) {
++    entry.second = progress;
++    NotifyOnSodaProgress(entry.first, progress);
++  }
++#endif
++}
++
++void SodaInstallerImpl::OnModelFileDownloaded(base::FilePath part_path,
++                                              base::FilePath final_path,
++                                              base::FilePath downloaded_path) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  model_loader_.reset();
++  if (downloaded_path.empty()) {
++    LOG(ERROR) << "Failed downloading ASR model file to " << final_path.value();
++    FailModelDownload(active_download_locale_);
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(&MoveDownloadedModelFile, downloaded_path, final_path,
++                     model_download_index_),
++      base::BindOnce(&SodaInstallerImpl::OnModelFileMoved,
++                     weak_factory_.GetWeakPtr()));
++#endif
++}
++
++void SodaInstallerImpl::OnModelFileMoved(bool ok) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  if (!ok) {
++    FailModelDownload(active_download_locale_);
++    return;
++  }
++  model_download_index_++;
++  StartNextModelFileDownload();
++#endif
++}
++
++void SodaInstallerImpl::OnModelFilesVerifiedAfterDownload(bool present) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  model_download_active_ = false;
++  if (!present) {
++    FailModelDownload(active_download_locale_);
++    return;
++  }
++  MarkAllLanguagesInstalled(pending_model_dir_);
++#endif
++}
++
++void SodaInstallerImpl::MarkAllLanguagesInstalled(
++    const base::FilePath& model_dir) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  model_download_active_ = false;
++  if (pending_global_prefs_) {
++    for (const SodaLanguagePackComponentConfig& config :
++         kLanguageComponentConfigs) {
++      pending_global_prefs_->SetFilePath(config.config_path_pref, model_dir);
++      SodaInstaller::RegisterLanguage(config.language_name,
++                                      pending_global_prefs_);
++    }
++  }
++  for (const SodaLanguagePackComponentConfig& config :
++       kLanguageComponentConfigs) {
++    OnSodaLanguagePackInstalled(config.language_code);
++  }
++#endif
++}
++
++void SodaInstallerImpl::FailModelDownload(speech::LanguageCode language_code) {
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  model_download_active_ = false;
++  model_loader_.reset();
++  std::vector<speech::LanguageCode> failed_codes;
++  for (const auto& entry : language_pack_progress_) {
++    failed_codes.push_back(entry.first);
++  }
++  if (failed_codes.empty() && language_code != speech::LanguageCode::kNone) {
++    failed_codes.push_back(language_code);
++  }
++  language_pack_progress_.clear();
++  for (speech::LanguageCode code : failed_codes) {
++    NotifyOnSodaInstallError(code, ErrorCode::kNeedsReboot);
++  }
++#endif
++}
++
+ }  // namespace speech

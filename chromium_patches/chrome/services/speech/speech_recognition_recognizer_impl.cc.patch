@@ -1,0 +1,53 @@
+diff --git a/chrome/services/speech/speech_recognition_recognizer_impl.cc b/chrome/services/speech/speech_recognition_recognizer_impl.cc
+index 965e618623c73..6606221abf148 100644
+--- a/chrome/services/speech/speech_recognition_recognizer_impl.cc
++++ b/chrome/services/speech/speech_recognition_recognizer_impl.cc
+@@ -25,8 +25,10 @@
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
+ #include "base/time/time.h"
++#include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "build/chromeos_buildflags.h"
++#include "chrome/services/speech/soda/sherpa_soda_client.h"
+ #include "chrome/services/speech/soda/soda_client_impl.h"
+ #include "chrome/services/speech/speech_timestamp_estimator.h"
+ #include "components/soda/constants.h"
+@@ -380,7 +382,11 @@ void SpeechRecognitionRecognizerImpl::CreateSodaClient(
+     const base::FilePath& binary_path) {
+   CHECK(base::PathExists(binary_path));
+   CHECK(!soda_client_);
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   soda_client_ = std::make_unique<::soda::SodaClientImpl>(binary_path);
++#else
++  soda_client_ = std::make_unique<::soda::SherpaSodaClient>(binary_path);
++#endif
+   if (!soda_client_->BinaryLoadedSuccessfully()) {
+     OnSpeechRecognitionError();
+   }
+@@ -499,7 +505,9 @@ void SpeechRecognitionRecognizerImpl::OnSpeechRecognitionError() {
+ }
+ 
+ void SpeechRecognitionRecognizerImpl::MarkDone() {
+-  soda_client_->MarkDone();
++  if (soda_client_) {
++    soda_client_->MarkDone();
++  }
+ }
+ 
+ void SpeechRecognitionRecognizerImpl::UpdateRecognitionContext(
+@@ -658,6 +666,14 @@ void SpeechRecognitionRecognizerImpl::ResetSoda() {
+                         ? language_config.value().language_name
+                         : primary_language_name_]
+           .AsUTF8Unsafe();
++  if (language_pack_directory.empty() && !config_paths_.empty()) {
++    for (const auto& entry : config_paths_) {
++      if (!entry.second.empty()) {
++        language_pack_directory = entry.second.AsUTF8Unsafe();
++        break;
++      }
++    }
++  }
+ 
+   // Initialize the SODA instance with the serialized config.
+   config_msg_ = soda::chrome::ExtendedSodaConfigMsg();

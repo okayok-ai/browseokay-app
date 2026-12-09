@@ -1,0 +1,54 @@
+diff --git a/chrome/services/speech/speech_recognition_service_impl.cc b/chrome/services/speech/speech_recognition_service_impl.cc
+index ab95dd22e5a27..be2f56edf2fb9 100644
+--- a/chrome/services/speech/speech_recognition_service_impl.cc
++++ b/chrome/services/speech/speech_recognition_service_impl.cc
+@@ -10,6 +10,7 @@
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
+ #include "base/memory/weak_ptr.h"
++#include "build/branding_buildflags.h"
+ #include "chrome/services/speech/audio_source_fetcher_impl.h"
+ #include "chrome/services/speech/soda_speech_recognizer_impl.h"
+ #include "chrome/services/speech/speech_recognition_recognizer_impl.h"
+@@ -79,6 +80,8 @@ void SpeechRecognitionServiceImpl::BindRecognizer(
+                        std::move(options))) {
+     std::move(callback).Run(
+         SpeechRecognitionRecognizerImpl::IsMultichannelSupported());
++  } else {
++    std::move(callback).Run(/*is_multichannel_supported=*/false);
+   }
+ }
+ 
+@@ -129,6 +132,7 @@ void SpeechRecognitionServiceImpl::BindAudioSourceFetcher(
+   // Destroy the speech recognition service if the SODA files haven't been
+   // downloaded yet.
+   if (!FilePathsExist()) {
++    std::move(callback).Run(/*is_multichannel_supported=*/false);
+     speech_recognition_contexts_.Clear();
+     receiver_.reset();
+     return;
+@@ -165,12 +169,24 @@ bool SpeechRecognitionServiceImpl::FilePathsExist() {
+   if (!base::PathExists(binary_path_))
+     return false;
+ 
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  for (const auto& config : config_paths_) {
++    const base::FilePath& dir = config.second;
++    if (base::PathExists(dir.AppendASCII("model.int8.onnx")) &&
++        base::PathExists(dir.AppendASCII("tokens.txt")) &&
++        base::PathExists(dir.AppendASCII("silero_vad.onnx"))) {
++      return true;
++    }
++  }
++  return false;
++#else
+   for (const auto& config : config_paths_) {
+     if (!base::PathExists(config.second))
+       return false;
+   }
+ 
+   return true;
++#endif
+ }
+ 
+ bool SpeechRecognitionServiceImpl::CreateRecognizer(

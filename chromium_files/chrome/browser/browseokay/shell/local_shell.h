@@ -70,6 +70,7 @@ inline constexpr char kOnboardingCompletedPref[] =
     "browseokay.onboarding.completed";
 inline constexpr char kClosedSpacesPref[] = "browseokay.closed_spaces";
 inline constexpr char kSpaceOrderPref[] = "browseokay.space_order";
+inline constexpr char kAiAsrModelPref[] = "browseokay.ai.asr_model";
 inline constexpr char kAiTranslateModelPref[] = "browseokay.ai.translate_model";
 
 void RegisterShellLocalStatePrefs(PrefRegistrySimple* registry);

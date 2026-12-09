@@ -1,0 +1,23 @@
+diff --git a/chrome/services/speech/soda/BUILD.gn b/chrome/services/speech/soda/BUILD.gn
+index 23aba6a225f03..2ebb22afb9669 100644
+--- a/chrome/services/speech/soda/BUILD.gn
++++ b/chrome/services/speech/soda/BUILD.gn
+@@ -13,6 +13,8 @@ proto_library("soda_api_proto") {
+ 
+ source_set("soda") {
+   sources = [
++    "sherpa_soda_client.cc",
++    "sherpa_soda_client.h",
+     "soda_async_impl.h",
+     "soda_client.h",
+     "soda_client_impl.cc",
+@@ -25,7 +27,9 @@ source_set("soda") {
+   deps = [
+     ":soda_api_proto",
+     "//base",
++    "//build:branding_buildflags",
+     "//media/mojo/mojom",
++    "//third_party/sherpa_onnx:headers",
+   ]
+ 
+   if (is_chromeos) {

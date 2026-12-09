@@ -1,0 +1,10 @@
+diff --git a/chrome/services/speech/DEPS b/chrome/services/speech/DEPS
+index 4a22665976d00..93ec986a5a9f3 100644
+--- a/chrome/services/speech/DEPS
++++ b/chrome/services/speech/DEPS
+@@ -13,4 +13,5 @@ include_rules = [
+   "+services/network/public",
+   "+services/network/test",
+   "+third_party/blink/public/mojom/speech",
++  "+third_party/sherpa_onnx",
+ ]

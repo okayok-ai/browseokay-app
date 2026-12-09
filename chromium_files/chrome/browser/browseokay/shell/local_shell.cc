@@ -233,6 +233,7 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref(kSyncLastSyncedAtPref, std::string());
   registry->RegisterStringPref(kSyncLastErrorPref, std::string());
   registry->RegisterStringPref(kSyncCountsJsonPref, "{}");
+  registry->RegisterStringPref(kAiAsrModelPref, "local:sensevoice-int8");
   registry->RegisterStringPref(kAiTranslateModelPref, std::string());
 }
 

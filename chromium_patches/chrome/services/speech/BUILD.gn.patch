@@ -1,0 +1,12 @@
+diff --git a/chrome/services/speech/BUILD.gn b/chrome/services/speech/BUILD.gn
+index 3539ee5c2b161..7e1922f9d994e 100644
+--- a/chrome/services/speech/BUILD.gn
++++ b/chrome/services/speech/BUILD.gn
+@@ -31,6 +31,7 @@ source_set("lib") {
+ 
+   deps = [
+     "//base",
++    "//build:branding_buildflags",
+     "//build:chromeos_buildflags",
+     "//chrome/services/speech/soda",
+     "//chrome/services/speech/soda:soda_api_proto",

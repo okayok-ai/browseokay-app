@@ -210,6 +210,12 @@ if [[ -f "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle" &&
 else
   fail "Sparkle.framework or Autoupdate missing in Contents/Frameworks"
 fi
+if ls "$APP"/Contents/Frameworks/"Browseokay Framework.framework"/Versions/*/Libraries/libsherpa-onnx-c-api.dylib >/dev/null 2>&1 &&
+   ls "$APP"/Contents/Frameworks/"Browseokay Framework.framework"/Versions/*/Libraries/libonnxruntime.dylib >/dev/null 2>&1; then
+  ok "sherpa-onnx + onnxruntime bundled in Framework/Libraries"
+else
+  fail "sherpa-onnx or onnxruntime missing in Framework/Libraries"
+fi
 
 # ---------------------------------------------------------------------------
 section "self-containment (otool dependencies + LC_RPATH)"

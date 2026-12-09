@@ -1,0 +1,67 @@
+diff --git a/chrome/browser/accessibility/soda_installer_impl.h b/chrome/browser/accessibility/soda_installer_impl.h
+index 13c7dd61e2573..b77e44dc569b7 100644
+--- a/chrome/browser/accessibility/soda_installer_impl.h
++++ b/chrome/browser/accessibility/soda_installer_impl.h
+@@ -5,12 +5,16 @@
+ #ifndef CHROME_BROWSER_ACCESSIBILITY_SODA_INSTALLER_IMPL_H_
+ #define CHROME_BROWSER_ACCESSIBILITY_SODA_INSTALLER_IMPL_H_
+ 
++#include <cstddef>
++#include <cstdint>
+ #include <map>
++#include <memory>
+ #include <string>
+ 
+ #include "base/containers/flat_map.h"
+ #include "base/files/file_path.h"
+ #include "base/gtest_prod_util.h"
++#include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "base/time/time.h"
+@@ -23,6 +27,10 @@ namespace update_client {
+ struct CrxUpdateItem;
+ }
+ 
++namespace network {
++class SimpleURLLoader;
++}  // namespace network
++
+ namespace speech {
+ 
+ // Installer of SODA (Speech On-Device API) for the Live Caption feature on
+@@ -65,6 +73,20 @@ class SodaInstallerImpl : public SodaInstaller,
+   static void DeleteSodaFiles();
+ 
+   void UpdateAndNotifyOnSodaProgress(speech::LanguageCode language_code);
++  void OnBundledBinaryChecked(base::FilePath library_path);
++  void OnModelFilesChecked(base::FilePath model_dir,
++                           speech::LanguageCode requested_locale,
++                           bool present);
++  void OnModelDirPrepared(bool created);
++  void StartNextModelFileDownload();
++  void OnModelFileDownloadProgress(uint64_t current);
++  void OnModelFileDownloaded(base::FilePath part_path,
++                             base::FilePath final_path,
++                             base::FilePath downloaded_path);
++  void OnModelFileMoved(bool ok);
++  void OnModelFilesVerifiedAfterDownload(bool present);
++  void MarkAllLanguagesInstalled(const base::FilePath& model_dir);
++  void FailModelDownload(speech::LanguageCode language_code);
+ 
+   std::map<speech::LanguageCode, update_client::CrxUpdateItem>
+       downloading_components_;
+@@ -72,6 +94,13 @@ class SodaInstallerImpl : public SodaInstaller,
+   base::Time soda_binary_install_start_time_;
+   base::flat_map<LanguageCode, base::Time> language_pack_install_start_time_;
+ 
++  bool model_download_active_ = false;
++  size_t model_download_index_ = 0;
++  base::FilePath pending_model_dir_;
++  std::unique_ptr<network::SimpleURLLoader> model_loader_;
++  raw_ptr<PrefService> pending_global_prefs_ = nullptr;
++  speech::LanguageCode active_download_locale_ = speech::LanguageCode::kEnUs;
++
+   base::ScopedObservation<component_updater::ComponentUpdateService,
+                           component_updater::ComponentUpdateService::Observer>
+       component_updater_observation_{this};

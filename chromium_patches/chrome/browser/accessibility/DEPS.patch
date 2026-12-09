@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/accessibility/DEPS b/chrome/browser/accessibility/DEPS
+index 5697e212a9fce..70ca233cf4c5a 100644
+--- a/chrome/browser/accessibility/DEPS
++++ b/chrome/browser/accessibility/DEPS
+@@ -2,6 +2,7 @@ include_rules = [
+   "+components/live_caption",
+   "+components/soda",
+   "+services/image_annotation",
++  "+services/network/public",
+   "+testing/gmock",
+   "+testing/gtest",
+ ]
