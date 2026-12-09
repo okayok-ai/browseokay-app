@@ -28,3 +28,38 @@ DEPOT_TOOLS="$DISK/depot_tools"
 if [ -d "$DEPOT_TOOLS" ]; then
   export PATH="$DEPOT_TOOLS:$PATH"
 fi
+
+# Ninja：强制优先使用源码树锁定的 third_party/ninja（v1.12.1），避免误命中 Homebrew v1.13+ 破坏 .ninja_log 缓存。
+if [ -d "$CHROMIUM_SRC/third_party/ninja" ]; then
+  export PATH="$CHROMIUM_SRC/third_party/ninja:$PATH"
+fi
+export NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"
+
+verify_ninja_toolchain() {
+  local out_dir="$1"
+  local bundled_ninja="$CHROMIUM_SRC/third_party/ninja/ninja"
+  if [ ! -x "$NINJA" ]; then
+    echo "Ninja 不可执行：$NINJA" >&2
+    return 1
+  fi
+  if [ -x "$bundled_ninja" ]; then
+    local actual_ver expected_ver
+    actual_ver="$("$NINJA" --version)"
+    expected_ver="$("$bundled_ninja" --version)"
+    if [ "$actual_ver" != "$expected_ver" ]; then
+      echo "Ninja 版本不一致：$actual_ver（锁定 $bundled_ninja $expected_ver），拒绝运行以防破坏 .ninja_log" >&2
+      return 1
+    fi
+  fi
+  if [ -f "$out_dir/.ninja_log" ]; then
+    local log_header
+    log_header="$(head -n 1 "$out_dir/.ninja_log" 2>/dev/null || true)"
+    case "$log_header" in
+      "# ninja log v6"*) ;;
+      *)
+        echo "检测到不兼容的 .ninja_log 版本（$log_header，期望 # ninja log v6）：$out_dir/.ninja_log；请勿混用 Homebrew ninja，如需切回请先清理 .ninja_log 后重编" >&2
+        return 1
+        ;;
+    esac
+  fi
+}

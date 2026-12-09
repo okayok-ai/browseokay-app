@@ -10,6 +10,7 @@ DIST_OUT="${DIST_OUT:-out/Dist}"
 
 cd "$CHROMIUM_SRC"
 mkdir -p "$DIST_OUT"
+verify_ninja_toolchain "$CHROMIUM_SRC/$DIST_OUT"
 cp "$ROOT/scripts/args.dist.gn" "$DIST_OUT/args.gn"
 ./buildtools/mac/gn gen "$DIST_OUT"
 NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"

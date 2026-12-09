@@ -10,3 +10,6 @@ v8_symbol_level = 0
 use_remoteexec = false
 enable_stripping = false
 enable_dsyms = false
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+dcheck_always_on = false

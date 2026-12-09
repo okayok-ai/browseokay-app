@@ -20,5 +20,5 @@ METAL_ID="$(xcodebuild -showComponent MetalToolchain | awk '/Toolchain Identifie
 
 cd "$CHROMIUM_SRC"
 # depot_tools 的 autoninja 需要 gclient bootstrap；直接用树内 ninja（可用 NINJA 覆盖）。
-NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"
+verify_ninja_toolchain "$CHROMIUM_SRC/$OUT_DIR"
 "$NINJA" -C "$OUT_DIR" chrome
