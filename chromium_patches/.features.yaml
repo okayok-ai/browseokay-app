@@ -184,3 +184,11 @@ features:
     files:
       - components/os_crypt/common/keychain_password_mac.mm
       - crypto/apple/keychain_v2.mm
+
+  password_leak_check:
+    description: 基于 HIBP k-anonymity（SHA-1 前 5 位前缀查询，不上传明文或完整哈希）实现本地与批量密码泄漏检测，替代 Google 专有服务
+    files:
+      - components/password_manager/core/browser/leak_detection/BUILD.gn
+      - components/password_manager/core/browser/leak_detection/leak_detection_check_factory_impl.cc
+      - components/password_manager/core/browser/leak_detection/hibp_leak_check.h
+      - components/password_manager/core/browser/leak_detection/hibp_leak_check.cc
