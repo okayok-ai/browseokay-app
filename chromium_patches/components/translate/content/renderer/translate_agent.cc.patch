@@ -1,8 +1,44 @@
 diff --git a/components/translate/content/renderer/translate_agent.cc b/components/translate/content/renderer/translate_agent.cc
-index a5f6b536a899f..0b51e01972e50 100644
+index a5f6b536a899f..116dcf6c0dd42 100644
 --- a/components/translate/content/renderer/translate_agent.cc
 +++ b/components/translate/content/renderer/translate_agent.cc
-@@ -526,6 +526,14 @@ void TranslateAgent::TranslateFrame(const std::string& translate_script,
+@@ -261,7 +261,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
+         content_language, html_lang,
+         translate::LanguageVerificationType::kNoPageContent);
+   } else if (translate::IsTFLiteLanguageDetectionEnabled()) {
+-    // Use TFLite and page contents to assist with language detection.
++    // Use TFLite and page contents to assist with language detection, falling
++    // back to CLD3 if the TFLite model has not loaded yet.
+     bool is_available = translate_language_detection_model_->IsAvailable();
+     language =
+         is_available
+@@ -269,11 +270,10 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
+                   content_language, html_lang, contents,
+                   &model_detected_language, &is_model_reliable,
+                   model_reliability_score)
+-            // If the model is not available do not run language
+-            // detection and only use page-provided languages.
+-            : translate::DeterminePageLanguageNoModel(
+-                  content_language, html_lang,
+-                  translate::LanguageVerificationType::kModelNotAvailable);
++            : DeterminePageLanguage(
++                  content_language, html_lang, contents,
++                  &model_detected_language, &is_model_reliable,
++                  model_reliability_score);
+     UMA_HISTOGRAM_BOOLEAN(
+         "LanguageDetection.TFLiteModel.WasModelAvailableForDetection",
+         is_available);
+@@ -282,7 +282,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
+         !is_available &&
+             language_detection_agent_->waiting_for_first_foreground());
+     detection_model_version =
+-        translate_language_detection_model_->GetModelVersion();
++        is_available ? translate_language_detection_model_->GetModelVersion()
++                     : kCLDModelVersion;
+     details.has_run_lang_detection = true;
+   } else {
+     // Use CLD3 and page contents to assist with language detection.
+@@ -526,6 +527,14 @@ void TranslateAgent::TranslateFrame(const std::string& translate_script,
        return;
      }
      DCHECK(IsTranslateLibAvailable());

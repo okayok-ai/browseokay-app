@@ -1,0 +1,43 @@
+diff --git a/chrome/browser/language_detection/language_detection_model_service_factory.cc b/chrome/browser/language_detection/language_detection_model_service_factory.cc
+index 20523ac5145e9..cefb7e5b763be 100644
+--- a/chrome/browser/language_detection/language_detection_model_service_factory.cc
++++ b/chrome/browser/language_detection/language_detection_model_service_factory.cc
+@@ -4,8 +4,10 @@
+ 
+ #include "chrome/browser/language_detection/language_detection_model_service_factory.h"
+ 
++#include "base/files/file_path.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/no_destructor.h"
++#include "base/path_service.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
+@@ -13,6 +15,7 @@
+ #include "chrome/browser/optimization_guide/optimization_guide_global_state_holder_keyed_service.h"
+ #include "chrome/browser/optimization_guide/optimization_guide_global_state_holder_keyed_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/common/chrome_paths.h"
+ #include "components/language_detection/core/browser/language_detection_model_service.h"
+ #include "components/optimization_guide/core/optimization_guide_features.h"
+ #include "components/translate/core/common/translate_util.h"
+@@ -69,9 +72,16 @@ LanguageDetectionModelServiceFactory::BuildServiceInstanceForBrowserContext(
+     scoped_refptr<base::SequencedTaskRunner> background_task_runner =
+         base::ThreadPool::CreateSequencedTaskRunner(
+             {base::MayBlock(), base::TaskPriority::BEST_EFFORT});
+-    return std::make_unique<language_detection::LanguageDetectionModelService>(
+-        &global_state_service->GetGlobalState().model_provider(),
+-        background_task_runner);
++    auto service =
++        std::make_unique<language_detection::LanguageDetectionModelService>(
++            &global_state_service->GetGlobalState().model_provider(),
++            background_task_runner);
++    base::FilePath resources_dir;
++    if (base::PathService::Get(chrome::DIR_RESOURCES, &resources_dir)) {
++      service->SetBundledModelFile(
++          resources_dir.AppendASCII("language_detection_model.tflite"));
++    }
++    return service;
+   }
+   return nullptr;
+ }

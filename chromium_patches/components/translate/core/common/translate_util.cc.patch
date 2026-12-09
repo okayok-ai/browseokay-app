@@ -1,5 +1,5 @@
 diff --git a/components/translate/core/common/translate_util.cc b/components/translate/core/common/translate_util.cc
-index 7763bae3c5665..6f514142356dd 100644
+index 7763bae3c5665..3fb989fd77f9c 100644
 --- a/components/translate/core/common/translate_util.cc
 +++ b/components/translate/core/common/translate_util.cc
 @@ -28,7 +28,7 @@ constexpr int kMaxNumberOfAutoNever = 2;
@@ -11,22 +11,16 @@ index 7763bae3c5665..6f514142356dd 100644
  
  GURL GetTranslateSecurityOrigin() {
    std::string security_origin(kSecurityOrigin);
-@@ -41,14 +41,11 @@ GURL GetTranslateSecurityOrigin() {
+@@ -41,8 +41,10 @@ GURL GetTranslateSecurityOrigin() {
  }
  
  bool IsTFLiteLanguageDetectionEnabled() {
 -// The feature is explicitly disabled on WebView.
 -// TODO(crbug.com/40819484): Enable the feature on WebView.
--#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_WIN) || \
--    BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
--  return true;
--#else
-+  // Browseokay ships without Google's proprietary Optimization Guide TFLite
-+  // model delivery. Returning false here activates Chromium's built-in
-+  // Apache-2.0 CLD3 content language detector instead of falling back to
-+  // metadata-only detection (DeterminePageLanguageNoModel).
-   return false;
--#endif
- }
- 
- int GetAutoAlwaysThreshold() {
++  // Just like Chrome, TFLite-based language detection is enabled on Linux,
++  // ChromeOS, Windows, Mac, Android and iOS platforms. Browseokay bundles an
++  // open-source TFLite language detection model in app resources and falls
++  // back to CLD3 if the model has not yet loaded.
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_WIN) || \
+     BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
+   return true;

@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/language_detection/BUILD.gn b/chrome/browser/language_detection/BUILD.gn
+index a62ef9afb8d8a..cf4ba8fd28b5f 100644
+--- a/chrome/browser/language_detection/BUILD.gn
++++ b/chrome/browser/language_detection/BUILD.gn
+@@ -16,6 +16,7 @@ source_set("impl") {
+   deps = [
+     ":language_detection",
+     "//chrome/browser/optimization_guide",
++    "//chrome/common:constants",
+     "//components/translate/core/common",
+   ]
+ }
