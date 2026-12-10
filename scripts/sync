@@ -46,11 +46,18 @@ if [ -f .git/shallow ]; then
   git update-ref refs/browseokay/prev-base HEAD
   git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
   git checkout --detach "tags/$TAG"
-  gclient sync -D --no-history --shallow
+  TARGET_SHA="$(git rev-parse HEAD)"
+  gclient sync -D --no-history --shallow --revision "src@${TARGET_SHA}"
 else
   git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
   git checkout --detach "tags/$TAG"
-  gclient sync -D --with_branch_heads --with_tags
+  TARGET_SHA="$(git rev-parse HEAD)"
+  gclient sync -D --with_branch_heads --with_tags --revision "src@${TARGET_SHA}"
+fi
+
+if [ "$(git rev-parse HEAD)" != "$TARGET_SHA" ]; then
+  echo "scripts/sync: 错误 — gclient sync 后 HEAD ($(git rev-parse HEAD)) 偏离目标 tag $TAG ($TARGET_SHA)" >&2
+  exit 1
 fi
 
 cp chrome/VERSION "$ROOT/CHROMIUM_VERSION"
