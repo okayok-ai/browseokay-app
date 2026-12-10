@@ -93,44 +93,41 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
         </div>
         <div class="start bo-totp-row-info bo-totp-entry-info">
           <div class="bo-totp-entry-title">${this.getEntryTitle_(entry)}</div>
-          <div class="bo-totp-entry-sub"
-              title="${this.getEntrySubtitle_(entry)}">
-            ${this.getEntrySubtitle_(entry)}
+          <div class="bo-totp-entry-subline">
+            <span class="bo-totp-entry-sub"
+                title="${this.getEntrySubtitle_(entry)}">
+              ${this.getEntrySubtitle_(entry)}
+            </span>
+            <span class="bo-totp-sub-dot" aria-hidden="true">·</span>
+            <span
+                class="bo-totp-sub-timer ${this.isCountdownLow_(entry) ? 'is-low' : ''}">
+              剩余 ${entry.remainingSeconds} 秒
+            </span>
+            <div class="bo-totp-progress-track">
+              <div
+                  class="bo-totp-progress-fill ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                  style="width: ${this.getCountdownPercent_(entry)}%"></div>
+            </div>
           </div>
         </div>
         <div class="bo-totp-entry-right">
-          <div class="bo-totp-code-block">
-            <button
-                class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
-                type="button"
-                data-id="${entry.id}"
-                data-code="${entry.code}"
-                title="点击复制验证码"
-                @click="${this.onCopyTotpCodeClick_}">
-              ${this.formatTotpCode_(entry.code)}
-            </button>
-            <div class="bo-totp-countdown-inline">
-              <div class="bo-totp-progress-track">
-                <div
-                    class="bo-totp-progress-fill ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
-                    style="width: ${this.getCountdownPercent_(entry)}%"></div>
-              </div>
-              <span
-                  class="bo-totp-sec ${this.isCountdownLow_(entry) ? 'is-low' : ''}">
-                ${entry.remainingSeconds}s
-              </span>
-            </div>
-          </div>
-          <div class="bo-totp-row-actions">
-            <cr-button data-id="${entry.id}" data-code="${entry.code}"
-                @click="${this.onCopyTotpCodeClick_}">
-              ${this.copiedEntryId_ === entry.id ? '已复制' : '复制'}
-            </cr-button>
-            <cr-button data-id="${entry.id}" @click="${this.onDeleteTotpClick_}"
-                ?disabled="${this.totpBusy_}">
-              删除
-            </cr-button>
-          </div>
+          <button
+              class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+              type="button"
+              data-id="${entry.id}"
+              data-code="${entry.code}"
+              title="点击复制验证码"
+              @click="${this.onCopyTotpCodeClick_}">
+            ${this.formatTotpCode_(entry.code)}
+          </button>
+          <cr-button data-id="${entry.id}" data-code="${entry.code}"
+              @click="${this.onCopyTotpCodeClick_}">
+            ${this.copiedEntryId_ === entry.id ? '已复制' : '复制'}
+          </cr-button>
+          <cr-button data-id="${entry.id}" @click="${this.onDeleteTotpClick_}"
+              ?disabled="${this.totpBusy_}">
+            删除
+          </cr-button>
         </div>
       </div>
     `)}
