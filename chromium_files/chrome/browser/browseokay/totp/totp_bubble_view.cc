@@ -26,6 +26,8 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/singleton_tabs.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
@@ -67,8 +69,6 @@
 namespace browseokay::totp {
 namespace {
 
-constexpr int kToolbarButtonSizeDip = 28;
-constexpr int kToolbarIconSizeDip = 16;
 constexpr int kBubbleWidthDip = 328;
 constexpr float kCardRadiusDip = 10.f;
 constexpr float kButtonRadiusDip = 8.f;
@@ -319,8 +319,9 @@ class BrowseokayTotpToolbarButton : public views::Button,
       : views::Button(base::BindRepeating(&BrowseokayTotpToolbarButton::OnPressed,
                                           base::Unretained(this))),
         browser_(browser) {
-    SetPreferredSize(gfx::Size(kToolbarButtonSizeDip, kToolbarButtonSizeDip));
-    views::InstallCircleHighlightPathGenerator(this);
+    const int size = GetLayoutConstant(LayoutConstant::kToolbarButtonHeight);
+    SetPreferredSize(gfx::Size(size, size));
+    views::InstallCircleHighlightPathGenerator(this, gfx::Insets(3));
     const std::u16string tip = u"Browseokay 2FA 验证器";
     SetTooltipText(tip);
     GetViewAccessibility().SetName(tip);
@@ -381,20 +382,38 @@ class BrowseokayTotpToolbarButton : public views::Button,
     if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
       cc::PaintFlags bg_flags;
       bg_flags.setAntiAlias(true);
-      SkColor fg =
-          cp ? cp->GetColor(ui::kColorLabelForeground) : SK_ColorBLACK;
-      bg_flags.setColor(
-          SkColorSetA(fg, GetState() == STATE_PRESSED ? 28 : 16));
+      SkColor fallback = SkColorSetA(
+          cp ? cp->GetColor(ui::kColorLabelForeground) : SK_ColorBLACK,
+          GetState() == STATE_PRESSED ? 28 : 16);
+      SkColor ink_color =
+          cp ? cp->GetColor(GetState() == STATE_PRESSED
+                                ? kColorToolbarInkDropRipple
+                                : kColorToolbarInkDropHover)
+             : fallback;
+      bg_flags.setColor(ink_color);
       const gfx::PointF center = gfx::RectF(bounds).CenterPoint();
-      canvas->DrawCircle(center, 12.f, bg_flags);
+      const float radius = std::max(10.f, (bounds.height() - 6.f) / 2.f);
+      canvas->DrawCircle(center, radius, bg_flags);
     }
 
-    SkColor icon_color =
-        has_matches_ ? kAccentBlue
-                     : (cp ? cp->GetColor(ui::kColorIcon)
-                           : SkColorSetRGB(0x5F, 0x63, 0x68));
-    gfx::ImageSkia icon = gfx::CreateVectorIcon(vector_icons::kPasskeyIcon,
-                                                kToolbarIconSizeDip, icon_color);
+    SkColor icon_color;
+    if (has_matches_) {
+      icon_color = kAccentBlue;
+    } else if (cp) {
+      if (GetState() == STATE_PRESSED) {
+        icon_color = cp->GetColor(kColorToolbarButtonIconPressed);
+      } else if (GetState() == STATE_HOVERED) {
+        icon_color = cp->GetColor(kColorToolbarButtonIconHovered);
+      } else {
+        icon_color = cp->GetColor(kColorToolbarButtonIcon);
+      }
+    } else {
+      icon_color = SkColorSetRGB(0x5F, 0x63, 0x68);
+    }
+    const int icon_size =
+        GetLayoutConstant(LayoutConstant::kToolbarButtonIconSize);
+    gfx::ImageSkia icon =
+        gfx::CreateVectorIcon(vector_icons::kShieldIcon, icon_size, icon_color);
     const int x = (bounds.width() - icon.width()) / 2;
     const int y = (bounds.height() - icon.height()) / 2;
     canvas->DrawImageInt(icon, x, y);
@@ -403,7 +422,7 @@ class BrowseokayTotpToolbarButton : public views::Button,
       cc::PaintFlags dot_flags;
       dot_flags.setAntiAlias(true);
       dot_flags.setColor(kAccentBlue);
-      canvas->DrawCircle(gfx::PointF(bounds.width() - 6.f, 6.f), 3.f,
+      canvas->DrawCircle(gfx::PointF(bounds.width() - 8.f, 8.f), 2.5f,
                          dot_flags);
     }
   }

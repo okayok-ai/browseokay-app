@@ -341,6 +341,33 @@ export class SettingsAuthenticatorPageElement extends
     return entry.remainingSeconds <= 5;
   }
 
+  protected getEntryTitle_(entry: BrowseokayTotpEntry): string {
+    return (entry.issuer || entry.account || '未知服务').trim();
+  }
+
+  protected getEntryInitial_(entry: BrowseokayTotpEntry): string {
+    const title = this.getEntryTitle_(entry);
+    const ch = Array.from(title).find(c => /[A-Za-z0-9\u4e00-\u9fa5]/.test(c));
+    return ch ? ch.toUpperCase() : '2';
+  }
+
+  protected getEntrySubtitle_(entry: BrowseokayTotpEntry): string {
+    const title = this.getEntryTitle_(entry);
+    const parts: string[] = [];
+    const acc = (entry.account || '').trim();
+    if (acc && acc !== title) {
+      parts.push(acc);
+    }
+    if (entry.domains && entry.domains.length > 0) {
+      parts.push(entry.domains.join(', '));
+    }
+    const algo = (entry.algorithm || 'SHA1').toUpperCase();
+    if (entry.digits !== 6 || algo !== 'SHA1') {
+      parts.push(`${algo} / ${entry.digits} 位`);
+    }
+    return parts.join(' · ') || '未绑定域名';
+  }
+
   protected formatTotpCode_(code: string): string {
     if (code.length === 6) {
       return `${code.slice(0, 3)} ${code.slice(3)}`;

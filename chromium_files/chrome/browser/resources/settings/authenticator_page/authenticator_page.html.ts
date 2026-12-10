@@ -81,48 +81,56 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
       <div class="bo-totp-empty">
         <div class="bo-totp-empty-title">暂无 2FA 账号</div>
         <div class="bo-totp-empty-sub">
-          点击右上角「添加 2FA 账号」，或右键网页二维码选择「识别二维码并添加到验证器」
+          点击右上角「添加 2FA 账号」，或在网页二维码页面点工具栏 2FA 图标 / 右键「扫描 2FA 二维码」
         </div>
       </div>
     ` : ''}
 
     ${(this.totpState_?.entries ?? []).map(entry => html`
-      <div class="settings-box bo-totp-row">
-        <div class="start bo-totp-row-info">
-          <div class="bo-totp-title-line">
-            <span class="bo-totp-issuer">${entry.issuer || entry.account}</span>
-            ${entry.account ? html`
-              <span class="secondary">${entry.account}</span>
-            ` : ''}
-            ${entry.domains.map(d => html`
-              <span class="bo-totp-pill is-domain">${d}</span>
-            `)}
-          </div>
-          <div class="bo-totp-entry-meta">
-            <span>${entry.algorithm} · ${entry.digits} 位 · 剩余 ${entry.remainingSeconds} 秒</span>
-            <div class="bo-totp-progress-track">
-              <div class="bo-totp-progress-fill ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
-                  style="width: ${this.getCountdownPercent_(entry)}%"></div>
-            </div>
+      <div class="settings-box bo-totp-row bo-totp-entry-row">
+        <div class="bo-totp-avatar" aria-hidden="true">
+          ${this.getEntryInitial_(entry)}
+        </div>
+        <div class="start bo-totp-row-info bo-totp-entry-info">
+          <div class="bo-totp-entry-title">${this.getEntryTitle_(entry)}</div>
+          <div class="bo-totp-entry-sub"
+              title="${this.getEntrySubtitle_(entry)}">
+            ${this.getEntrySubtitle_(entry)}
           </div>
         </div>
-        <div class="bo-totp-code-wrap">
-          <button class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
-              type="button"
-              data-id="${entry.id}"
-              data-code="${entry.code}"
-              title="点击复制验证码"
-              @click="${this.onCopyTotpCodeClick_}">
-            ${this.formatTotpCode_(entry.code)}
-          </button>
-          <cr-button data-id="${entry.id}" data-code="${entry.code}"
-              @click="${this.onCopyTotpCodeClick_}">
-            ${this.copiedEntryId_ === entry.id ? '已复制' : '复制'}
-          </cr-button>
-          <cr-button data-id="${entry.id}" @click="${this.onDeleteTotpClick_}"
-              ?disabled="${this.totpBusy_}">
-            删除
-          </cr-button>
+        <div class="bo-totp-entry-right">
+          <div class="bo-totp-code-block">
+            <button
+                class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                type="button"
+                data-id="${entry.id}"
+                data-code="${entry.code}"
+                title="点击复制验证码"
+                @click="${this.onCopyTotpCodeClick_}">
+              ${this.formatTotpCode_(entry.code)}
+            </button>
+            <div class="bo-totp-countdown-inline">
+              <div class="bo-totp-progress-track">
+                <div
+                    class="bo-totp-progress-fill ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                    style="width: ${this.getCountdownPercent_(entry)}%"></div>
+              </div>
+              <span
+                  class="bo-totp-sec ${this.isCountdownLow_(entry) ? 'is-low' : ''}">
+                ${entry.remainingSeconds}s
+              </span>
+            </div>
+          </div>
+          <div class="bo-totp-row-actions">
+            <cr-button data-id="${entry.id}" data-code="${entry.code}"
+                @click="${this.onCopyTotpCodeClick_}">
+              ${this.copiedEntryId_ === entry.id ? '已复制' : '复制'}
+            </cr-button>
+            <cr-button data-id="${entry.id}" @click="${this.onDeleteTotpClick_}"
+                ?disabled="${this.totpBusy_}">
+              删除
+            </cr-button>
+          </div>
         </div>
       </div>
     `)}

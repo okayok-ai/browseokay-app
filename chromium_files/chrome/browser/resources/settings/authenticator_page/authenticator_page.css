@@ -200,18 +200,75 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.bo-totp-entry-meta {
+.bo-totp-entry-row {
+  gap: 14px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.bo-totp-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  background: rgba(26, 115, 232, 0.1);
+  color: #1967d2;
+}
+
+.bo-totp-entry-info {
+  gap: 2px;
+}
+
+.bo-totp-entry-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--cr-primary-text-color);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bo-totp-entry-sub {
   font-size: 12px;
+  line-height: 1.4;
   color: var(--cr-secondary-text-color);
-  margin-top: 2px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bo-totp-entry-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.bo-totp-code-block {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 104px;
+}
+
+.bo-totp-countdown-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .bo-totp-progress-track {
-  width: 68px;
-  height: 4px;
+  flex: 1;
+  height: 3px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.08);
   overflow: hidden;
@@ -228,11 +285,23 @@
   background: #d93025;
 }
 
-.bo-totp-code-wrap {
+.bo-totp-sec {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--cr-secondary-text-color);
+  min-width: 22px;
+  text-align: end;
+}
+
+.bo-totp-sec.is-low {
+  color: #c5221f;
+}
+
+.bo-totp-row-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 6px;
 }
 
 .bo-totp-code-btn {
@@ -240,11 +309,12 @@
   border: 1px solid transparent;
   background: rgba(26, 115, 232, 0.08);
   border-radius: 8px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   cursor: pointer;
+  text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--cr-link-color, #1a73e8);
@@ -305,6 +375,15 @@
   .bo-totp-empty,
   .bo-totp-panel {
     background: rgba(255, 255, 255, 0.025);
+  }
+
+  .bo-totp-avatar {
+    background: rgba(138, 180, 248, 0.16);
+    color: #8ab4f8;
+  }
+
+  .bo-totp-sec.is-low {
+    color: #f28b82;
   }
 
   .bo-totp-progress-track {

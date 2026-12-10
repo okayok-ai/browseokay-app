@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 4c5c285eac75c..c4e2c48131cc1 100644
+index 4c5c285eac75c..f04434a6206a8 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -23,6 +23,8 @@
@@ -11,14 +11,22 @@ index 4c5c285eac75c..c4e2c48131cc1 100644
  #include "chrome/browser/command_updater.h"
  #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble.h"
  #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble_controller.h"
-@@ -624,6 +626,11 @@ void ToolbarView::Init() {
+@@ -572,6 +574,9 @@ void ToolbarView::Init() {
+     media_button_ = AddChildView(std::move(media_button));
+   }
+ 
++  // Browseokay: built-in 2FA authenticator toolbar button + adaptive bubble.
++  AddChildView(browseokay::totp::CreateTotpToolbarButton(browser_));
++
+   if (glic::GlicEnabling::IsProfileEligible(browser_view_->GetProfile())) {
+     if (base::FeatureList::IsEnabled(features::kAiOverlayDialog) &&
+         ttc::AiOverlayDialogController::From(browser_)) {
+@@ -624,6 +629,9 @@ void ToolbarView::Init() {
      overflow_button_->SetVisible(false);
    }
  
 +  // Browseokay: chip shown only while at least one local agent socket is open.
 +  AddChildView(browseokay::CreateAgentConnectionButton());
-+  // Browseokay: built-in 2FA authenticator toolbar button + adaptive bubble.
-+  AddChildView(browseokay::totp::CreateTotpToolbarButton(browser_));
 +
    // WebUI app menu button handles these internally, so no need to set these
    // properties here, and the control is added as part of the WebUI toolbar.
