@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+import 'chrome://resources/cr_elements/cr_dialog/cr_dialog.js';
 import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import '../settings_page/settings_section.js';
 
@@ -116,6 +117,7 @@ export class SettingsAuthenticatorPageElement extends
       totpBusy_: {type: Boolean},
       exportedUris_: {type: String},
       copiedEntryId_: {type: String},
+      pendingDeleteEntry_: {type: Object},
     };
   }
 
@@ -131,6 +133,7 @@ export class SettingsAuthenticatorPageElement extends
   protected accessor totpBusy_: boolean = false;
   protected accessor exportedUris_: string = '';
   protected accessor copiedEntryId_: string = '';
+  protected accessor pendingDeleteEntry_: BrowseokayTotpEntry|null = null;
   private totpTickTimer_: number|null = null;
   private statusTimer_: number|null = null;
   private copyTimer_: number|null = null;
@@ -368,6 +371,13 @@ export class SettingsAuthenticatorPageElement extends
     return parts.join(' · ') || '未绑定域名';
   }
 
+  protected getRingDashOffset_(entry: BrowseokayTotpEntry): string {
+    const circumference = 2 * Math.PI * 7.5;
+    const period = entry.period > 0 ? entry.period : 30;
+    const ratio = Math.max(0, Math.min(1, entry.remainingSeconds / period));
+    return (circumference * (1 - ratio)).toFixed(2);
+  }
+
   protected formatTotpCode_(code: string): string {
     if (code.length === 6) {
       return `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -454,23 +464,65 @@ export class SettingsAuthenticatorPageElement extends
         this.copiedEntryId_ = '';
         this.copyTimer_ = null;
       }, 1500);
-      this.setStatusBanner_('已复制实时验证码到剪贴板', 'success', 2000);
     } catch (_) {
       this.setStatusBanner_('复制失败，请手动复制', 'error');
     }
   }
 
-  protected async onDeleteTotpClick_(e: Event) {
+  protected getDeleteTargetLabel_(): string {
+    const entry = this.pendingDeleteEntry_;
+    if (!entry) {
+      return '';
+    }
+    const issuer = (entry.issuer || '').trim();
+    const account = (entry.account || '').trim();
+    if (issuer && account && issuer !== account) {
+      return `${issuer} · ${account}`;
+    }
+    return issuer || account || '该 2FA 账号';
+  }
+
+  protected onDeleteTotpClick_(e: Event) {
     const btn = e.currentTarget as HTMLElement;
     const id = btn.dataset['id'] || '';
-    if (!id) {
+    const entry =
+        (this.totpState_?.entries ?? []).find(item => item.id === id) ?? null;
+    if (!entry) {
+      return;
+    }
+    this.pendingDeleteEntry_ = entry;
+  }
+
+  protected onDeleteConfirmDialogClose_() {
+    this.cancelPendingDelete_();
+  }
+
+  protected onCancelDeleteClick_() {
+    this.cancelPendingDelete_();
+  }
+
+  private cancelPendingDelete_() {
+    if (this.totpBusy_) {
+      return;
+    }
+    this.pendingDeleteEntry_ = null;
+  }
+
+  protected async onConfirmDeleteTotpClick_() {
+    const target = this.pendingDeleteEntry_;
+    if (!target || this.totpBusy_) {
       return;
     }
     this.totpBusy_ = true;
     try {
-      await sendWithPromise('deleteBrowseokayTotp', id);
-      this.setStatusBanner_('已删除该 2FA 账号', 'success', 2500);
-      await this.refreshBrowseokayTotpState_();
+      const res = await sendWithPromise<{ok: boolean, error?: string}>(
+          'deleteBrowseokayTotp', target.id);
+      this.pendingDeleteEntry_ = null;
+      if (res?.ok) {
+        await this.refreshBrowseokayTotpState_();
+      } else {
+        this.setStatusBanner_(res?.error || '删除失败', 'error', 3000);
+      }
     } finally {
       this.totpBusy_ = false;
     }

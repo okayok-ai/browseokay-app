@@ -193,6 +193,11 @@ class BrowseokayTotpService : public ProfileObserver {
                    std::string id,
                    base::OnceCallback<void(bool ok)> done);
 
+  void DeleteEntryWithAuth(
+      Profile* profile,
+      std::string id,
+      base::OnceCallback<void(bool ok, std::string error)> done);
+
   std::vector<TotpDisplayItem> GetEntriesSnapshot(Profile* profile) const;
   VaultStatusSnapshot GetVaultStatus(Profile* profile) const;
   bool HasEntriesForUrl(Profile* profile, const GURL& url) const;

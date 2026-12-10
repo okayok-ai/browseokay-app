@@ -944,6 +944,56 @@ void BrowseokayTotpService::DeleteEntry(
           std::move(done)));
 }
 
+void BrowseokayTotpService::DeleteEntryWithAuth(
+    Profile* profile,
+    std::string id,
+    base::OnceCallback<void(bool ok, std::string error)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    std::move(done).Run(false, "无效的浏览器配置文件");
+    return;
+  }
+  auto run_delete = base::BindOnce(
+      [](base::WeakPtr<BrowseokayTotpService> self,
+         base::WeakPtr<Profile> p_weak, std::string entry_id,
+         base::OnceCallback<void(bool, std::string)> cb, bool authorized,
+         std::string err) {
+        Profile* p = p_weak.get();
+        if (!self || !p) {
+          std::move(cb).Run(false, "配置文件不可用");
+          return;
+        }
+        if (!authorized) {
+          std::move(cb).Run(false, err.empty() ? "已取消身份验证" : err);
+          return;
+        }
+        self->DeleteEntry(
+            p, std::move(entry_id),
+            base::BindOnce(
+                [](base::OnceCallback<void(bool, std::string)> inner_cb,
+                   bool ok) {
+                  std::move(inner_cb).Run(
+                      ok, ok ? std::string() : "未找到该 2FA 账号");
+                },
+                std::move(cb)));
+      },
+      weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(id),
+      std::move(done));
+
+  const bool require_touch =
+      target->GetPrefs() &&
+      target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
+#if BUILDFLAG(IS_MAC)
+  if (require_touch) {
+    AuthenticateWithTouchId("验证身份以删除 2FA 账号",
+                            std::move(run_delete));
+    return;
+  }
+#endif
+  std::move(run_delete).Run(true, "");
+}
+
 std::vector<TotpDisplayItem> BrowseokayTotpService::GetEntriesSnapshot(
     Profile* profile) const {
   std::vector<TotpDisplayItem> out;

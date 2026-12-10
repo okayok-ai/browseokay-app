@@ -566,16 +566,19 @@ void BrowseokayAiHandler::HandleDeleteBrowseokayTotp(
   AllowJavascript();
   std::string callback_id = args[0].GetString();
   Profile* profile = Profile::FromWebUI(web_ui());
-  browseokay::totp::BrowseokayTotpService::GetInstance()->DeleteEntry(
+  browseokay::totp::BrowseokayTotpService::GetInstance()->DeleteEntryWithAuth(
       profile, args[1].GetString(),
       base::BindOnce(
           [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
-             bool ok) {
+             bool ok, std::string err) {
             if (!self || !self->IsJavascriptAllowed()) {
               return;
             }
+            base::DictValue res;
+            res.Set("ok", ok);
+            res.Set("error", std::move(err));
             self->ResolveJavascriptCallback(base::Value(cb_id),
-                                            base::Value(ok));
+                                            base::Value(std::move(res)));
           },
           weak_factory_.GetWeakPtr(), std::move(callback_id)));
 }

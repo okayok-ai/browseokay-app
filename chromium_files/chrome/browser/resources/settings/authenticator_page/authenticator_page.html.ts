@@ -93,41 +93,84 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
         </div>
         <div class="start bo-totp-row-info bo-totp-entry-info">
           <div class="bo-totp-entry-title">${this.getEntryTitle_(entry)}</div>
-          <div class="bo-totp-entry-subline">
-            <span class="bo-totp-entry-sub"
-                title="${this.getEntrySubtitle_(entry)}">
-              ${this.getEntrySubtitle_(entry)}
-            </span>
-            <span class="bo-totp-sub-dot" aria-hidden="true">·</span>
-            <span
-                class="bo-totp-sub-timer ${this.isCountdownLow_(entry) ? 'is-low' : ''}">
-              剩余 ${entry.remainingSeconds} 秒
-            </span>
-            <div class="bo-totp-progress-track">
-              <div
-                  class="bo-totp-progress-fill ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
-                  style="width: ${this.getCountdownPercent_(entry)}%"></div>
-            </div>
+          <div class="bo-totp-entry-sub"
+              title="${this.getEntrySubtitle_(entry)}">
+            ${this.getEntrySubtitle_(entry)}
           </div>
         </div>
         <div class="bo-totp-entry-right">
-          <button
-              class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
-              type="button"
-              data-id="${entry.id}"
-              data-code="${entry.code}"
-              title="点击复制验证码"
-              @click="${this.onCopyTotpCodeClick_}">
-            ${this.formatTotpCode_(entry.code)}
-          </button>
-          <cr-button data-id="${entry.id}" data-code="${entry.code}"
-              @click="${this.onCopyTotpCodeClick_}">
-            ${this.copiedEntryId_ === entry.id ? '已复制' : '复制'}
-          </cr-button>
-          <cr-button data-id="${entry.id}" @click="${this.onDeleteTotpClick_}"
-              ?disabled="${this.totpBusy_}">
-            删除
-          </cr-button>
+          <div class="bo-totp-code-group">
+            <button
+                class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                type="button"
+                data-id="${entry.id}"
+                data-code="${entry.code}"
+                title="点击复制验证码"
+                @click="${this.onCopyTotpCodeClick_}">
+              ${this.formatTotpCode_(entry.code)}
+            </button>
+            <div class="bo-totp-timer-group">
+              <svg class="bo-totp-ring-svg" viewBox="0 0 20 20"
+                  width="16" height="16" aria-hidden="true">
+                <circle class="bo-totp-ring-track" cx="10" cy="10" r="7.5">
+                </circle>
+                <circle
+                    class="bo-totp-ring-arc ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                    cx="10" cy="10" r="7.5"
+                    stroke-dasharray="47.12"
+                    stroke-dashoffset="${this.getRingDashOffset_(entry)}">
+                </circle>
+              </svg>
+              <span
+                  class="bo-totp-timer-sec ${this.isCountdownLow_(entry) ? 'is-low' : ''}">
+                ${entry.remainingSeconds}s
+              </span>
+            </div>
+          </div>
+          <div class="bo-totp-icon-actions">
+            <button
+                class="bo-totp-icon-btn ${this.copiedEntryId_ === entry.id ? 'is-copied' : ''}"
+                type="button"
+                data-id="${entry.id}"
+                data-code="${entry.code}"
+                title="${this.copiedEntryId_ === entry.id ? '已复制' : '复制验证码'}"
+                aria-label="复制验证码"
+                @click="${this.onCopyTotpCodeClick_}">
+              ${this.copiedEntryId_ === entry.id ? html`
+                <svg viewBox="0 0 20 20" width="18" height="18"
+                    fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                  <polyline points="4.5 10.5 8.5 14.5 15.5 6.5"></polyline>
+                </svg>
+              ` : html`
+                <svg viewBox="0 0 20 20" width="18" height="18"
+                    fill="none" stroke="currentColor" stroke-width="1.6"
+                    stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                  <rect x="7" y="7" width="9" height="10" rx="1.6"></rect>
+                  <path d="M4.5 13H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h7.5A1.5 1.5 0 0 1 13 4v.5"></path>
+                </svg>
+              `}
+            </button>
+            <button
+                class="bo-totp-icon-btn is-danger"
+                type="button"
+                data-id="${entry.id}"
+                title="删除"
+                aria-label="删除"
+                ?disabled="${this.totpBusy_}"
+                @click="${this.onDeleteTotpClick_}">
+              <svg viewBox="0 0 20 20" width="18" height="18"
+                  fill="none" stroke="currentColor" stroke-width="1.6"
+                  stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                <path d="M3.5 5.5h13"></path>
+                <path d="M8 3.2h4"></path>
+                <path d="M5.5 5.5l.8 10.2a1.4 1.4 0 0 0 1.4 1.3h4.6a1.4 1.4 0 0 0 1.4-1.3l.8-10.2"></path>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     `)}
@@ -160,7 +203,7 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
     <div class="settings-box first bo-totp-row">
       <div class="start bo-totp-row-info">
         <div class="bo-totp-title-line">生物识别 / 系统密码保护</div>
-        <div class="secondary">手动填入验证码或导出备份前进行本机身份验证（Touch ID / Windows Hello / 系统密码）</div>
+        <div class="secondary">手动填入验证码、导出备份或删除 2FA 账号前进行本机身份验证（Touch ID / Windows Hello / 系统密码）</div>
       </div>
       <cr-toggle id="totpTouchIdToggle"
           .checked="${this.isTouchIdEnabled_()}"
@@ -228,5 +271,30 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
     </div>
   </div>
 </settings-section>
+
+${this.pendingDeleteEntry_ ? html`
+  <cr-dialog id="deleteConfirmDialog" show-on-attach close-text="关闭"
+      @close="${this.onDeleteConfirmDialogClose_}">
+    <div slot="title">删除 2FA 账号？</div>
+    <div slot="body" class="bo-totp-delete-body">
+      <p>确定要删除 <strong>${this.getDeleteTargetLabel_()}</strong> 吗？</p>
+      <p class="bo-totp-delete-warn">
+        删除后本机及其他同步设备都将无法再生成该账号的验证码，且不会关闭目标网站的两步验证。请确认已在网站解绑或另行备份密钥。
+      </p>
+    </div>
+    <div slot="button-container">
+      <cr-button class="cancel-button"
+          @click="${this.onCancelDeleteClick_}"
+          ?disabled="${this.totpBusy_}">
+        取消
+      </cr-button>
+      <cr-button class="action-button bo-totp-confirm-delete-btn"
+          @click="${this.onConfirmDeleteTotpClick_}"
+          ?disabled="${this.totpBusy_}">
+        ${this.isTouchIdEnabled_() ? '验证并删除' : '确认删除'}
+      </cr-button>
+    </div>
+  </cr-dialog>
+` : ''}
 <!--_html_template_end_-->`;
 }
