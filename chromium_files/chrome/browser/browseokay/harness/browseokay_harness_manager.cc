@@ -497,7 +497,7 @@ void BrowseokayHarnessManager::StartInternal(Profile* profile) {
   state->snapshot.model_id = ReadActiveChatModel(profile);
   state->snapshot.signed_in =
       BrowseokayAccountService::GetInstance()->IsSignedIn(profile);
-  state->snapshot.message = "正在启动 Browseokay AI (DeepSeek Harness)...";
+  state->snapshot.message = "正在准备 Browseokay AI...";
   NotifyObservers(profile, state->snapshot);
 
   BrowseokayAccountService::GetInstance()->GetBearerToken(

@@ -1858,6 +1858,12 @@ function paintSpaces(
       !(isFiltered() && visibleSpaces.length === 0 && spaces.length > 0);
   gridEl.hidden = visibleSpaces.length === 0 && isFiltered();
 
+  const totalCards = desiredChildren.length;
+  gridEl.dataset['density'] = totalCards <= 1 ? '1' :
+      totalCards === 2                       ? '2' :
+      totalCards === 3                       ? '3' :
+                                               'many';
+
   // Reconcile DOM order without detaching already-in-place nodes so CSS
   // animations (agent-running aurora, crossfade) never reset or flicker.
   for (let i = 0; i < desiredChildren.length; i += 1) {

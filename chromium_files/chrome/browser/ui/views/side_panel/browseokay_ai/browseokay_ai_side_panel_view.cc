@@ -19,70 +19,80 @@ namespace {
 
 constexpr int kDefaultSidePanelWidth = 440;
 
-std::string StripCloudPrefix(const std::string& model_id) {
-  constexpr std::string_view kPrefix = "cloud:";
-  if (model_id.starts_with(kPrefix)) {
-    return model_id.substr(kPrefix.size());
-  }
-  return model_id;
-}
-
 std::string BuildStatusPageHtml(const std::string& title,
                                 const std::string& subtitle,
                                 const std::string& model_id,
                                 bool is_error) {
   const std::string esc_title = base::EscapeForHTML(title);
   const std::string esc_sub = base::EscapeForHTML(subtitle);
-  const std::string esc_model = base::EscapeForHTML(StripCloudPrefix(model_id));
-
-  std::string action_html;
-  std::string spinner_html;
-  if (is_error) {
-    action_html =
-        "<a class=\"btn\" href=\"about:blank#browseokay-retry\">"
-        "&#x91CD;&#x8BD5;&#x542F;&#x52A8;</a>";
-  } else {
-    spinner_html = "<div class=\"spinner\" aria-hidden=\"true\"></div>";
-  }
+  (void)model_id;
 
   std::string html =
       "<!doctype html><html><head><meta charset=\"utf-8\">"
       "<meta name=\"color-scheme\" content=\"light dark\">"
       "<style>"
-      ":root{--bg:#f8fafc;--card:#ffffff;--fg:#0f172a;--muted:#475569;"
-      "--border:#e2e8f0;--accent:#2563eb;}"
+      ":root{--bg:#ffffff;--surface:#f4f5f7;--shimmer:#e8eaef;--fg:#1f2329;"
+      "--muted:#6e737d;--border:rgba(0,0,0,.08);--accent:#1a73e8;}"
       "@media(prefers-color-scheme:dark){"
-      ":root{--bg:#111318;--card:#181b22;--fg:#f1f5f9;--muted:#94a3b8;"
-      "--border:#282e3b;--accent:#60a5fa;}}"
+      ":root{--bg:#141519;--surface:#1e2028;--shimmer:#2a2d38;--fg:#eef1f6;"
+      "--muted:#9aa0ab;--border:rgba(255,255,255,.1);--accent:#8ab4f8;}}"
       "*{box-sizing:border-box}"
-      "body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);"
-      "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;"
-      "display:flex;align-items:center;justify-content:center;padding:24px;}"
-      ".card{width:100%;max-width:340px;background:var(--card);"
-      "border:1px solid var(--border);border-radius:16px;padding:24px;"
-      "text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.06);}"
-      ".badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;"
-      "color:var(--accent);font-weight:600;margin-bottom:14px;}"
-      ".spinner{width:28px;height:28px;margin:0 auto 14px;border-radius:50%;"
-      "border:3px solid var(--border);border-top-color:var(--accent);"
-      "animation:spin .85s linear infinite;}"
-      "@keyframes spin{to{transform:rotate(360deg)}}"
-      "h1{margin:0 0 8px;font-size:16px;font-weight:600;line-height:1.4;}"
-      "p{margin:0 0 14px;font-size:13px;color:var(--muted);line-height:1.55;}"
-      ".meta{font-size:11px;color:var(--muted);opacity:.85;margin-bottom:14px;}"
-      ".btn{display:inline-block;padding:8px 18px;border-radius:999px;"
-      "background:var(--accent);color:#fff;text-decoration:none;font-size:13px;"
-      "font-weight:500;}"
-      "</style></head><body><div class=\"card\">"
-      "<div class=\"badge\">Browseokay AI</div>";
-  html += spinner_html;
-  html += "<h1>" + esc_title + "</h1>";
-  html += "<p>" + esc_sub + "</p>";
-  if (!esc_model.empty()) {
-    html += "<div class=\"meta\">Model: " + esc_model + "</div>";
+      "html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);"
+      "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;}"
+      "@keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}"
+      ".skeleton-shell{display:flex;flex-direction:column;height:100%;"
+      "padding:14px 16px 16px;}"
+      ".sk-header{display:flex;align-items:center;justify-content:space-between;"
+      "padding-bottom:12px;border-bottom:1px solid var(--border);}"
+      ".sk-bar{height:12px;border-radius:6px;background:var(--shimmer);"
+      "animation:pulse 1.4s ease-in-out infinite;}"
+      ".sk-body{flex:1;display:flex;flex-direction:column;justify-content:center;"
+      "gap:14px;padding:12px 4px;}"
+      ".sk-bubble{background:var(--surface);border-radius:14px;padding:14px 16px;"
+      "display:flex;flex-direction:column;gap:9px;}"
+      ".sk-status{text-align:center;font-size:12px;color:var(--muted);"
+      "margin-top:8px;}"
+      ".sk-composer{height:46px;border-radius:14px;background:var(--surface);"
+      "border:1px solid var(--border);animation:pulse 1.4s ease-in-out infinite;}"
+      ".err-shell{min-height:100vh;display:flex;flex-direction:column;"
+      "align-items:center;justify-content:center;padding:28px;text-align:center;}"
+      ".err-title{margin:0 0 8px;font-size:15px;font-weight:600;}"
+      ".err-sub{margin:0 0 18px;font-size:12.5px;color:var(--muted);"
+      "line-height:1.55;max-width:280px;}"
+      ".btn{display:inline-flex;align-items:center;justify-content:center;"
+      "padding:7px 18px;border-radius:999px;background:var(--accent);"
+      "color:#fff;text-decoration:none;font-size:13px;font-weight:500;}"
+      "</style></head><body>";
+
+  if (is_error) {
+    html += "<div class=\"err-shell\">";
+    html += "<h1 class=\"err-title\">" + esc_title + "</h1>";
+    if (!esc_sub.empty()) {
+      html += "<p class=\"err-sub\">" + esc_sub + "</p>";
+    }
+    html += "<a class=\"btn\" href=\"about:blank#browseokay-retry\">&#x91CD;&#x8BD5;</a>";
+    html += "</div></body></html>";
+    return html;
   }
-  html += action_html;
-  html += "</div></body></html>";
+
+  html +=
+      "<div class=\"skeleton-shell\">"
+      "<div class=\"sk-header\">"
+      "<div class=\"sk-bar\" style=\"width:96px;height:14px\"></div>"
+      "<div class=\"sk-bar\" style=\"width:60px;height:20px;border-radius:999px\"></div>"
+      "</div>"
+      "<div class=\"sk-body\">"
+      "<div class=\"sk-bubble\">"
+      "<div class=\"sk-bar\" style=\"width:72%\"></div>"
+      "<div class=\"sk-bar\" style=\"width:92%\"></div>"
+      "<div class=\"sk-bar\" style=\"width:56%\"></div>"
+      "</div>"
+      "<div class=\"sk-status\">" +
+      esc_sub +
+      "</div>"
+      "</div>"
+      "<div class=\"sk-composer\"></div>"
+      "</div></body></html>";
   return html;
 }
 
@@ -160,16 +170,15 @@ void BrowseokayAiSidePanelView::UpdateFromSnapshot(
   switch (snapshot.status) {
     case browseokay::HarnessStatus::kInstalling:
       LoadStatusHtml(
-          "正在安装 DeepSeek Harness 运行时",
-          snapshot.message.empty()
-              ? "首次启用正在下载 @deepseek-ai/dsh，完成后将自动打开界面。"
-              : snapshot.message,
+          "Browseokay AI",
+          snapshot.message.empty() ? "首次启用正在准备 AI 组件…"
+                                   : snapshot.message,
           snapshot.model_id, /*is_error=*/false);
       break;
     case browseokay::HarnessStatus::kError:
       LoadStatusHtml(
-          "Browseokay AI 启动失败",
-          snapshot.message.empty() ? "本地 Agent 运行时未能就绪。"
+          "无法连接到 Browseokay AI",
+          snapshot.message.empty() ? "本地 AI 服务未响应，请点击下方重试。"
                                    : snapshot.message,
           snapshot.model_id, /*is_error=*/true);
       break;
@@ -177,8 +186,8 @@ void BrowseokayAiSidePanelView::UpdateFromSnapshot(
     case browseokay::HarnessStatus::kStarting:
     case browseokay::HarnessStatus::kReady:
       LoadStatusHtml(
-          "正在启动 Browseokay AI",
-          snapshot.message.empty() ? "正在初始化 DeepSeek Harness 工作区..."
+          "Browseokay AI",
+          snapshot.message.empty() ? "正在准备 Browseokay AI…"
                                    : snapshot.message,
           snapshot.model_id, /*is_error=*/false);
       break;
