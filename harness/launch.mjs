@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -8,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -36,6 +37,42 @@ function syncEgoBrowserSkill() {
   const dst = join(__dirname, '.agents', 'skills', 'ego-browser');
   mkdirSync(dst, { recursive: true });
   cpSync(src, dst, { recursive: true, force: true });
+}
+
+function resolveHelperCliPath() {
+  const candidates = [
+    resolve(__dirname, '..', 'helper', 'cli.mjs'),
+    resolve(dirname(process.execPath), 'cli.mjs'),
+  ];
+  return candidates.find((p) => existsSync(p)) || null;
+}
+
+function ensureHelperPathShims(dataDir) {
+  const cliPath = resolveHelperCliPath();
+  if (!cliPath) return null;
+  const binDir = join(dataDir, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const names = ['browseokay', 'ego-browser'];
+  for (const name of names) {
+    if (process.platform === 'win32') {
+      const cmdPath = join(binDir, `${name}.cmd`);
+      writeFileSync(
+        cmdPath,
+        `@echo off\r\n"${process.execPath}" "${cliPath}" %*\r\n`,
+        'utf8',
+      );
+    } else {
+      const shPath = join(binDir, name);
+      const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+      writeFileSync(
+        shPath,
+        `#!/bin/sh\nexec ${q(process.execPath)} ${q(cliPath)} "$@"\n`,
+        'utf8',
+      );
+      chmodSync(shPath, 0o755);
+    }
+  }
+  return binDir;
 }
 
 function pickFreePort(host) {
@@ -197,9 +234,13 @@ async function main() {
     dshArgs.push('--host', opts.host, '--port', String(opts.port), '--no-open');
   }
 
+  const helperBinDir = ensureHelperPathShims(opts.dataDir);
   const env = {
     ...process.env,
     DSH_HOME: opts.dataDir,
+    ...(helperBinDir
+      ? { PATH: `${helperBinDir}${delimiter}${process.env.PATH || ''}` }
+      : {}),
   };
 
   const cmd = existsSync(dshEntry) ? process.execPath : dshBin;
