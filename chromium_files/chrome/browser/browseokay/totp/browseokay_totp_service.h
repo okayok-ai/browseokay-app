@@ -106,6 +106,7 @@ struct QrImportCandidate {
   std::string preview_code;
   int remaining_seconds = 30;
   bool is_exact_duplicate = false;
+  bool domain_already_bound = false;
   bool is_update_existing = false;
   std::string existing_entry_id;
 };

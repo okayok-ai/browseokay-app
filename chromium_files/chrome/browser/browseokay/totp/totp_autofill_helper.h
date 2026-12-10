@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include "base/containers/flat_set.h"
 #include "base/functional/callback_forward.h"
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
@@ -38,6 +39,10 @@ void FillOtpInRenderFrameWithResult(
     const std::string& code,
     base::OnceCallback<void(bool filled, std::string kind)> done);
 
+// Checks whether `rfh` currently has a visible OTP input field.
+void CheckHasVisibleOtpInput(content::RenderFrameHost* rfh,
+                             base::OnceCallback<void(bool has_input)> done);
+
 // Balanced two-stage 2FA assistant on a tab:
 // - Stage A (Setup/Rebind QR): lightweight keyword + visible-square DOM gate
 //   followed by a single offline CopyFromSurface QR decode confirming otpauth://.
@@ -52,10 +57,16 @@ class BrowseokayTotpTabHelper
   BrowseokayTotpTabHelper& operator=(const BrowseokayTotpTabHelper&) = delete;
   ~BrowseokayTotpTabHelper() override;
 
-  // Called when the user explicitly confirms saving/updating a setup QR in
-  // the bubble so any subsequent OTP step (e.g. multi-step modal Next page)
-  // can immediately trigger focus-fill without mutual-exclusion blocking.
-  void OnUserSavedSetupQr();
+  // Called when the user saves, updates, or dismisses a setup QR in the bubble.
+  // Records `otpauth_uri` so the same QR will never auto-popup again on this
+  // page. When `filled_now` is true, also suppresses focus-fill on the current
+  // URL; when false (e.g., two-step setup modal), allows a single subsequent
+  // focus-fill when an empty OTP input appears.
+  void OnUserHandledSetupQr(const std::string& otpauth_uri, bool filled_now);
+
+  // Suppresses autofocus list bubble re-triggering on the current URL (e.g.,
+  // when programmatic autofill focuses the target input).
+  void SuppressFocusFillForCurrentUrl();
 
   // content::WebContentsObserver:
   void DocumentOnLoadCompletedInPrimaryMainFrame() override;
@@ -90,6 +101,7 @@ class BrowseokayTotpTabHelper
   bool setup_scan_in_flight_ = false;
   GURL detected_setup_qr_url_;
   GURL last_fill_prompted_url_;
+  base::flat_set<std::string> handled_qr_uris_;
   base::OneShotTimer setup_probe_timer_;
   base::WeakPtrFactory<BrowseokayTotpTabHelper> weak_factory_{this};
 

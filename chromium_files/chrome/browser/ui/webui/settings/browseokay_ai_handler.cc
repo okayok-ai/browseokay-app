@@ -574,14 +574,15 @@ void BrowseokayAiHandler::HandleAddBrowseokayTotp(
       std::move(domains), digits, period, algo,
       base::BindOnce(
           [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
-             bool ok, std::string err) {
+             bool ok, std::string msg) {
             if (!self || !self->IsJavascriptAllowed()) {
               return;
             }
             base::DictValue res;
             res.Set("ok", ok);
             res.Set("addedCount", ok ? 1 : 0);
-            res.Set("message", ok ? "已添加 2FA 账号" : std::move(err));
+            res.Set("message", msg.empty() ? (ok ? "已添加 2FA 账号" : "添加失败")
+                                           : std::move(msg));
             self->ResolveJavascriptCallback(base::Value(cb_id),
                                             std::move(res));
           },

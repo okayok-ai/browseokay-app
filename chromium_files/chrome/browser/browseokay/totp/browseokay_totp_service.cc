@@ -649,12 +649,12 @@ void BrowseokayTotpService::AddFromUri(
       target,
       base::BindOnce(&BrowseokayTotpService::AddParsedEntries,
                      weak_factory_.GetWeakPtr(), target, std::move(parsed),
-                     std::move(host_copy), /*replace_existing=*/false,
+                     std::move(host_copy), /*replace_existing=*/true,
                      base::BindOnce(
                          [](base::OnceCallback<void(int, std::string)> cb,
                             bool /*ok*/, std::string /*entry_id*/,
-                            std::string msg, int added_count) {
-                           std::move(cb).Run(added_count, std::move(msg));
+                            std::string msg, int changed_count) {
+                           std::move(cb).Run(changed_count, std::move(msg));
                          },
                          std::move(done))));
 }
@@ -687,6 +687,9 @@ std::optional<QrImportCandidate> BrowseokayTotpService::InspectQrUriForImport(
         });
     if (exact_it != state->entries.end()) {
       out.is_exact_duplicate = true;
+      out.domain_already_bound =
+          out.domain.empty() ||
+          std::ranges::contains(exact_it->domains, out.domain);
       out.existing_entry_id = exact_it->id;
       return out;
     }
@@ -756,6 +759,7 @@ void BrowseokayTotpService::AddParsedEntries(
   const std::string domain_to_attach = DomainKeyForHost(context_host);
   int added = 0;
   int updated = 0;
+  bool any_domain_attached = false;
   std::string primary_entry_id;
   std::vector<std::string> labels;
   const int64_t now = NowMillis();
@@ -778,6 +782,7 @@ void BrowseokayTotpService::AddParsedEntries(
         exact_it->domains.push_back(domain_to_attach);
         exact_it->updated_at_ms = now;
         exact_it->dirty = true;
+        any_domain_attached = true;
       }
       continue;
     }
@@ -788,23 +793,34 @@ void BrowseokayTotpService::AddParsedEntries(
             return SameAccountForReplace(existing, candidate, domain_to_attach);
           });
       if (replace_it != state->entries.end()) {
-        replace_it->secret_base32 = std::move(candidate.secret_base32);
-        replace_it->digits = candidate.digits;
-        replace_it->period = candidate.period;
-        replace_it->algorithm = candidate.algorithm;
-        if (!domain_to_attach.empty() &&
-            !std::ranges::contains(replace_it->domains, domain_to_attach)) {
-          replace_it->domains.push_back(domain_to_attach);
+        if (candidate.issuer.empty() && !replace_it->issuer.empty()) {
+          candidate.issuer = replace_it->issuer;
         }
-        replace_it->updated_at_ms = now;
+        for (const std::string& old_dom : replace_it->domains) {
+          if (!old_dom.empty() &&
+              !std::ranges::contains(candidate.domains, old_dom)) {
+            candidate.domains.push_back(old_dom);
+          }
+        }
+        // Archive the replaced entry to Trash instead of overwriting in-place
+        // so the user can recover the old secret if website setup aborts.
+        replace_it->deleted = true;
         replace_it->dirty = true;
+        replace_it->updated_at_ms = now;
+
+        candidate.id = GenerateRandomId();
+        candidate.created_at_ms = now;
+        candidate.updated_at_ms = now;
+        candidate.dirty = true;
+        candidate.deleted = false;
         if (primary_entry_id.empty()) {
-          primary_entry_id = replace_it->id;
+          primary_entry_id = candidate.id;
         }
-        labels.push_back(replace_it->issuer.empty()
-                             ? replace_it->account
-                             : (replace_it->issuer + " (" + replace_it->account +
+        labels.push_back(candidate.issuer.empty()
+                             ? candidate.account
+                             : (candidate.issuer + " (" + candidate.account +
                                 ")"));
+        state->entries.push_back(std::move(candidate));
         ++updated;
         continue;
       }
@@ -828,19 +844,34 @@ void BrowseokayTotpService::AddParsedEntries(
   SaveVault(profile);
   NotifyObservers(profile);
   if (IsCloudSyncEnabled(profile) &&
-      (added > 0 || updated > 0 || !domain_to_attach.empty())) {
+      (added > 0 || updated > 0 || any_domain_attached)) {
     SyncNow(profile, base::DoNothing());
   }
 
   if (added == 0 && updated == 0) {
-    std::move(done).Run(true, primary_entry_id,
-                        "该 2FA 账号已存在，已自动补充当前域名绑定", 0);
+    std::move(done).Run(
+        true, primary_entry_id,
+        any_domain_attached ? "该 2FA 账号已存在，已自动补充当前域名绑定"
+                            : "该 2FA 账号已在验证器中",
+        0);
     return;
   }
   if (added == 0 && updated > 0) {
-    std::string summary = "已更新 " + base::NumberToString(updated) +
-                          " 个 2FA 账号密钥：" + base::JoinString(labels, "、");
-    std::move(done).Run(true, primary_entry_id, std::move(summary), 0);
+    std::string summary =
+        "已更新 " + base::NumberToString(updated) +
+        " 个 2FA 账号密钥（原密钥已移入回收站保留 30 天）：" +
+        base::JoinString(labels, "、");
+    std::move(done).Run(true, primary_entry_id, std::move(summary), updated);
+    return;
+  }
+  if (added > 0 && updated > 0) {
+    std::string summary =
+        "已保存 " + base::NumberToString(added) + " 个并更新 " +
+        base::NumberToString(updated) +
+        " 个 2FA 账号（原密钥已移入回收站）：" +
+        base::JoinString(labels, "、");
+    std::move(done).Run(true, primary_entry_id, std::move(summary),
+                        added + updated);
     return;
   }
   std::string summary = "已保存 " + base::NumberToString(added) +
@@ -896,14 +927,12 @@ void BrowseokayTotpService::AddManualEntry(
       target,
       base::BindOnce(&BrowseokayTotpService::AddParsedEntries,
                      weak_factory_.GetWeakPtr(), target, std::move(list),
-                     std::string(), /*replace_existing=*/false,
+                     std::string(), /*replace_existing=*/true,
                      base::BindOnce(
                          [](base::OnceCallback<void(bool, std::string)> cb,
                             bool /*ok*/, std::string /*entry_id*/,
-                            std::string msg, int added_count) {
-                           std::move(cb).Run(
-                               added_count > 0,
-                               added_count > 0 ? std::string() : std::move(msg));
+                            std::string msg, int changed_count) {
+                           std::move(cb).Run(changed_count > 0, std::move(msg));
                          },
                          std::move(done))));
 }

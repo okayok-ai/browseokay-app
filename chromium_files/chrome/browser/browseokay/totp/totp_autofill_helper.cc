@@ -117,11 +117,39 @@ constexpr char16_t kProbeSetupQrGateJs[] = uR"JS(
 })()
 )JS";
 
+// Checks whether `rfh` currently has a visible single or split OTP input.
+constexpr char16_t kCheckHasVisibleOtpInputJs[] = uR"JS(
+(() => {
+  const isVisible = (el) => {
+    if (!el || el.disabled || el.readOnly) return false;
+    const st = window.getComputedStyle(el);
+    if (!st || st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const inputs = Array.from(document.querySelectorAll('input')).filter(isVisible);
+  if (inputs.filter((el) => el.maxLength === 1).length >= 6) return true;
+  return inputs.some((el) => {
+    if (el.maxLength === 1) return false;
+    const t = (el.type || 'text').toLowerCase();
+    if (t === 'password' || t === 'email' || t === 'search' || t === 'hidden') return false;
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+    const meta = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '') + ' ' + aria).toLowerCase();
+    return ac === 'one-time-code' ||
+           /(?:^|[^a-z])(otp|totp|2fa|mfa|verification|passcode|authcode|app_otp)(?:$|[^a-z])|验证码|动态码/.test(meta);
+  });
+})()
+)JS";
+
 // Checks whether document.activeElement matches our 3 clean OTP input rules.
 constexpr char16_t kCheckActiveOtpInputJs[] = uR"JS(
 (() => {
   const el = document.activeElement;
   if (!el || el.tagName !== 'INPUT' || el.disabled || el.readOnly) return false;
+  if ((el.value || '').trim().length > 0) return false;
   const st = window.getComputedStyle(el);
   if (!st || st.display === 'none' || st.visibility === 'hidden') return false;
   const t = (el.type || 'text').toLowerCase();
@@ -244,6 +272,22 @@ void FillOtpInRenderFrameWithResult(
                                         ISOLATED_WORLD_ID_CHROME_INTERNAL);
 }
 
+void CheckHasVisibleOtpInput(content::RenderFrameHost* rfh,
+                             base::OnceCallback<void(bool has_input)> done) {
+  if (!rfh || !rfh->IsRenderFrameLive()) {
+    std::move(done).Run(false);
+    return;
+  }
+  rfh->ExecuteJavaScriptInIsolatedWorld(
+      kCheckHasVisibleOtpInputJs,
+      base::BindOnce(
+          [](base::OnceCallback<void(bool)> cb, base::Value val) {
+            std::move(cb).Run(val.is_bool() && val.GetBool());
+          },
+          std::move(done)),
+      ISOLATED_WORLD_ID_CHROME_INTERNAL);
+}
+
 BrowseokayTotpTabHelper::BrowseokayTotpTabHelper(
     content::WebContents* web_contents)
     : content::WebContentsObserver(web_contents),
@@ -251,9 +295,33 @@ BrowseokayTotpTabHelper::BrowseokayTotpTabHelper(
 
 BrowseokayTotpTabHelper::~BrowseokayTotpTabHelper() = default;
 
-void BrowseokayTotpTabHelper::OnUserSavedSetupQr() {
-  detected_setup_qr_url_ = GURL();
-  last_fill_prompted_url_ = GURL();
+void BrowseokayTotpTabHelper::OnUserHandledSetupQr(
+    const std::string& otpauth_uri,
+    bool filled_now) {
+  if (!otpauth_uri.empty()) {
+    handled_qr_uris_.insert(otpauth_uri);
+  }
+  const GURL url =
+      web_contents() ? web_contents()->GetLastCommittedURL() : GURL();
+  if (filled_now) {
+    if (url.is_valid()) {
+      detected_setup_qr_url_ = url;
+      last_fill_prompted_url_ = url;
+    }
+  } else {
+    detected_setup_qr_url_ = GURL();
+    last_fill_prompted_url_ = GURL();
+  }
+}
+
+void BrowseokayTotpTabHelper::SuppressFocusFillForCurrentUrl() {
+  if (!web_contents()) {
+    return;
+  }
+  const GURL url = web_contents()->GetLastCommittedURL();
+  if (url.is_valid()) {
+    last_fill_prompted_url_ = url;
+  }
 }
 
 void BrowseokayTotpTabHelper::DocumentOnLoadCompletedInPrimaryMainFrame() {
@@ -272,6 +340,7 @@ void BrowseokayTotpTabHelper::DidFinishNavigation(
     url_auto_scans_ = 0;
     detected_setup_qr_url_ = GURL();
     last_fill_prompted_url_ = GURL();
+    handled_qr_uris_.clear();
   }
   if (navigation_handle->IsSameDocument() &&
       LooksLikeSecurityOrAuthUrl(url, web_contents()->GetTitle())) {
@@ -403,8 +472,8 @@ void BrowseokayTotpTabHelper::PresentQrImportCandidate(
     const GURL& expected_url,
     std::string otpauth_uri,
     bool page_has_otp_input) {
-  if (!web_contents() ||
-      web_contents()->GetLastCommittedURL() != expected_url) {
+  if (otpauth_uri.empty() || handled_qr_uris_.contains(otpauth_uri) ||
+      !web_contents() || web_contents()->GetLastCommittedURL() != expected_url) {
     return;
   }
   Profile* profile =
@@ -430,6 +499,15 @@ void BrowseokayTotpTabHelper::PresentQrImportCandidate(
                 BrowseokayTotpService::GetInstance()->InspectQrUriForImport(
                     p, uri, url.host());
             if (!candidate) {
+              return;
+            }
+            self->handled_qr_uris_.insert(uri);
+            if (candidate->is_exact_duplicate) {
+              if (!candidate->domain_already_bound) {
+                BrowseokayTotpService::GetInstance()->SaveOrUpdateFromUri(
+                    p, uri, url.host(), /*replace_existing=*/false,
+                    base::DoNothing());
+              }
               return;
             }
             self->detected_setup_qr_url_ = url;

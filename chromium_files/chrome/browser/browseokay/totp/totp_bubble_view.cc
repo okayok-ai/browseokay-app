@@ -129,6 +129,9 @@ void FillCodeIntoWebContents(content::WebContents* wc, const std::string& code) 
   if (!wc || code.empty()) {
     return;
   }
+  if (auto* helper = BrowseokayTotpTabHelper::FromWebContents(wc)) {
+    helper->SuppressFocusFillForCurrentUrl();
+  }
   content::RenderFrameHost* rfh = wc->GetFocusedFrame();
   if (!rfh || !rfh->IsRenderFrameLive()) {
     rfh = wc->GetPrimaryMainFrame();
@@ -766,9 +769,9 @@ class BrowseokayTotpBubbleDelegate : public views::BubbleDialogDelegate {
     if (candidate_.is_exact_duplicate) {
       desc = "该账号已在验证器中，点击下方按钮可直接使用实时动态码。";
     } else if (candidate_.is_update_existing) {
-      desc = "检测到新二维码，确认后将覆盖同名账号的原密钥并自动同步。";
+      desc = "检测到同账号新密钥，更新后原密钥将移入回收站保留 30 天。";
     } else {
-      desc = "已离线识别到 2FA 二维码，确认保存后将加密存储并跨端同步。";
+      desc = "确认保存后将加密存储并跨端同步。";
     }
     auto* desc_lbl = root_view_->AddChildView(std::make_unique<views::Label>(
         base::UTF8ToUTF16(desc), views::style::CONTEXT_DIALOG_BODY_TEXT,
@@ -1012,15 +1015,13 @@ class BrowseokayTotpBubbleDelegate : public views::BubbleDialogDelegate {
       return;
     }
     const std::string host(wc->GetLastCommittedURL().host());
-    const bool fill_after = page_has_otp_input_;
-    const bool was_update = candidate_.is_update_existing;
+    const std::string raw_uri = candidate_.raw_uri;
     BrowseokayTotpService::GetInstance()->SaveOrUpdateFromUri(
-        profile, candidate_.raw_uri, host, /*replace_existing=*/true,
+        profile, raw_uri, host, /*replace_existing=*/true,
         base::BindOnce(
             [](base::WeakPtr<BrowseokayTotpBubbleDelegate> self,
-               base::WeakPtr<content::WebContents> wc_cb, bool fill_now,
-               bool was_upd, bool ok, std::string entry_id,
-               std::string summary) {
+               base::WeakPtr<content::WebContents> wc_cb, std::string uri,
+               bool ok, std::string entry_id, std::string summary) {
               if (!wc_cb) {
                 return;
               }
@@ -1033,39 +1034,74 @@ class BrowseokayTotpBubbleDelegate : public views::BubbleDialogDelegate {
               }
               if (auto* helper =
                       BrowseokayTotpTabHelper::FromWebContents(wc_cb.get())) {
-                helper->OnUserSavedSetupQr();
+                helper->SuppressFocusFillForCurrentUrl();
               }
-              if (fill_now) {
-                Profile* p =
-                    Profile::FromBrowserContext(wc_cb->GetBrowserContext());
-                if (p) {
-                  BrowseokayTotpService::GetInstance()
-                      ->GenerateFreshCodeNoAuth(
-                          p, entry_id,
-                          base::BindOnce(
-                              [](base::WeakPtr<BrowseokayTotpBubbleDelegate> s2,
-                                 base::WeakPtr<content::WebContents> wc2,
-                                 std::string code, std::string /*err*/) {
-                                if (wc2 && !code.empty()) {
-                                  FillCodeIntoWebContents(wc2.get(), code);
-                                }
-                                if (s2 && s2->GetWidget()) {
-                                  s2->GetWidget()->Close();
-                                }
-                              },
-                              self, wc_cb));
-                  return;
+              Profile* p =
+                  Profile::FromBrowserContext(wc_cb->GetBrowserContext());
+              if (!p) {
+                if (auto* helper =
+                        BrowseokayTotpTabHelper::FromWebContents(wc_cb.get())) {
+                  helper->OnUserHandledSetupQr(uri, /*filled_now=*/false);
                 }
+                if (self && self->GetWidget()) {
+                  self->GetWidget()->Close();
+                }
+                return;
               }
-              if (self) {
-                self->ShowStatusMode(
-                    was_upd ? "已更新 2FA 密钥" : "已保存 2FA 账号",
-                    summary +
-                        "。\n继续到页面下一步验证框时，点击工具栏图标或聚焦输入框即可自动填入。",
-                    /*allow_rescan=*/false);
-              }
+              BrowseokayTotpService::GetInstance()->GenerateFreshCodeNoAuth(
+                  p, entry_id,
+                  base::BindOnce(
+                      [](base::WeakPtr<BrowseokayTotpBubbleDelegate> s2,
+                         base::WeakPtr<content::WebContents> wc2,
+                         std::string uri2, std::string code,
+                         std::string /*err*/) {
+                        if (!wc2) {
+                          if (s2 && s2->GetWidget()) {
+                            s2->GetWidget()->Close();
+                          }
+                          return;
+                        }
+                        content::RenderFrameHost* rfh = wc2->GetFocusedFrame();
+                        if (!rfh || !rfh->IsRenderFrameLive()) {
+                          rfh = wc2->GetPrimaryMainFrame();
+                        }
+                        if (rfh && rfh->IsRenderFrameLive() && !code.empty()) {
+                          FillOtpInRenderFrameWithResult(
+                              rfh, code,
+                              base::BindOnce(
+                                  [](base::WeakPtr<BrowseokayTotpBubbleDelegate>
+                                         s3,
+                                     base::WeakPtr<content::WebContents> wc3,
+                                     std::string uri3, bool filled,
+                                     std::string /*kind*/) {
+                                    if (wc3) {
+                                      if (auto* helper =
+                                              BrowseokayTotpTabHelper::
+                                                  FromWebContents(wc3.get())) {
+                                        helper->OnUserHandledSetupQr(
+                                            uri3, /*filled_now=*/filled);
+                                      }
+                                    }
+                                    if (s3 && s3->GetWidget()) {
+                                      s3->GetWidget()->Close();
+                                    }
+                                  },
+                                  s2, wc2, std::move(uri2)));
+                          return;
+                        }
+                        if (auto* helper =
+                                BrowseokayTotpTabHelper::FromWebContents(
+                                    wc2.get())) {
+                          helper->OnUserHandledSetupQr(uri2,
+                                                       /*filled_now=*/false);
+                        }
+                        if (s2 && s2->GetWidget()) {
+                          s2->GetWidget()->Close();
+                        }
+                      },
+                      self, wc_cb, std::move(uri)));
             },
-            weak_factory_.GetWeakPtr(), web_contents_, fill_after, was_update));
+            weak_factory_.GetWeakPtr(), web_contents_, raw_uri));
   }
 
   void OnScanCurrentPage() {
@@ -1123,8 +1159,48 @@ class BrowseokayTotpBubbleDelegate : public views::BubbleDialogDelegate {
                                              /*allow_rescan=*/true);
                           return;
                         }
-                        s2->ShowQrImportMode(std::move(*cand),
-                                             /*page_has_otp_input=*/false);
+                        if (cand->is_exact_duplicate) {
+                          auto finish_list = base::BindOnce(
+                              [](base::WeakPtr<BrowseokayTotpBubbleDelegate>
+                                     s3) {
+                                if (s3) {
+                                  s3->ShowListMode(/*from_autofocus=*/false);
+                                }
+                              },
+                              s2);
+                          if (!cand->domain_already_bound) {
+                            BrowseokayTotpService::GetInstance()
+                                ->SaveOrUpdateFromUri(
+                                    p, uri, wc2->GetLastCommittedURL().host(),
+                                    /*replace_existing=*/false,
+                                    base::BindOnce(
+                                        [](base::OnceClosure cb, bool /*ok*/,
+                                           std::string /*id*/,
+                                           std::string /*msg*/) {
+                                          std::move(cb).Run();
+                                        },
+                                        std::move(finish_list)));
+                          } else {
+                            std::move(finish_list).Run();
+                          }
+                          return;
+                        }
+                        content::RenderFrameHost* rfh = wc2->GetFocusedFrame();
+                        if (!rfh || !rfh->IsRenderFrameLive()) {
+                          rfh = wc2->GetPrimaryMainFrame();
+                        }
+                        CheckHasVisibleOtpInput(
+                            rfh,
+                            base::BindOnce(
+                                [](base::WeakPtr<BrowseokayTotpBubbleDelegate>
+                                       s3,
+                                   QrImportCandidate c, bool has_input) {
+                                  if (s3) {
+                                    s3->ShowQrImportMode(std::move(c),
+                                                         has_input);
+                                  }
+                                },
+                                s2, std::move(*cand)));
                       },
                       self, wc_cb, std::move(res.otpauth_uri)));
             },
@@ -1142,6 +1218,14 @@ class BrowseokayTotpBubbleDelegate : public views::BubbleDialogDelegate {
   }
 
   void OnCloseBubble() {
+    if (mode_ == Mode::kQrImport && !candidate_.raw_uri.empty() &&
+        web_contents_) {
+      if (auto* helper =
+              BrowseokayTotpTabHelper::FromWebContents(web_contents_.get())) {
+        helper->OnUserHandledSetupQr(candidate_.raw_uri,
+                                     /*filled_now=*/false);
+      }
+    }
     if (GetWidget()) {
       GetWidget()->Close();
     }
