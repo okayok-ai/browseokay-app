@@ -124,6 +124,43 @@ bool DomainMatchesUrl(std::string_view bound_domain, const GURL& url) {
   return !url_reg.empty() && url_reg == bound_reg;
 }
 
+const TotpEntry* FindDomainMatchedEntry(const std::vector<TotpEntry>& entries,
+                                        const GURL& url,
+                                        std::string_view account_hint,
+                                        std::string* out_error) {
+  std::string hint_lower = base::ToLowerASCII(
+      base::TrimWhitespaceASCII(account_hint, base::TRIM_ALL));
+  for (const TotpEntry& e : entries) {
+    if (e.deleted) {
+      continue;
+    }
+    bool domain_hit = false;
+    for (const std::string& d : e.domains) {
+      if (DomainMatchesUrl(d, url)) {
+        domain_hit = true;
+        break;
+      }
+    }
+    if (!domain_hit) {
+      continue;
+    }
+    if (hint_lower.empty()) {
+      return &e;
+    }
+    std::string acct_lower = base::ToLowerASCII(e.account);
+    std::string issuer_lower = base::ToLowerASCII(e.issuer);
+    if (acct_lower.find(hint_lower) != std::string::npos ||
+        issuer_lower.find(hint_lower) != std::string::npos) {
+      return &e;
+    }
+  }
+  if (out_error) {
+    *out_error = hint_lower.empty() ? "当前域名未绑定 2FA 账号"
+                                    : "未在当前域名找到匹配指定账号的 2FA 条目";
+  }
+  return nullptr;
+}
+
 std::string ReadVaultFileOnWorker(const base::FilePath& path) {
   std::string content;
   if (!base::ReadFileToString(path, &content)) {
@@ -272,6 +309,13 @@ AgentFillResult::AgentFillResult(AgentFillResult&&) = default;
 AgentFillResult& AgentFillResult::operator=(const AgentFillResult&) = default;
 AgentFillResult& AgentFillResult::operator=(AgentFillResult&&) = default;
 AgentFillResult::~AgentFillResult() = default;
+
+AgentCodeResult::AgentCodeResult() = default;
+AgentCodeResult::AgentCodeResult(const AgentCodeResult&) = default;
+AgentCodeResult::AgentCodeResult(AgentCodeResult&&) = default;
+AgentCodeResult& AgentCodeResult::operator=(const AgentCodeResult&) = default;
+AgentCodeResult& AgentCodeResult::operator=(AgentCodeResult&&) = default;
+AgentCodeResult::~AgentCodeResult() = default;
 
 BrowseokayTotpService::ProfileVaultState::ProfileVaultState() = default;
 BrowseokayTotpService::ProfileVaultState::~ProfileVaultState() = default;
@@ -769,6 +813,7 @@ VaultStatusSnapshot BrowseokayTotpService::GetVaultStatus(
              : false;
   snap.cloud_sync_enabled = IsCloudSyncEnabled(target);
   snap.allow_agent_autofill = IsAgentAutofillAllowed(target);
+  snap.allow_agent_read_code = IsAgentReadCodeAllowed(target);
   if (const ProfileVaultState* state = FindState(target)) {
     snap.unlocked = state->vault_key.has_value();
     snap.has_remote_keyring = state->has_remote_keyring || state->key_version > 0;
@@ -830,6 +875,28 @@ void BrowseokayTotpService::SetAgentAutofillAllowed(Profile* profile,
   }
   if (target->GetPrefs()) {
     target->GetPrefs()->SetBoolean(browseokay::kTotpAllowAgentAutofillPref,
+                                    allowed);
+  }
+  NotifyObservers(target);
+}
+
+bool BrowseokayTotpService::IsAgentReadCodeAllowed(Profile* profile) const {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !target->GetPrefs()) {
+    return false;
+  }
+  return target->GetPrefs()->GetBoolean(browseokay::kTotpAllowAgentReadCodePref);
+}
+
+void BrowseokayTotpService::SetAgentReadCodeAllowed(Profile* profile,
+                                                   bool allowed) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
+  if (target->GetPrefs()) {
+    target->GetPrefs()->SetBoolean(browseokay::kTotpAllowAgentReadCodePref,
                                     allowed);
   }
   NotifyObservers(target);
@@ -1018,39 +1085,9 @@ void BrowseokayTotpService::ComputeFreshCodeForAgent(
     return;
   }
 
-  const TotpEntry* matched = nullptr;
-  std::string hint_lower = base::ToLowerASCII(
-      base::TrimWhitespaceASCII(account_hint, base::TRIM_ALL));
-  for (const TotpEntry& e : state->entries) {
-    if (e.deleted) {
-      continue;
-    }
-    bool domain_hit = false;
-    for (const std::string& d : e.domains) {
-      if (DomainMatchesUrl(d, url)) {
-        domain_hit = true;
-        break;
-      }
-    }
-    if (!domain_hit) {
-      continue;
-    }
-    if (hint_lower.empty()) {
-      matched = &e;
-      break;
-    }
-    std::string acct_lower = base::ToLowerASCII(e.account);
-    std::string issuer_lower = base::ToLowerASCII(e.issuer);
-    if (acct_lower.find(hint_lower) != std::string::npos ||
-        issuer_lower.find(hint_lower) != std::string::npos) {
-      matched = &e;
-      break;
-    }
-  }
-
+  const TotpEntry* matched =
+      FindDomainMatchedEntry(state->entries, url, account_hint, &out.error);
   if (!matched) {
-    out.error = hint_lower.empty() ? "当前域名未绑定 2FA 账号"
-                                   : "未在当前域名找到匹配指定账号的 2FA 条目";
     std::move(done).Run(std::move(out));
     return;
   }
@@ -1100,6 +1137,101 @@ void BrowseokayTotpService::ComputeFreshCodeForAgent(
             std::move(cb).Run(std::move(result));
           },
           std::move(out), std::move(done)));
+}
+
+void BrowseokayTotpService::GetCodeForAgent(
+    Profile* profile,
+    base::WeakPtr<content::WebContents> web_contents,
+    std::string account_hint,
+    base::OnceCallback<void(AgentCodeResult)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    AgentCodeResult out;
+    out.error = "无效的配置文件";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  if (!IsAgentReadCodeAllowed(target)) {
+    AgentCodeResult out;
+    out.error = "已关闭 AI Agent 读取 2FA 验证码权限，请在设置 → 2FA 验证器中开启";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  EnsureLoaded(
+      target,
+      base::BindOnce(&BrowseokayTotpService::ComputeCodeToReadForAgent,
+                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                     web_contents, std::move(account_hint), std::move(done)));
+}
+
+void BrowseokayTotpService::ComputeCodeToReadForAgent(
+    base::WeakPtr<Profile> profile_weak,
+    base::WeakPtr<content::WebContents> web_contents,
+    std::string account_hint,
+    base::OnceCallback<void(AgentCodeResult)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  AgentCodeResult out;
+  Profile* target = ResolveTargetProfile(profile_weak.get());
+  if (!target || !web_contents) {
+    out.error = "当前标签页不可用";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  if (!IsAgentReadCodeAllowed(target)) {
+    out.error = "已关闭 AI Agent 读取 2FA 验证码权限，请在设置 → 2FA 验证器中开启";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  const GURL url = web_contents->GetLastCommittedURL();
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+    out.error = "当前页面不是 HTTP/HTTPS 网页，拒绝读取 2FA 验证码";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  out.domain = DomainKeyForHost(url.host());
+  if (out.domain.empty()) {
+    out.domain = NormalizeDomain(url.host());
+  }
+
+  const ProfileVaultState* state = FindState(target);
+  if (!state) {
+    out.error = "2FA 验证器未就绪";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  const TotpEntry* matched =
+      FindDomainMatchedEntry(state->entries, url, account_hint, &out.error);
+  if (!matched) {
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  auto res = ComputeTotp(*matched, NowSeconds());
+  if (!res) {
+    out.error = "无法生成 TOTP 验证码";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  if (res->remaining_seconds <= 2) {
+    const int wait_secs = res->remaining_seconds + 1;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&BrowseokayTotpService::ComputeCodeToReadForAgent,
+                       weak_factory_.GetWeakPtr(), profile_weak, web_contents,
+                       std::move(account_hint), std::move(done)),
+        base::Seconds(wait_secs));
+    return;
+  }
+
+  out.ok = true;
+  out.code = std::move(res->code);
+  out.remaining_seconds = res->remaining_seconds;
+  out.issuer = matched->issuer;
+  out.account = matched->account;
+  std::move(done).Run(std::move(out));
 }
 
 void BrowseokayTotpService::ExportOtpAuthUris(

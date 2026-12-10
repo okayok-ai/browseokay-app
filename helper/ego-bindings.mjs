@@ -74,6 +74,25 @@ export function installEgoBindings(client, options = {}) {
     return client.call(method, params, { spaceId: selectedSpaceId });
   }
 
+  function callWithAccountHint(method, args) {
+    if (args.length > 1) {
+      throw invalidArgument(
+        `${method}: expected 0-1 arguments, got ${args.length}`,
+      );
+    }
+    const options = args[0];
+    if (args.length === 0 || options === undefined) {
+      return call(method, []);
+    }
+    if (typeof options === "string") {
+      return call(method, [options]);
+    }
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
+      throw invalidArgument(`${method}: expected string or options object`);
+    }
+    return call(method, [options]);
+  }
+
   /**
    * Shared local CDP failure behaviour. When the caller registered
    * onSendCDPMessageError the failure is reported there (documented path for
@@ -249,22 +268,12 @@ export function installEgoBindings(client, options = {}) {
       return call("showAgentGesture", [command]);
     },
 
-    fillTotp(options) {
-      if (arguments.length > 1) {
-        throw invalidArgument(
-          `fillTotp: expected 0-1 arguments, got ${arguments.length}`,
-        );
-      }
-      if (arguments.length === 0 || options === undefined) {
-        return call("fillTotp", []);
-      }
-      if (typeof options === "string") {
-        return call("fillTotp", [options]);
-      }
-      if (!options || typeof options !== "object" || Array.isArray(options)) {
-        throw invalidArgument("fillTotp: expected string or options object");
-      }
-      return call("fillTotp", [options]);
+    fillTotp() {
+      return callWithAccountHint("fillTotp", arguments);
+    },
+
+    getTotpCode() {
+      return callWithAccountHint("getTotpCode", arguments);
     },
 
     sendCDPMessage(message) {

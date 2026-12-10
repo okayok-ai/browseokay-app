@@ -352,6 +352,7 @@ export function startFakeAgentChannelServer(options) {
       case "markTaskSpaceError":
       case "showAgentGesture":
       case "fillTotp":
+      case "getTotpCode":
       case "snapshot": {
         const space = guardAgentCommand(socket, id, method, spaceId);
         if (!space) return;
@@ -396,7 +397,7 @@ export function startFakeAgentChannelServer(options) {
           reply(socket, id, `${spaceId} mouse highlight shown.`);
         } else if (method === "showAgentGesture") {
           reply(socket, id, `${spaceId} agent gesture shown.`);
-        } else if (method === "fillTotp") {
+        } else if (method === "fillTotp" || method === "getTotpCode") {
           const arg = params[0];
           const account =
             typeof arg === "string"
@@ -404,14 +405,27 @@ export function startFakeAgentChannelServer(options) {
               : arg && typeof arg === "object" && typeof arg.account === "string"
                 ? arg.account
                 : "fake-user";
-          reply(socket, id, {
-            ok: true,
-            filled: true,
-            issuer: "GitHub",
-            account,
-            domain: "github.com",
-            inputKind: "single",
-          });
+          reply(
+            socket,
+            id,
+            method === "fillTotp"
+              ? {
+                  ok: true,
+                  filled: true,
+                  issuer: "GitHub",
+                  account,
+                  domain: "github.com",
+                  inputKind: "single",
+                }
+              : {
+                  ok: true,
+                  code: "123456",
+                  remainingSeconds: 25,
+                  issuer: "GitHub",
+                  account,
+                  domain: "github.com",
+                },
+          );
         }
         break;
       }

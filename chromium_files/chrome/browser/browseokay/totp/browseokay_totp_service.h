@@ -65,6 +65,7 @@ struct VaultStatusSnapshot {
   bool signed_in = false;
   bool cloud_sync_enabled = true;
   bool allow_agent_autofill = true;
+  bool allow_agent_read_code = false;
   bool unlocked = false;
   bool has_remote_keyring = false;
   bool sync_in_progress = false;
@@ -89,6 +90,26 @@ struct AgentFillResult {
   std::string account;
   std::string domain;
   std::string input_kind;
+  std::string error;
+};
+
+// Domain-locked live TOTP code returned to AI Agent only when the user
+// explicitly enables `browseokay.totp.allow_agent_read_code`.
+// Never contains the raw Base32 secret.
+struct AgentCodeResult {
+  AgentCodeResult();
+  AgentCodeResult(const AgentCodeResult&);
+  AgentCodeResult(AgentCodeResult&&);
+  AgentCodeResult& operator=(const AgentCodeResult&);
+  AgentCodeResult& operator=(AgentCodeResult&&);
+  ~AgentCodeResult();
+
+  bool ok = false;
+  std::string code;
+  int remaining_seconds = 0;
+  std::string issuer;
+  std::string account;
+  std::string domain;
   std::string error;
 };
 
@@ -152,6 +173,13 @@ class BrowseokayTotpService : public ProfileObserver {
                         std::string account_hint,
                         base::OnceCallback<void(AgentFillResult)> done);
 
+  // Domain-locked TOTP code lookup for Agent automation (`ego.getTotpCode()`).
+  // Allowed only when `browseokay.totp.allow_agent_read_code` is enabled.
+  void GetCodeForAgent(Profile* profile,
+                       base::WeakPtr<content::WebContents> web_contents,
+                       std::string account_hint,
+                       base::OnceCallback<void(AgentCodeResult)> done);
+
   void ExportOtpAuthUris(
       Profile* profile,
       base::OnceCallback<void(bool ok,
@@ -162,6 +190,8 @@ class BrowseokayTotpService : public ProfileObserver {
   void SetCloudSyncEnabled(Profile* profile, bool enabled);
   bool IsAgentAutofillAllowed(Profile* profile) const;
   void SetAgentAutofillAllowed(Profile* profile, bool allowed);
+  bool IsAgentReadCodeAllowed(Profile* profile) const;
+  void SetAgentReadCodeAllowed(Profile* profile, bool allowed);
 
   void SyncNow(Profile* profile,
                base::OnceCallback<void(bool ok, std::string error)> done);
@@ -234,6 +264,12 @@ class BrowseokayTotpService : public ProfileObserver {
                                 base::WeakPtr<content::WebContents> web_contents,
                                 std::string account_hint,
                                 base::OnceCallback<void(AgentFillResult)> done);
+
+  void ComputeCodeToReadForAgent(
+      base::WeakPtr<Profile> profile_weak,
+      base::WeakPtr<content::WebContents> web_contents,
+      std::string account_hint,
+      base::OnceCallback<void(AgentCodeResult)> done);
 
   void FinishExportAfterAuth(
       base::WeakPtr<Profile> profile_weak,

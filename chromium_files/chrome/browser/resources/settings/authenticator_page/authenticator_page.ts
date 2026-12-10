@@ -34,6 +34,7 @@ interface BrowseokayVaultStatus {
   signedIn: boolean;
   cloudSyncEnabled: boolean;
   allowAgentAutofill: boolean;
+  allowAgentReadCode: boolean;
   unlocked: boolean;
   hasRemoteKeyring: boolean;
   syncInProgress: boolean;
@@ -194,6 +195,10 @@ export class SettingsAuthenticatorPageElement extends
 
   protected isAgentAutofillAllowed_(): boolean {
     return this.totpState_?.vault?.allowAgentAutofill ?? true;
+  }
+
+  protected isAgentReadCodeAllowed_(): boolean {
+    return this.totpState_?.vault?.allowAgentReadCode ?? false;
   }
 
   protected isCloudSyncEnabled_(): boolean {
@@ -414,6 +419,21 @@ export class SettingsAuthenticatorPageElement extends
     this.setStatusBanner_(
         checked ? '已允许 AI Agent 自动填入匹配域名的 2FA' :
                   '已禁止 AI Agent 自动填入 2FA',
+        'success', 2500);
+  }
+
+  protected async onAgentReadCodeToggleChange_(e: Event) {
+    const checked = (e.currentTarget as CrToggleElement).checked;
+    await sendWithPromise('setBrowseokayTotpAgentReadCode', checked);
+    if (this.totpState_) {
+      this.totpState_ = {
+        ...this.totpState_,
+        vault: {...this.totpState_.vault, allowAgentReadCode: checked},
+      };
+    }
+    this.setStatusBanner_(
+        checked ? '已允许 AI Agent 读取当前匹配域名的 2FA 验证码' :
+                  '已禁止 AI Agent 读取 2FA 验证码',
         'success', 2500);
   }
 

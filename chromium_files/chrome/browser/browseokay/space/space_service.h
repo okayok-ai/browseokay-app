@@ -142,6 +142,11 @@ class SpaceService {
                         std::optional<std::string> account_hint,
                         ValueCallback callback);
 
+  // Domain-locked live TOTP code read for Agent automation (opt-in setting).
+  void GetTotpCodeForAgent(std::optional<int> selected_space_id,
+                           std::optional<std::string> account_hint,
+                           ValueCallback callback);
+
   // M3: mouse highlight / animated agent cursor at CSS viewport coords.
   base::Value AnimationHighlightMouseToPosition(
       std::optional<int> selected_space_id,

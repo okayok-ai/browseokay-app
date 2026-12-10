@@ -3632,4 +3632,61 @@ void SpaceService::FillTotpForAgent(std::optional<int> selected_space_id,
           std::move(callback)));
 }
 
+void SpaceService::GetTotpCodeForAgent(std::optional<int> selected_space_id,
+                                       std::optional<std::string> account_hint,
+                                       ValueCallback callback) {
+  base::Value error;
+  Space* space = RequireSelectedSpace(selected_space_id, &error);
+  if (!space) {
+    std::move(callback).Run(std::move(error));
+    return;
+  }
+  if (!EnsureAgentControl(*space, &error)) {
+    std::move(callback).Run(std::move(error));
+    return;
+  }
+
+  content::WebContents* contents = space->ActiveWebContents();
+  if (!contents || !contents->GetPrimaryMainFrame() ||
+      !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    std::move(callback).Run(ErrorResult(
+        contents ? "Active web contents frame unavailable"
+                 : "No active web contents",
+        ego_errors::kWebContentsUnavailable));
+    return;
+  }
+
+  Profile* profile = ProfileForSpace(*space);
+  if (!profile) {
+    profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+  }
+  totp::BrowseokayTotpService::GetInstance()->GetCodeForAgent(
+      profile, contents->GetWeakPtr(), account_hint.value_or(std::string()),
+      base::BindOnce(
+          [](ValueCallback cb, totp::AgentCodeResult res) {
+            base::DictValue dict;
+            dict.Set("ok", res.ok);
+            if (!res.code.empty()) {
+              dict.Set("code", res.code);
+            }
+            if (res.ok) {
+              dict.Set("remainingSeconds", res.remaining_seconds);
+            }
+            if (!res.issuer.empty()) {
+              dict.Set("issuer", res.issuer);
+            }
+            if (!res.account.empty()) {
+              dict.Set("account", res.account);
+            }
+            if (!res.domain.empty()) {
+              dict.Set("domain", res.domain);
+            }
+            if (!res.error.empty()) {
+              dict.Set("error", res.error);
+            }
+            std::move(cb).Run(base::Value(std::move(dict)));
+          },
+          std::move(callback)));
+}
+
 }  // namespace browseokay

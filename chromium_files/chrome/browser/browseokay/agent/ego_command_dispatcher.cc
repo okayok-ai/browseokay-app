@@ -56,7 +56,7 @@ EgoCommandDispatcher::~EgoCommandDispatcher() = default;
 
 // static
 bool EgoCommandDispatcher::IsAsyncMethod(const std::string& name) {
-  return name == "snapshot" || name == "fillTotp";
+  return name == "snapshot" || name == "fillTotp" || name == "getTotpCode";
 }
 
 void EgoCommandDispatcher::SetSelectedSpaceId(std::optional<int> space_id) {
@@ -140,7 +140,7 @@ void EgoCommandDispatcher::DispatchAsync(const std::string& name,
         selected_space_id_, std::move(parsed.options), std::move(callback));
     return;
   }
-  if (name == "fillTotp") {
+  if (name == "fillTotp" || name == "getTotpCode") {
     std::optional<std::string> account_hint;
     if (!params.empty()) {
       if (params[0].is_string()) {
@@ -151,13 +151,20 @@ void EgoCommandDispatcher::DispatchAsync(const std::string& name,
         }
       } else {
         std::move(callback).Run(ErrorResult(
-            "ego.fillTotp(options?) expects no args, string, or { account? }.",
+            name == "fillTotp"
+                ? "ego.fillTotp(options?) expects no args, string, or { account? }."
+                : "ego.getTotpCode(options?) expects no args, string, or { account? }.",
             ego_errors::kInvalidArgument));
         return;
       }
     }
-    SpaceService::GetInstance()->FillTotpForAgent(
-        selected_space_id_, std::move(account_hint), std::move(callback));
+    if (name == "fillTotp") {
+      SpaceService::GetInstance()->FillTotpForAgent(
+          selected_space_id_, std::move(account_hint), std::move(callback));
+    } else {
+      SpaceService::GetInstance()->GetTotpCodeForAgent(
+          selected_space_id_, std::move(account_hint), std::move(callback));
+    }
     return;
   }
   // Fallback: sync path.

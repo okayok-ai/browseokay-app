@@ -225,6 +225,25 @@ test("fillTotp supports 0 args, string, or { account } and rejects invalid args"
       return true;
     });
 
+    const c1 = await ego.getTotpCode();
+    assert.equal(c1.ok, true);
+    assert.equal(c1.code, "123456");
+    assert.equal(c1.remainingSeconds, 25);
+    assert.equal(c1.domain, "github.com");
+
+    const c2 = await ego.getTotpCode({ account: "alice" });
+    assert.equal(c2.ok, true);
+    assert.equal(c2.account, "alice");
+
+    assert.throws(() => ego.getTotpCode(123), (err) => {
+      assert.equal(err.error_code, "EGO_INVALID_ARGUMENT");
+      return true;
+    });
+    assert.throws(() => ego.getTotpCode(["alice"]), (err) => {
+      assert.equal(err.error_code, "EGO_INVALID_ARGUMENT");
+      return true;
+    });
+
     await ego.deleteSpaces({ ids: [space.id] });
   });
 });

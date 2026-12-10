@@ -240,6 +240,7 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kTotpRequireTouchIdPref, true);
   registry->RegisterBooleanPref(kTotpCloudSyncEnabledPref, true);
   registry->RegisterBooleanPref(kTotpAllowAgentAutofillPref, true);
+  registry->RegisterBooleanPref(kTotpAllowAgentReadCodePref, false);
   registry->RegisterStringPref(kNtpWallpaperJsonPref, std::string());
   registry->RegisterIntegerPref(kNtpDimPref, 18);
   registry->RegisterIntegerPref(kNtpBlurPref, 0);

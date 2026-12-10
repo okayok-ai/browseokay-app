@@ -178,6 +178,18 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
 
     <div class="settings-box bo-totp-row">
       <div class="start bo-totp-row-info">
+        <div class="bo-totp-title-line">允许 AI Agent 读取 2FA 验证码</div>
+        <div class="secondary">开启后 Agent 可在当前匹配域名页面读取实时 6 位动态码（适用于特殊输入框；不暴露原始密钥）</div>
+      </div>
+      <cr-toggle id="totpAgentReadCodeToggle"
+          .checked="${this.isAgentReadCodeAllowed_()}"
+          aria-label="允许 AI Agent 读取 2FA 验证码"
+          @change="${this.onAgentReadCodeToggleChange_}">
+      </cr-toggle>
+    </div>
+
+    <div class="settings-box bo-totp-row">
+      <div class="start bo-totp-row-info">
         <div class="bo-totp-title-line">
           <span>云端加密同步</span>
           <span id="totpCloudSyncBadge"

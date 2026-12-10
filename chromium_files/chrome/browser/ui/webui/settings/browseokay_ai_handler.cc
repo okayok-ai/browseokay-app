@@ -193,6 +193,11 @@ void BrowseokayAiHandler::RegisterMessages() {
           &BrowseokayAiHandler::HandleSetBrowseokayTotpAgentAutofill,
           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
+      "setBrowseokayTotpAgentReadCode",
+      base::BindRepeating(
+          &BrowseokayAiHandler::HandleSetBrowseokayTotpAgentReadCode,
+          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
       "syncBrowseokayVault",
       base::BindRepeating(&BrowseokayAiHandler::HandleSyncBrowseokayVault,
                           base::Unretained(this)));
@@ -440,6 +445,7 @@ base::DictValue BrowseokayAiHandler::BuildTotpStateDict(Profile* profile) const 
   vault_dict.Set("signedIn", vault.signed_in);
   vault_dict.Set("cloudSyncEnabled", vault.cloud_sync_enabled);
   vault_dict.Set("allowAgentAutofill", vault.allow_agent_autofill);
+  vault_dict.Set("allowAgentReadCode", vault.allow_agent_read_code);
   vault_dict.Set("unlocked", vault.unlocked);
   vault_dict.Set("hasRemoteKeyring", vault.has_remote_keyring);
   vault_dict.Set("syncInProgress", vault.sync_in_progress);
@@ -612,6 +618,19 @@ void BrowseokayAiHandler::HandleSetBrowseokayTotpAgentAutofill(
   Profile* profile = Profile::FromWebUI(web_ui());
   browseokay::totp::BrowseokayTotpService::GetInstance()
       ->SetAgentAutofillAllowed(profile, args[1].GetBool());
+  ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
+}
+
+void BrowseokayAiHandler::HandleSetBrowseokayTotpAgentReadCode(
+    const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_bool()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string& callback_id = args[0].GetString();
+  Profile* profile = Profile::FromWebUI(web_ui());
+  browseokay::totp::BrowseokayTotpService::GetInstance()
+      ->SetAgentReadCodeAllowed(profile, args[1].GetBool());
   ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
 }
 

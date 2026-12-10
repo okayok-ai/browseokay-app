@@ -80,6 +80,8 @@ inline constexpr char kTotpCloudSyncEnabledPref[] =
     "browseokay.totp.cloud_sync_enabled";
 inline constexpr char kTotpAllowAgentAutofillPref[] =
     "browseokay.totp.allow_agent_autofill";
+inline constexpr char kTotpAllowAgentReadCodePref[] =
+    "browseokay.totp.allow_agent_read_code";
 inline constexpr char kNtpWallpaperJsonPref[] = "browseokay.ntp.wallpaper_json";
 inline constexpr char kNtpDimPref[] = "browseokay.ntp.dim";
 inline constexpr char kNtpBlurPref[] = "browseokay.ntp.blur";
