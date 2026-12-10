@@ -26,6 +26,10 @@
 class GURL;
 class Profile;
 
+namespace content {
+class WebContents;
+}
+
 namespace network {
 class SimpleURLLoader;
 }
@@ -59,12 +63,33 @@ struct TotpDisplayItem {
 
 struct VaultStatusSnapshot {
   bool signed_in = false;
+  bool cloud_sync_enabled = true;
+  bool allow_agent_autofill = true;
   bool unlocked = false;
   bool has_remote_keyring = false;
   bool sync_in_progress = false;
   int key_version = 0;
   int64_t last_sync_version = 0;
   std::string sync_error;
+};
+
+// Metadata returned to AI Agent after domain-locked 2FA autofill.
+// Never contains the TOTP code or secret.
+struct AgentFillResult {
+  AgentFillResult();
+  AgentFillResult(const AgentFillResult&);
+  AgentFillResult(AgentFillResult&&);
+  AgentFillResult& operator=(const AgentFillResult&);
+  AgentFillResult& operator=(AgentFillResult&&);
+  ~AgentFillResult();
+
+  bool ok = false;
+  bool filled = false;
+  std::string issuer;
+  std::string account;
+  std::string domain;
+  std::string input_kind;
+  std::string error;
 };
 
 // Per-profile built-in 2FA / TOTP vault service.
@@ -120,23 +145,23 @@ class BrowseokayTotpService : public ProfileObserver {
       std::string entry_id,
       base::OnceCallback<void(std::string code, std::string error)> done);
 
+  // Domain-locked zero-leak autofill for Agent automation (`ego.fillTotp()`).
+  // Reads WebContents::GetLastCommittedURL() directly and never returns codes.
+  void FillCodeForAgent(Profile* profile,
+                        base::WeakPtr<content::WebContents> web_contents,
+                        std::string account_hint,
+                        base::OnceCallback<void(AgentFillResult)> done);
+
   void ExportOtpAuthUris(
       Profile* profile,
       base::OnceCallback<void(bool ok,
                               std::vector<std::string> uris,
                               std::string error)> done);
 
-  void SetupCloudVault(
-      Profile* profile,
-      std::string passphrase,
-      base::OnceCallback<void(bool ok,
-                              std::string recovery_key,
-                              std::string error)> done);
-
-  void UnlockCloudVault(Profile* profile,
-                        std::string secret_input,
-                        bool is_recovery,
-                        base::OnceCallback<void(bool ok, std::string error)> done);
+  bool IsCloudSyncEnabled(Profile* profile) const;
+  void SetCloudSyncEnabled(Profile* profile, bool enabled);
+  bool IsAgentAutofillAllowed(Profile* profile) const;
+  void SetAgentAutofillAllowed(Profile* profile, bool allowed);
 
   void SyncNow(Profile* profile,
                base::OnceCallback<void(bool ok, std::string error)> done);
@@ -159,12 +184,16 @@ class BrowseokayTotpService : public ProfileObserver {
     bool save_pending = false;
     bool sync_in_progress = false;
     bool has_remote_keyring = false;
+    bool auto_key_in_progress = false;
+    bool initial_sync_done = false;
     int key_version = 0;
     int64_t last_sync_version = 0;
     std::string sync_error;
     std::optional<std::array<uint8_t, 32>> vault_key;
     std::vector<TotpEntry> entries;
     std::vector<base::OnceClosure> pending_load_callbacks;
+    std::vector<base::OnceCallback<void(bool ok, std::string error)>>
+        pending_auto_key_callbacks;
   };
 
   friend class base::NoDestructor<BrowseokayTotpService>;
@@ -201,6 +230,11 @@ class BrowseokayTotpService : public ProfileObserver {
       bool authorized,
       std::string auth_error);
 
+  void ComputeFreshCodeForAgent(base::WeakPtr<Profile> profile_weak,
+                                base::WeakPtr<content::WebContents> web_contents,
+                                std::string account_hint,
+                                base::OnceCallback<void(AgentFillResult)> done);
+
   void FinishExportAfterAuth(
       base::WeakPtr<Profile> profile_weak,
       base::OnceCallback<void(bool ok,
@@ -209,36 +243,14 @@ class BrowseokayTotpService : public ProfileObserver {
       bool authorized,
       std::string auth_error);
 
-  void OnTokenForSetupVault(
-      base::WeakPtr<Profile> profile_weak,
-      std::string passphrase,
-      base::OnceCallback<void(bool ok,
-                              std::string recovery_key,
-                              std::string error)> done,
-      std::string bearer_token);
-  void OnPutKeyringResponse(
-      base::WeakPtr<Profile> profile_weak,
-      std::array<uint8_t, 32> vault_key,
-      std::string recovery_key,
-      base::OnceCallback<void(bool ok,
-                              std::string recovery_key,
-                              std::string error)> done,
-      std::unique_ptr<network::SimpleURLLoader> loader,
-      std::optional<std::string> response_body);
-
-  void OnTokenForUnlockVault(
-      base::WeakPtr<Profile> profile_weak,
-      std::string secret_input,
-      bool is_recovery,
-      base::OnceCallback<void(bool ok, std::string error)> done,
-      std::string bearer_token);
-  void OnGetKeyringResponse(
-      base::WeakPtr<Profile> profile_weak,
-      std::string secret_input,
-      bool is_recovery,
-      base::OnceCallback<void(bool ok, std::string error)> done,
-      std::unique_ptr<network::SimpleURLLoader> loader,
-      std::optional<std::string> response_body);
+  void EnsureAutoSyncReady(
+      Profile* profile,
+      base::OnceCallback<void(bool ok, std::string error)> done);
+  void OnTokenForAutoKey(base::WeakPtr<Profile> profile_weak,
+                         std::string bearer_token);
+  void OnAutoKeyResponse(base::WeakPtr<Profile> profile_weak,
+                         std::unique_ptr<network::SimpleURLLoader> loader,
+                         std::optional<std::string> response_body);
 
   void OnTokenForSync(
       base::WeakPtr<Profile> profile_weak,
@@ -262,6 +274,8 @@ class BrowseokayTotpService : public ProfileObserver {
       base::OnceCallback<void(bool ok, std::string error)> done,
       std::unique_ptr<network::SimpleURLLoader> loader,
       std::optional<std::string> response_body);
+
+  void TriggerInitialAutoSyncIfNeeded(Profile* profile);
 
   void NotifyObservers(Profile* profile);
 

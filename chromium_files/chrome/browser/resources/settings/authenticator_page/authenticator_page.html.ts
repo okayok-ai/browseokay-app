@@ -150,100 +150,58 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
   </div>
 </settings-section>
 
-<settings-section page-title="安全与端到端云同步">
+<settings-section page-title="安全与云同步">
   <div>
     <div class="settings-box first bo-totp-row">
       <div class="start bo-totp-row-info">
-        <div class="bo-totp-title-line">Touch ID / 系统密码保护</div>
-        <div class="secondary">自动填入验证码或导出备份前进行本机身份验证</div>
+        <div class="bo-totp-title-line">生物识别 / 系统密码保护</div>
+        <div class="secondary">手动填入验证码或导出备份前进行本机身份验证（Touch ID / Windows Hello / 系统密码）</div>
       </div>
       <cr-toggle id="totpTouchIdToggle"
           .checked="${this.isTouchIdEnabled_()}"
-          aria-label="Touch ID / 系统密码保护"
+          aria-label="生物识别 / 系统密码保护"
           @change="${this.onTouchIdToggleChange_}">
       </cr-toggle>
     </div>
 
     <div class="settings-box bo-totp-row">
       <div class="start bo-totp-row-info">
+        <div class="bo-totp-title-line">允许 AI Agent 自动填入 2FA</div>
+        <div class="secondary">严格校验当前网页真实域名，自动填码但不向 AI 对话暴露密钥与验证码</div>
+      </div>
+      <cr-toggle id="totpAgentAutofillToggle"
+          .checked="${this.isAgentAutofillAllowed_()}"
+          aria-label="允许 AI Agent 自动填入 2FA"
+          @change="${this.onAgentAutofillToggleChange_}">
+      </cr-toggle>
+    </div>
+
+    <div class="settings-box bo-totp-row">
+      <div class="start bo-totp-row-info">
         <div class="bo-totp-title-line">
-          <span>端到端加密云同步</span>
-          <span class="bo-totp-pill ${this.getVaultBadgeClass_()}">
+          <span>云端加密同步</span>
+          <span id="totpCloudSyncBadge"
+              class="bo-totp-pill ${this.getVaultBadgeClass_()}">
             ${this.getVaultBadgeText_()}
           </span>
         </div>
         <div class="secondary">${this.getVaultSublabel_()}</div>
       </div>
       <div class="bo-totp-actions">
-        ${this.isVaultUnlocked_() ? html`
-          <cr-button @click="${this.onSyncVaultClick_}"
+        ${this.isSyncNowVisible_() ? html`
+          <cr-button id="syncNowBtn" @click="${this.onSyncVaultClick_}"
               ?disabled="${this.totpBusy_}">
             立即同步
           </cr-button>
         ` : ''}
+        <cr-toggle id="totpCloudSyncToggle"
+            .checked="${this.isCloudSyncEnabled_()}"
+            ?disabled="${this.isCloudSyncToggleDisabled_()}"
+            aria-label="云端加密同步"
+            @change="${this.onCloudSyncToggleChange_}">
+        </cr-toggle>
       </div>
     </div>
-
-    ${this.showVaultAuthPanel_() ? html`
-      <div class="bo-totp-panel">
-        <div class="bo-totp-mode-tabs" role="tablist" aria-label="云端保险库操作">
-          <button type="button"
-              class="bo-totp-mode-tab ${!this.isVaultSetupMode_() ? 'is-active' : ''}"
-              @click="${this.onVaultUnlockModeClick_}">
-            解锁已有保险库
-          </button>
-          <button type="button"
-              class="bo-totp-mode-tab ${this.isVaultSetupMode_() ? 'is-active' : ''}"
-              @click="${this.onVaultSetupModeClick_}">
-            首次创建保险库
-          </button>
-        </div>
-
-        <div class="bo-totp-vault-form">
-          <input class="bo-totp-input bo-totp-vault-input" type="password"
-              placeholder="${this.getVaultInputPlaceholder_()}"
-              .value="${this.vaultPassphraseInput_}"
-              @input="${this.onVaultPassphraseInput_}">
-          ${this.isVaultSetupMode_() ? html`
-            <cr-button class="action-button"
-                @click="${this.onSetupVaultClick_}"
-                ?disabled="${this.totpBusy_}">
-              创建云端保险库
-            </cr-button>
-          ` : html`
-            <cr-button class="action-button"
-                @click="${this.onUnlockVaultClick_}"
-                ?disabled="${this.totpBusy_}">
-              解锁并同步
-            </cr-button>
-          `}
-        </div>
-
-        ${!this.isVaultSetupMode_() ? html`
-          <cr-checkbox .checked="${this.vaultRecoveryMode_}"
-              @change="${this.onVaultRecoveryModeChange_}">
-            使用 24 位恢复密钥解锁
-          </cr-checkbox>
-        ` : html`
-          <div class="secondary">
-            主密码仅保存在本机内存中用于派生密钥；创建后请务必离线保存生成的 24 位恢复密钥。
-          </div>
-        `}
-      </div>
-    ` : ''}
-
-    ${this.vaultRecoveryKeyShown_ ? html`
-      <div class="bo-totp-recovery-box">
-        <div class="bo-totp-panel-header">
-          <strong>请离线保存 24 位恢复密钥（仅显示这一次）</strong>
-          <div class="bo-totp-actions">
-            <cr-button @click="${this.onCopyRecoveryKeyClick_}">复制恢复密钥</cr-button>
-            <cr-button @click="${this.onDismissRecoveryKeyClick_}">我已保存</cr-button>
-          </div>
-        </div>
-        <code class="bo-totp-mono">${this.vaultRecoveryKeyShown_}</code>
-      </div>
-    ` : ''}
   </div>
 </settings-section>
 <!--_html_template_end_-->`;

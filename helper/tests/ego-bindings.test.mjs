@@ -201,3 +201,30 @@ test("showAgentGesture, markTaskSpaceError, deleteSpaces, and optional highlight
     assert.deepEqual(delRes, { deleted: [space.id] });
   });
 });
+
+test("fillTotp supports 0 args, string, or { account } and rejects invalid args", async () => {
+  await withBindings(async (ego) => {
+    const space = await ego.createTaskSpace("totp-fill-test");
+    ego.useTaskSpace(space.id);
+
+    const r1 = await ego.fillTotp();
+    assert.equal(r1.ok, true);
+    assert.equal(r1.filled, true);
+    assert.equal(r1.domain, "github.com");
+
+    const r2 = await ego.fillTotp({ account: "alice" });
+    assert.equal(r2.ok, true);
+    assert.equal(r2.account, "alice");
+
+    assert.throws(() => ego.fillTotp(123), (err) => {
+      assert.equal(err.error_code, "EGO_INVALID_ARGUMENT");
+      return true;
+    });
+    assert.throws(() => ego.fillTotp(["alice"]), (err) => {
+      assert.equal(err.error_code, "EGO_INVALID_ARGUMENT");
+      return true;
+    });
+
+    await ego.deleteSpaces({ ids: [space.id] });
+  });
+});

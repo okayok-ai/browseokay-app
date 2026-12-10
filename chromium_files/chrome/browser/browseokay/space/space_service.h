@@ -137,6 +137,11 @@ class SpaceService {
                     SnapshotOptions options,
                     ValueCallback callback);
 
+  // Domain-locked zero-leak TOTP autofill for Agent automation.
+  void FillTotpForAgent(std::optional<int> selected_space_id,
+                        std::optional<std::string> account_hint,
+                        ValueCallback callback);
+
   // M3: mouse highlight / animated agent cursor at CSS viewport coords.
   base::Value AnimationHighlightMouseToPosition(
       std::optional<int> selected_space_id,

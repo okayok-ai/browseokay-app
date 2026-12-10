@@ -253,65 +253,6 @@
   background: rgba(217, 48, 37, 0.1);
 }
 
-.bo-totp-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--cr-primary-text-color);
-  word-break: break-all;
-}
-
-.bo-totp-mode-tabs {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 3px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.06);
-  gap: 2px;
-}
-
-.bo-totp-mode-tab {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--cr-secondary-text-color);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 5px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease,
-      box-shadow 140ms ease;
-}
-
-.bo-totp-mode-tab.is-active {
-  background: var(--cr-card-background-color, #fff);
-  color: var(--cr-primary-text-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-}
-
-.bo-totp-vault-form {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.bo-totp-vault-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.bo-totp-recovery-box {
-  padding: 14px 20px;
-  border-top: var(--cr-separator-line);
-  background: rgba(227, 116, 0, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .bo-totp-banner {
   padding: 10px 20px;
   font-size: 12px;
@@ -359,10 +300,6 @@
     background: rgba(255, 255, 255, 0.025);
   }
 
-  .bo-totp-mode-tabs {
-    background: rgba(255, 255, 255, 0.08);
-  }
-
   .bo-totp-progress-track {
     background: rgba(255, 255, 255, 0.12);
   }
@@ -375,10 +312,6 @@
   .bo-totp-code-btn.is-low {
     background: rgba(242, 139, 130, 0.16);
     color: #f28b82;
-  }
-
-  .bo-totp-recovery-box {
-    background: rgba(253, 214, 99, 0.1);
   }
 
   .bo-totp-banner.is-success {

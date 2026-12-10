@@ -183,13 +183,15 @@ void BrowseokayAiHandler::RegisterMessages() {
       base::BindRepeating(&BrowseokayAiHandler::HandleSetBrowseokayTotpTouchId,
                           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
-      "setupBrowseokayVault",
-      base::BindRepeating(&BrowseokayAiHandler::HandleSetupBrowseokayVault,
-                          base::Unretained(this)));
+      "setBrowseokayTotpCloudSync",
+      base::BindRepeating(
+          &BrowseokayAiHandler::HandleSetBrowseokayTotpCloudSync,
+          base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
-      "unlockBrowseokayVault",
-      base::BindRepeating(&BrowseokayAiHandler::HandleUnlockBrowseokayVault,
-                          base::Unretained(this)));
+      "setBrowseokayTotpAgentAutofill",
+      base::BindRepeating(
+          &BrowseokayAiHandler::HandleSetBrowseokayTotpAgentAutofill,
+          base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
       "syncBrowseokayVault",
       base::BindRepeating(&BrowseokayAiHandler::HandleSyncBrowseokayVault,
@@ -436,6 +438,8 @@ base::DictValue BrowseokayAiHandler::BuildTotpStateDict(Profile* profile) const 
   const auto vault = svc->GetVaultStatus(profile);
   base::DictValue vault_dict;
   vault_dict.Set("signedIn", vault.signed_in);
+  vault_dict.Set("cloudSyncEnabled", vault.cloud_sync_enabled);
+  vault_dict.Set("allowAgentAutofill", vault.allow_agent_autofill);
   vault_dict.Set("unlocked", vault.unlocked);
   vault_dict.Set("hasRemoteKeyring", vault.has_remote_keyring);
   vault_dict.Set("syncInProgress", vault.sync_in_progress);
@@ -585,56 +589,30 @@ void BrowseokayAiHandler::HandleSetBrowseokayTotpTouchId(
   ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
 }
 
-void BrowseokayAiHandler::HandleSetupBrowseokayVault(
+void BrowseokayAiHandler::HandleSetBrowseokayTotpCloudSync(
     const base::ListValue& args) {
-  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_bool()) {
     return;
   }
   AllowJavascript();
-  std::string callback_id = args[0].GetString();
+  const std::string& callback_id = args[0].GetString();
   Profile* profile = Profile::FromWebUI(web_ui());
-  browseokay::totp::BrowseokayTotpService::GetInstance()->SetupCloudVault(
-      profile, args[1].GetString(),
-      base::BindOnce(
-          [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
-             bool ok, std::string recovery_key, std::string err) {
-            if (!self || !self->IsJavascriptAllowed()) {
-              return;
-            }
-            base::DictValue res;
-            res.Set("ok", ok);
-            res.Set("recoveryKey", std::move(recovery_key));
-            res.Set("error", std::move(err));
-            self->ResolveJavascriptCallback(base::Value(cb_id),
-                                            std::move(res));
-          },
-          weak_factory_.GetWeakPtr(), std::move(callback_id)));
+  browseokay::totp::BrowseokayTotpService::GetInstance()->SetCloudSyncEnabled(
+      profile, args[1].GetBool());
+  ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
 }
 
-void BrowseokayAiHandler::HandleUnlockBrowseokayVault(
+void BrowseokayAiHandler::HandleSetBrowseokayTotpAgentAutofill(
     const base::ListValue& args) {
-  if (args.size() < 3 || !args[0].is_string() || !args[1].is_string() ||
-      !args[2].is_bool()) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_bool()) {
     return;
   }
   AllowJavascript();
-  std::string callback_id = args[0].GetString();
+  const std::string& callback_id = args[0].GetString();
   Profile* profile = Profile::FromWebUI(web_ui());
-  browseokay::totp::BrowseokayTotpService::GetInstance()->UnlockCloudVault(
-      profile, args[1].GetString(), args[2].GetBool(),
-      base::BindOnce(
-          [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
-             bool ok, std::string err) {
-            if (!self || !self->IsJavascriptAllowed()) {
-              return;
-            }
-            base::DictValue res;
-            res.Set("ok", ok);
-            res.Set("error", std::move(err));
-            self->ResolveJavascriptCallback(base::Value(cb_id),
-                                            std::move(res));
-          },
-          weak_factory_.GetWeakPtr(), std::move(callback_id)));
+  browseokay::totp::BrowseokayTotpService::GetInstance()
+      ->SetAgentAutofillAllowed(profile, args[1].GetBool());
+  ResolveJavascriptCallback(base::Value(callback_id), base::Value(true));
 }
 
 void BrowseokayAiHandler::HandleSyncBrowseokayVault(

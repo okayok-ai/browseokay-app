@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include "base/functional/callback_forward.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -22,6 +23,13 @@ namespace browseokay::totp {
 // using the isolated Chrome internal world.
 void FillOtpInRenderFrame(content::RenderFrameHost* rfh,
                           const std::string& code);
+
+// Same as FillOtpInRenderFrame, reporting whether an input was filled and
+// which strategy matched ("split", "single", "focused", or "none").
+void FillOtpInRenderFrameWithResult(
+    content::RenderFrameHost* rfh,
+    const std::string& code,
+    base::OnceCallback<void(bool filled, std::string kind)> done);
 
 // Detects OTP inputs on loaded pages that match a stored 2FA entry and shows
 // a one-click ConfirmInfoBar to verify (Touch ID) and autofill the fresh code.

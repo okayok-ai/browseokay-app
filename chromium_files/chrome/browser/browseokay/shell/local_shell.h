@@ -76,6 +76,10 @@ inline constexpr char kAiVisionModelPref[] = "browseokay.ai.vision_model";
 inline constexpr char kAiChatModelPref[] = "browseokay.ai.chat_model";
 inline constexpr char kTotpRequireTouchIdPref[] =
     "browseokay.totp.require_touch_id";
+inline constexpr char kTotpCloudSyncEnabledPref[] =
+    "browseokay.totp.cloud_sync_enabled";
+inline constexpr char kTotpAllowAgentAutofillPref[] =
+    "browseokay.totp.allow_agent_autofill";
 inline constexpr char kNtpWallpaperJsonPref[] = "browseokay.ntp.wallpaper_json";
 inline constexpr char kNtpDimPref[] = "browseokay.ntp.dim";
 inline constexpr char kNtpBlurPref[] = "browseokay.ntp.blur";

@@ -56,7 +56,7 @@ EgoCommandDispatcher::~EgoCommandDispatcher() = default;
 
 // static
 bool EgoCommandDispatcher::IsAsyncMethod(const std::string& name) {
-  return name == "snapshot";
+  return name == "snapshot" || name == "fillTotp";
 }
 
 void EgoCommandDispatcher::SetSelectedSpaceId(std::optional<int> space_id) {
@@ -138,6 +138,26 @@ void EgoCommandDispatcher::DispatchAsync(const std::string& name,
     }
     SpaceService::GetInstance()->TakeSnapshot(
         selected_space_id_, std::move(parsed.options), std::move(callback));
+    return;
+  }
+  if (name == "fillTotp") {
+    std::optional<std::string> account_hint;
+    if (!params.empty()) {
+      if (params[0].is_string()) {
+        account_hint = params[0].GetString();
+      } else if (params[0].is_dict()) {
+        if (const std::string* acc = params[0].GetDict().FindString("account")) {
+          account_hint = *acc;
+        }
+      } else {
+        std::move(callback).Run(ErrorResult(
+            "ego.fillTotp(options?) expects no args, string, or { account? }.",
+            ego_errors::kInvalidArgument));
+        return;
+      }
+    }
+    SpaceService::GetInstance()->FillTotpForAgent(
+        selected_space_id_, std::move(account_hint), std::move(callback));
     return;
   }
   // Fallback: sync path.

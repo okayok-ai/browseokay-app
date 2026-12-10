@@ -249,6 +249,24 @@ export function installEgoBindings(client, options = {}) {
       return call("showAgentGesture", [command]);
     },
 
+    fillTotp(options) {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `fillTotp: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      if (arguments.length === 0 || options === undefined) {
+        return call("fillTotp", []);
+      }
+      if (typeof options === "string") {
+        return call("fillTotp", [options]);
+      }
+      if (!options || typeof options !== "object" || Array.isArray(options)) {
+        throw invalidArgument("fillTotp: expected string or options object");
+      }
+      return call("fillTotp", [options]);
+    },
+
     sendCDPMessage(message) {
       requireArity("sendCDPMessage", arguments, 1);
       requireString("sendCDPMessage", message);

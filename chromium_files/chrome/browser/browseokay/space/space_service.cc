@@ -22,6 +22,7 @@
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
+#include "chrome/browser/browseokay/totp/browseokay_totp_service.h"
 #include "chrome/browser/browseokay/space/space_session_keys.h"
 #include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
 #include "chrome/browser/browseokay/ui/space_overlay_hooks.h"
@@ -3574,6 +3575,61 @@ void SpaceService::RemoveClosedRecord(const Space& space) {
   if (list.size() != before) {
     prefs->SetList(kClosedSpacesPref, std::move(list));
   }
+}
+
+void SpaceService::FillTotpForAgent(std::optional<int> selected_space_id,
+                                    std::optional<std::string> account_hint,
+                                    ValueCallback callback) {
+  base::Value error;
+  Space* space = RequireSelectedSpace(selected_space_id, &error);
+  if (!space) {
+    std::move(callback).Run(std::move(error));
+    return;
+  }
+  if (!EnsureAgentControl(*space, &error)) {
+    std::move(callback).Run(std::move(error));
+    return;
+  }
+
+  content::WebContents* contents = space->ActiveWebContents();
+  if (!contents || !contents->GetPrimaryMainFrame() ||
+      !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    std::move(callback).Run(ErrorResult(
+        contents ? "Active web contents frame unavailable"
+                 : "No active web contents",
+        ego_errors::kWebContentsUnavailable));
+    return;
+  }
+
+  Profile* profile = ProfileForSpace(*space);
+  if (!profile) {
+    profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+  }
+  totp::BrowseokayTotpService::GetInstance()->FillCodeForAgent(
+      profile, contents->GetWeakPtr(), account_hint.value_or(std::string()),
+      base::BindOnce(
+          [](ValueCallback cb, totp::AgentFillResult res) {
+            base::DictValue dict;
+            dict.Set("ok", res.ok);
+            dict.Set("filled", res.filled);
+            if (!res.issuer.empty()) {
+              dict.Set("issuer", res.issuer);
+            }
+            if (!res.account.empty()) {
+              dict.Set("account", res.account);
+            }
+            if (!res.domain.empty()) {
+              dict.Set("domain", res.domain);
+            }
+            if (!res.input_kind.empty()) {
+              dict.Set("inputKind", res.input_kind);
+            }
+            if (!res.error.empty()) {
+              dict.Set("error", res.error);
+            }
+            std::move(cb).Run(base::Value(std::move(dict)));
+          },
+          std::move(callback)));
 }
 
 }  // namespace browseokay

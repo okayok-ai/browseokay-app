@@ -122,11 +122,24 @@ class BrowseokayTotpInfoBarDelegate : public ConfirmInfoBarDelegate {
 
 void FillOtpInRenderFrame(content::RenderFrameHost* rfh,
                           const std::string& code) {
+  FillOtpInRenderFrameWithResult(rfh, code, base::NullCallback());
+}
+
+void FillOtpInRenderFrameWithResult(
+    content::RenderFrameHost* rfh,
+    const std::string& code,
+    base::OnceCallback<void(bool filled, std::string kind)> done) {
   if (!rfh || code.empty()) {
+    if (done) {
+      std::move(done).Run(false, "none");
+    }
     return;
   }
   std::optional<std::string> code_json = base::WriteJson(base::Value(code));
   if (!code_json) {
+    if (done) {
+      std::move(done).Run(false, "none");
+    }
     return;
   }
 
@@ -150,32 +163,52 @@ void FillOtpInRenderFrame(content::RenderFrameHost* rfh,
         };
         const inputs = Array.from(document.querySelectorAll('input')).filter(isVisible);
         const splitBoxes = inputs.filter((el) => el.maxLength === 1);
-        let filledSplit = false;
         if (splitBoxes.length >= code.length) {
           for (let i = 0; i < code.length; i++) {
             setVal(splitBoxes[i], code[i]);
           }
-          filledSplit = true;
+          return { filled: true, kind: 'split' };
         }
         const singleMatch = inputs.find((el) => {
           if (el.maxLength === 1) return false;
           const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-          const meta = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '')).toLowerCase();
+          const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+          const meta = ((el.name || '') + ' ' + (el.id || '') + ' ' +
+                        (el.placeholder || '') + ' ' + aria).toLowerCase();
           return ac === 'one-time-code' ||
-                 /(?:^|[^a-z])(otp|totp|2fa|digits|authcode|mfa)(?:$|[^a-z])/.test(meta);
+                 /(?:^|[^a-z])(otp|totp|2fa|digits|authcode|mfa|verification|passcode|app_otp)(?:$|[^a-z])/.test(meta);
         });
         if (singleMatch) {
           setVal(singleMatch, code);
-        } else if (!filledSplit && document.activeElement &&
-                   document.activeElement.tagName === 'INPUT' &&
-                   isVisible(document.activeElement)) {
-          setVal(document.activeElement, code);
+          return { filled: true, kind: 'single' };
         }
+        if (document.activeElement &&
+            document.activeElement.tagName === 'INPUT' &&
+            isVisible(document.activeElement)) {
+          setVal(document.activeElement, code);
+          return { filled: true, kind: 'focused' };
+        }
+        return { filled: false, kind: 'none' };
       }))JS",
       "(", *code_json, ");"});
 
+  auto callback = done ? base::BindOnce(
+                             [](base::OnceCallback<void(bool, std::string)> cb,
+                                base::Value val) {
+                               bool filled = false;
+                               std::string kind = "none";
+                               if (val.is_dict()) {
+                                 filled = val.GetDict().FindBool("filled").value_or(false);
+                                 if (const std::string* k = val.GetDict().FindString("kind")) {
+                                   kind = *k;
+                                 }
+                               }
+                               std::move(cb).Run(filled, std::move(kind));
+                             },
+                             std::move(done))
+                       : base::NullCallback();
   rfh->ExecuteJavaScriptInIsolatedWorld(base::UTF8ToUTF16(script),
-                                        base::NullCallback(),
+                                        std::move(callback),
                                         ISOLATED_WORLD_ID_CHROME_INTERNAL);
 }
 

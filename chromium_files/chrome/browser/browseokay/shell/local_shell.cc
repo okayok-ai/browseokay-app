@@ -238,6 +238,8 @@ void RegisterShellProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref(kAiVisionModelPref, std::string());
   registry->RegisterStringPref(kAiChatModelPref, std::string());
   registry->RegisterBooleanPref(kTotpRequireTouchIdPref, true);
+  registry->RegisterBooleanPref(kTotpCloudSyncEnabledPref, true);
+  registry->RegisterBooleanPref(kTotpAllowAgentAutofillPref, true);
   registry->RegisterStringPref(kNtpWallpaperJsonPref, std::string());
   registry->RegisterIntegerPref(kNtpDimPref, 18);
   registry->RegisterIntegerPref(kNtpBlurPref, 0);

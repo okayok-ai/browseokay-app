@@ -3,11 +3,9 @@
 // found in the LICENSE file.
 
 import 'chrome://resources/cr_elements/cr_button/cr_button.js';
-import 'chrome://resources/cr_elements/cr_checkbox/cr_checkbox.js';
 import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import '../settings_page/settings_section.js';
 
-import type {CrCheckboxElement} from 'chrome://resources/cr_elements/cr_checkbox/cr_checkbox.js';
 import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
 import {sendWithPromise} from 'chrome://resources/js/cr.js';
@@ -34,6 +32,8 @@ interface BrowseokayTotpEntry {
 
 interface BrowseokayVaultStatus {
   signedIn: boolean;
+  cloudSyncEnabled: boolean;
+  allowAgentAutofill: boolean;
   unlocked: boolean;
   hasRemoteKeyring: boolean;
   syncInProgress: boolean;
@@ -76,10 +76,6 @@ export class SettingsAuthenticatorPageElement extends
       totpDomainInput_: {type: String},
       totpStatusBanner_: {type: String},
       totpStatusKind_: {type: String},
-      vaultPassphraseInput_: {type: String},
-      vaultRecoveryMode_: {type: Boolean},
-      vaultActionMode_: {type: String},
-      vaultRecoveryKeyShown_: {type: String},
       totpBusy_: {type: Boolean},
       exportedUris_: {type: String},
       copiedEntryId_: {type: String},
@@ -95,24 +91,19 @@ export class SettingsAuthenticatorPageElement extends
   protected accessor totpDomainInput_: string = '';
   protected accessor totpStatusBanner_: string = '';
   protected accessor totpStatusKind_: 'info'|'success'|'error' = 'info';
-  protected accessor vaultPassphraseInput_: string = '';
-  protected accessor vaultRecoveryMode_: boolean = false;
-  protected accessor vaultActionMode_: 'unlock'|'setup' = 'unlock';
-  protected accessor vaultRecoveryKeyShown_: string = '';
   protected accessor totpBusy_: boolean = false;
   protected accessor exportedUris_: string = '';
   protected accessor copiedEntryId_: string = '';
   private totpTickTimer_: number|null = null;
   private statusTimer_: number|null = null;
   private copyTimer_: number|null = null;
-  private vaultModeUserChosen_: boolean = false;
 
   override connectedCallback() {
     super.connectedCallback();
     this.addWebUiListener(
         'browseokay-totp-updated',
         (state: BrowseokayTotpState) => {
-          this.applyTotpState_(state);
+          this.totpState_ = state;
         });
     this.refreshBrowseokayTotpState_();
     this.totpTickTimer_ = window.setInterval(() => {
@@ -144,14 +135,6 @@ export class SettingsAuthenticatorPageElement extends
     return searchRequest.getSearchResult();
   }
 
-  private applyTotpState_(state: BrowseokayTotpState) {
-    this.totpState_ = state;
-    if (!this.vaultModeUserChosen_) {
-      this.vaultActionMode_ =
-          state.vault?.hasRemoteKeyring ? 'unlock' : 'setup';
-    }
-  }
-
   private setStatusBanner_(
       message: string, kind: 'info'|'success'|'error' = 'info',
       autoDismissMs: number = 0) {
@@ -173,7 +156,7 @@ export class SettingsAuthenticatorPageElement extends
     try {
       const state = await sendWithPromise<BrowseokayTotpState>(
           'getBrowseokayTotpState');
-      this.applyTotpState_(state);
+      this.totpState_ = state;
     } catch (_) {
       // Handler unavailable in standalone tests.
     }
@@ -195,7 +178,7 @@ export class SettingsAuthenticatorPageElement extends
     if (count > 0) {
       return `${count} 个账号`;
     }
-    return '钥匙串加密';
+    return '本地加密存储';
   }
 
   protected getHeaderBadgeClass_(): string {
@@ -209,57 +192,74 @@ export class SettingsAuthenticatorPageElement extends
     return this.totpState_?.requireTouchId ?? true;
   }
 
+  protected isAgentAutofillAllowed_(): boolean {
+    return this.totpState_?.vault?.allowAgentAutofill ?? true;
+  }
+
+  protected isCloudSyncEnabled_(): boolean {
+    return this.totpState_?.vault?.cloudSyncEnabled ?? true;
+  }
+
+  protected isCloudSyncToggleDisabled_(): boolean {
+    return !this.totpState_?.vault?.signedIn || this.totpBusy_;
+  }
+
+  protected isSyncNowVisible_(): boolean {
+    const v = this.totpState_?.vault;
+    return Boolean(v?.signedIn && v?.cloudSyncEnabled);
+  }
+
   protected getVaultBadgeText_(): string {
-    if (this.totpState_?.vault?.unlocked) {
-      return '已解锁同步';
+    const v = this.totpState_?.vault;
+    if (!v?.signedIn) {
+      return '未登录';
     }
-    if (this.totpState_?.vault?.signedIn) {
-      return '未解锁';
+    if (!v.cloudSyncEnabled) {
+      return '已关闭';
     }
-    return '未登录';
+    if (v.syncError) {
+      return '同步异常';
+    }
+    if (v.syncInProgress) {
+      return '同步中';
+    }
+    if (v.unlocked) {
+      return '已同步';
+    }
+    return '准备中';
   }
 
   protected getVaultBadgeClass_(): string {
-    if (this.totpState_?.vault?.unlocked) {
-      return 'is-ready';
+    const v = this.totpState_?.vault;
+    if (!v?.signedIn || !v.cloudSyncEnabled) {
+      return 'is-missing';
     }
-    if (this.totpState_?.vault?.signedIn) {
+    if (v.syncError) {
+      return 'is-error';
+    }
+    if (v.syncInProgress || !v.unlocked) {
       return 'is-partial';
     }
-    return 'is-missing';
+    return 'is-ready';
   }
 
   protected getVaultSublabel_(): string {
     const v = this.totpState_?.vault;
-    if (v?.unlocked) {
-      return `密钥 v${v.keyVersion} · 云端版本 #${
-          v.lastSyncVersion} · 数据在本地加密后同步`;
+    if (!v?.signedIn) {
+      return '登录 Browseokay 账号后自动跨设备加密同步（macOS / Windows / Linux）';
     }
-    if (v?.signedIn) {
-      return '主密码仅在本地加密您的 2FA 数据，云端仅保存密文，服务器无法查看';
+    if (!v.cloudSyncEnabled) {
+      return '已关闭云端同步，仅在当前设备使用系统钥匙串加密保存';
     }
-    return '登录 Browseokay 账号后可开启跨设备端到端加密同步';
-  }
-
-  protected isVaultUnlocked_(): boolean {
-    return !!this.totpState_?.vault?.unlocked;
-  }
-
-  protected showVaultAuthPanel_(): boolean {
-    const v = this.totpState_?.vault;
-    return !!v?.signedIn && !v.unlocked;
-  }
-
-  protected isVaultSetupMode_(): boolean {
-    return this.vaultActionMode_ === 'setup';
-  }
-
-  protected getVaultInputPlaceholder_(): string {
-    if (this.isVaultSetupMode_()) {
-      return '设置保险库主密码（至少 8 位）';
+    if (v.syncError) {
+      return `同步失败：${v.syncError}`;
     }
-    return this.vaultRecoveryMode_ ? '输入 24 位恢复密钥' :
-                                     '输入保险库主密码解锁';
+    if (v.unlocked) {
+      const verSuffix =
+          v.lastSyncVersion > 0 ? ` · 云端版本 #${v.lastSyncVersion}` : '';
+      return `跨设备自动加密同步（macOS / Windows / Linux）${verSuffix}`;
+    }
+    return '正在准备跨设备加密同步...';
   }
 
   protected getStatusBannerClass_(): string {
@@ -397,71 +397,39 @@ export class SettingsAuthenticatorPageElement extends
       this.totpState_ = {...this.totpState_, requireTouchId: checked};
     }
     this.setStatusBanner_(
-        checked ? '已开启 Touch ID / 系统密码保护' :
-                  '已关闭填入与导出时的生物识别验证',
+        checked ? '已开启生物识别 / 系统密码保护' :
+                  '已关闭填入与导出时的本机身份验证',
         'success', 2500);
   }
 
-  protected onVaultPassphraseInput_(e: Event) {
-    this.vaultPassphraseInput_ = (e.target as HTMLInputElement).value;
-  }
-
-  protected onVaultRecoveryModeChange_(e: Event) {
-    this.vaultRecoveryMode_ = (e.currentTarget as CrCheckboxElement).checked;
-  }
-
-  protected onVaultUnlockModeClick_() {
-    this.vaultModeUserChosen_ = true;
-    this.vaultActionMode_ = 'unlock';
-    this.vaultPassphraseInput_ = '';
-  }
-
-  protected onVaultSetupModeClick_() {
-    this.vaultModeUserChosen_ = true;
-    this.vaultActionMode_ = 'setup';
-    this.vaultRecoveryMode_ = false;
-    this.vaultPassphraseInput_ = '';
-  }
-
-  protected async onSetupVaultClick_() {
-    this.totpBusy_ = true;
-    try {
-      const res = await sendWithPromise<{
-        ok: boolean,
-        recoveryKey: string,
-        error: string,
-      }>('setupBrowseokayVault', this.vaultPassphraseInput_);
-      if (res.ok) {
-        this.vaultRecoveryKeyShown_ = res.recoveryKey;
-        this.vaultPassphraseInput_ = '';
-        this.setStatusBanner_(
-            '端到端加密云同步已创建，请妥善保存下方 24 位恢复密钥', 'success',
-            4000);
-        await this.refreshBrowseokayTotpState_();
-      } else {
-        this.setStatusBanner_(res.error || '创建云端保险库失败', 'error');
-      }
-    } finally {
-      this.totpBusy_ = false;
+  protected async onAgentAutofillToggleChange_(e: Event) {
+    const checked = (e.currentTarget as CrToggleElement).checked;
+    await sendWithPromise('setBrowseokayTotpAgentAutofill', checked);
+    if (this.totpState_) {
+      this.totpState_ = {
+        ...this.totpState_,
+        vault: {...this.totpState_.vault, allowAgentAutofill: checked},
+      };
     }
+    this.setStatusBanner_(
+        checked ? '已允许 AI Agent 自动填入匹配域名的 2FA' :
+                  '已禁止 AI Agent 自动填入 2FA',
+        'success', 2500);
   }
 
-  protected async onUnlockVaultClick_() {
-    this.totpBusy_ = true;
-    try {
-      const res = await sendWithPromise<{ok: boolean, error: string}>(
-          'unlockBrowseokayVault', this.vaultPassphraseInput_,
-          this.vaultRecoveryMode_);
-      if (res.ok) {
-        this.vaultPassphraseInput_ = '';
-        this.setStatusBanner_('云端保险库已解锁并完成同步', 'success', 2500);
-        await this.refreshBrowseokayTotpState_();
-      } else {
-        this.setStatusBanner_(res.error || '解锁失败', 'error');
-      }
-    } finally {
-      this.totpBusy_ = false;
+  protected async onCloudSyncToggleChange_(e: Event) {
+    const checked = (e.currentTarget as CrToggleElement).checked;
+    await sendWithPromise('setBrowseokayTotpCloudSync', checked);
+    if (this.totpState_) {
+      this.totpState_ = {
+        ...this.totpState_,
+        vault: {...this.totpState_.vault, cloudSyncEnabled: checked},
+      };
     }
+    this.setStatusBanner_(
+        checked ? '已开启跨设备云端加密同步' : '已关闭云端同步', 'success',
+        2500);
+    await this.refreshBrowseokayTotpState_();
   }
 
   protected async onSyncVaultClick_() {
@@ -470,7 +438,7 @@ export class SettingsAuthenticatorPageElement extends
       const res = await sendWithPromise<{ok: boolean, error: string}>(
           'syncBrowseokayVault');
       this.setStatusBanner_(
-          res.ok ? '已完成端到端加密同步' : (res.error || '同步失败'),
+          res.ok ? '已完成云端加密同步' : (res.error || '同步失败'),
           res.ok ? 'success' : 'error', res.ok ? 2500 : 0);
       await this.refreshBrowseokayTotpState_();
     } finally {
@@ -496,22 +464,6 @@ export class SettingsAuthenticatorPageElement extends
     } finally {
       this.totpBusy_ = false;
     }
-  }
-
-  protected async onCopyRecoveryKeyClick_() {
-    if (!this.vaultRecoveryKeyShown_) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(this.vaultRecoveryKeyShown_);
-      this.setStatusBanner_('已复制 24 位恢复密钥', 'success', 2000);
-    } catch (_) {
-      this.setStatusBanner_('复制失败，请手动保存', 'error');
-    }
-  }
-
-  protected onDismissRecoveryKeyClick_() {
-    this.vaultRecoveryKeyShown_ = '';
   }
 
   protected async onCopyExportedUrisClick_() {

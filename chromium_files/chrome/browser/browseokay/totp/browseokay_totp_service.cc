@@ -3,6 +3,7 @@
 #include "chrome/browser/browseokay/totp/browseokay_totp_service.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 #include "base/base64.h"
@@ -21,12 +22,15 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/browseokay/totp/totp_autofill_helper.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/web_contents.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -45,12 +49,11 @@ namespace {
 
 constexpr base::FilePath::CharType kVaultFileName[] =
     FILE_PATH_LITERAL("browseokay_totp_vault.json");
-constexpr char kVaultKeyringUrl[] =
-    "https://api.browseokay.okayok.ai/v1/vault/keyring";
+constexpr char kVaultAutoKeyUrl[] =
+    "https://api.browseokay.okayok.ai/v1/vault/auto-key";
 constexpr char kVaultTotpBaseUrl[] =
     "https://api.browseokay.okayok.ai/v1/vault/totp";
 constexpr size_t kMaxVaultResponseBytes = 2 * 1024 * 1024;
-constexpr int kDefaultPbkdf2Iterations = 210000;
 
 constexpr net::NetworkTrafficAnnotationTag kVaultTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("browseokay_totp_vault", R"(
@@ -263,6 +266,13 @@ TotpDisplayItem& TotpDisplayItem::operator=(const TotpDisplayItem&) = default;
 TotpDisplayItem& TotpDisplayItem::operator=(TotpDisplayItem&&) = default;
 TotpDisplayItem::~TotpDisplayItem() = default;
 
+AgentFillResult::AgentFillResult() = default;
+AgentFillResult::AgentFillResult(const AgentFillResult&) = default;
+AgentFillResult::AgentFillResult(AgentFillResult&&) = default;
+AgentFillResult& AgentFillResult::operator=(const AgentFillResult&) = default;
+AgentFillResult& AgentFillResult::operator=(AgentFillResult&&) = default;
+AgentFillResult::~AgentFillResult() = default;
+
 BrowseokayTotpService::ProfileVaultState::ProfileVaultState() = default;
 BrowseokayTotpService::ProfileVaultState::~ProfileVaultState() = default;
 
@@ -333,6 +343,7 @@ void BrowseokayTotpService::EnsureLoaded(Profile* profile,
     if (done) {
       std::move(done).Run();
     }
+    TriggerInitialAutoSyncIfNeeded(state->profile);
     return;
   }
   if (done) {
@@ -449,6 +460,7 @@ void BrowseokayTotpService::FinishLoad(ProfileVaultState* state) {
     }
   }
   NotifyObservers(state->profile);
+  TriggerInitialAutoSyncIfNeeded(state->profile);
 }
 
 void BrowseokayTotpService::SaveVault(Profile* profile) {
@@ -591,7 +603,8 @@ void BrowseokayTotpService::AddParsedEntries(
 
   SaveVault(profile);
   NotifyObservers(profile);
-  if (state->vault_key && added > 0) {
+  if (IsCloudSyncEnabled(profile) &&
+      (added > 0 || !domain_to_attach.empty())) {
     SyncNow(profile, base::DoNothing());
   }
 
@@ -706,7 +719,7 @@ void BrowseokayTotpService::DeleteEntry(
             if (found) {
               self->SaveVault(p);
               self->NotifyObservers(p);
-              if (state->vault_key) {
+              if (self->IsCloudSyncEnabled(p)) {
                 self->SyncNow(p, base::DoNothing());
               }
             }
@@ -754,15 +767,72 @@ VaultStatusSnapshot BrowseokayTotpService::GetVaultStatus(
   snap.signed_in =
       target ? BrowseokayAccountService::GetInstance()->IsSignedIn(target)
              : false;
+  snap.cloud_sync_enabled = IsCloudSyncEnabled(target);
+  snap.allow_agent_autofill = IsAgentAutofillAllowed(target);
   if (const ProfileVaultState* state = FindState(target)) {
     snap.unlocked = state->vault_key.has_value();
     snap.has_remote_keyring = state->has_remote_keyring || state->key_version > 0;
-    snap.sync_in_progress = state->sync_in_progress;
+    snap.sync_in_progress =
+        state->sync_in_progress || state->auto_key_in_progress;
     snap.key_version = state->key_version;
     snap.last_sync_version = state->last_sync_version;
     snap.sync_error = state->sync_error;
   }
   return snap;
+}
+
+bool BrowseokayTotpService::IsCloudSyncEnabled(Profile* profile) const {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !target->GetPrefs()) {
+    return true;
+  }
+  return target->GetPrefs()->GetBoolean(browseokay::kTotpCloudSyncEnabledPref);
+}
+
+void BrowseokayTotpService::SetCloudSyncEnabled(Profile* profile,
+                                                bool enabled) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
+  if (target->GetPrefs()) {
+    target->GetPrefs()->SetBoolean(browseokay::kTotpCloudSyncEnabledPref,
+                                    enabled);
+  }
+  if (ProfileVaultState* state = GetOrCreateState(target)) {
+    if (!enabled) {
+      state->sync_error.clear();
+    } else {
+      state->initial_sync_done = false;
+    }
+  }
+  NotifyObservers(target);
+  if (enabled) {
+    EnsureAutoSyncReady(target, base::DoNothing());
+  }
+}
+
+bool BrowseokayTotpService::IsAgentAutofillAllowed(Profile* profile) const {
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || !target->GetPrefs()) {
+    return true;
+  }
+  return target->GetPrefs()->GetBoolean(browseokay::kTotpAllowAgentAutofillPref);
+}
+
+void BrowseokayTotpService::SetAgentAutofillAllowed(Profile* profile,
+                                                   bool allowed) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
+  if (target->GetPrefs()) {
+    target->GetPrefs()->SetBoolean(browseokay::kTotpAllowAgentAutofillPref,
+                                    allowed);
+  }
+  NotifyObservers(target);
 }
 
 bool BrowseokayTotpService::HasEntriesForUrl(Profile* profile,
@@ -885,6 +955,153 @@ void BrowseokayTotpService::ComputeFreshCodeWithGuard(
   std::move(done).Run(std::move(res->code), "");
 }
 
+void BrowseokayTotpService::FillCodeForAgent(
+    Profile* profile,
+    base::WeakPtr<content::WebContents> web_contents,
+    std::string account_hint,
+    base::OnceCallback<void(AgentFillResult)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    AgentFillResult out;
+    out.error = "无效的配置文件";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  if (!IsAgentAutofillAllowed(target)) {
+    AgentFillResult out;
+    out.error = "已关闭 AI Agent 自动填入 2FA 权限，请在设置中开启";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  EnsureLoaded(
+      target,
+      base::BindOnce(&BrowseokayTotpService::ComputeFreshCodeForAgent,
+                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                     web_contents, std::move(account_hint), std::move(done)));
+}
+
+void BrowseokayTotpService::ComputeFreshCodeForAgent(
+    base::WeakPtr<Profile> profile_weak,
+    base::WeakPtr<content::WebContents> web_contents,
+    std::string account_hint,
+    base::OnceCallback<void(AgentFillResult)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  AgentFillResult out;
+  Profile* target = ResolveTargetProfile(profile_weak.get());
+  if (!target || !web_contents) {
+    out.error = "当前标签页不可用";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  if (!IsAgentAutofillAllowed(target)) {
+    out.error = "已关闭 AI Agent 自动填入 2FA 权限，请在设置中开启";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  const GURL url = web_contents->GetLastCommittedURL();
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+    out.error = "当前页面不是 HTTP/HTTPS 网页，拒绝自动填入 2FA";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  out.domain = DomainKeyForHost(url.host());
+  if (out.domain.empty()) {
+    out.domain = NormalizeDomain(url.host());
+  }
+
+  const ProfileVaultState* state = FindState(target);
+  if (!state) {
+    out.error = "2FA 验证器未就绪";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  const TotpEntry* matched = nullptr;
+  std::string hint_lower = base::ToLowerASCII(
+      base::TrimWhitespaceASCII(account_hint, base::TRIM_ALL));
+  for (const TotpEntry& e : state->entries) {
+    if (e.deleted) {
+      continue;
+    }
+    bool domain_hit = false;
+    for (const std::string& d : e.domains) {
+      if (DomainMatchesUrl(d, url)) {
+        domain_hit = true;
+        break;
+      }
+    }
+    if (!domain_hit) {
+      continue;
+    }
+    if (hint_lower.empty()) {
+      matched = &e;
+      break;
+    }
+    std::string acct_lower = base::ToLowerASCII(e.account);
+    std::string issuer_lower = base::ToLowerASCII(e.issuer);
+    if (acct_lower.find(hint_lower) != std::string::npos ||
+        issuer_lower.find(hint_lower) != std::string::npos) {
+      matched = &e;
+      break;
+    }
+  }
+
+  if (!matched) {
+    out.error = hint_lower.empty() ? "当前域名未绑定 2FA 账号"
+                                   : "未在当前域名找到匹配指定账号的 2FA 条目";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  auto res = ComputeTotp(*matched, NowSeconds());
+  if (!res) {
+    out.error = "无法生成 TOTP 验证码";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+  if (res->remaining_seconds <= 2) {
+    const int wait_secs = res->remaining_seconds + 1;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&BrowseokayTotpService::ComputeFreshCodeForAgent,
+                       weak_factory_.GetWeakPtr(), profile_weak, web_contents,
+                       std::move(account_hint), std::move(done)),
+        base::Seconds(wait_secs));
+    return;
+  }
+
+  out.issuer = matched->issuer;
+  out.account = matched->account;
+  content::RenderFrameHost* rfh = web_contents->GetFocusedFrame();
+  if (!rfh || !rfh->IsRenderFrameLive()) {
+    rfh = web_contents->GetPrimaryMainFrame();
+  }
+  if (!rfh || !rfh->IsRenderFrameLive()) {
+    out.error = "当前页面渲染帧不可用";
+    std::move(done).Run(std::move(out));
+    return;
+  }
+
+  FillOtpInRenderFrameWithResult(
+      rfh, res->code,
+      base::BindOnce(
+          [](AgentFillResult result, base::OnceCallback<void(AgentFillResult)> cb,
+             bool filled, std::string kind) {
+            result.filled = filled;
+            result.input_kind = std::move(kind);
+            if (filled) {
+              result.ok = true;
+            } else {
+              result.ok = false;
+              result.error = "当前页面未检测到可见的 2FA 验证码输入框";
+            }
+            std::move(cb).Run(std::move(result));
+          },
+          std::move(out), std::move(done)));
+}
+
 void BrowseokayTotpService::ExportOtpAuthUris(
     Profile* profile,
     base::OnceCallback<void(bool ok,
@@ -938,181 +1155,73 @@ void BrowseokayTotpService::FinishExportAfterAuth(
   std::move(done).Run(true, std::move(uris), "");
 }
 
-void BrowseokayTotpService::SetupCloudVault(
+void BrowseokayTotpService::EnsureAutoSyncReady(
     Profile* profile,
-    std::string passphrase,
-    base::OnceCallback<void(bool ok,
-                            std::string recovery_key,
-                            std::string error)> done) {
-  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (passphrase.size() < 8) {
-    std::move(done).Run(false, "", "主密码长度至少需要 8 位字符");
-    return;
-  }
-  Profile* target = ResolveTargetProfile(profile);
-  if (!target) {
-    std::move(done).Run(false, "", "无效的配置文件");
-    return;
-  }
-  BrowseokayAccountService::GetInstance()->GetBearerToken(
-      target,
-      base::BindOnce(&BrowseokayTotpService::OnTokenForSetupVault,
-                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
-                     std::move(passphrase), std::move(done)));
-}
-
-void BrowseokayTotpService::OnTokenForSetupVault(
-    base::WeakPtr<Profile> profile_weak,
-    std::string passphrase,
-    base::OnceCallback<void(bool ok,
-                            std::string recovery_key,
-                            std::string error)> done,
-    std::string bearer_token) {
-  Profile* profile = profile_weak.get();
-  auto factory = UrlLoaderFactoryFor(profile);
-  if (!profile || !factory) {
-    std::move(done).Run(false, "", "网络服务不可用");
-    return;
-  }
-  if (bearer_token.empty()) {
-    std::move(done).Run(false, "", "请先登录 Browseokay 账号后再开启云端同步");
-    return;
-  }
-
-  std::array<uint8_t, 32> vault_key{};
-  std::array<uint8_t, 16> salt{};
-  RAND_bytes(vault_key.data(), vault_key.size());
-  RAND_bytes(salt.data(), salt.size());
-
-  const std::string recovery_key = GenerateRecoveryKey();
-  const std::string norm_recovery = NormalizeRecoveryKey(recovery_key);
-
-  const auto pass_wrap_key =
-      DeriveKeyPbkdf2Sha256(passphrase, salt, kDefaultPbkdf2Iterations);
-  const auto rec_wrap_key =
-      DeriveKeyPbkdf2Sha256(norm_recovery, salt, kDefaultPbkdf2Iterations);
-
-  const std::string vk_b64 = base::Base64Encode(vault_key);
-  auto wrapped_pass =
-      Aes256GcmEncrypt(pass_wrap_key, vk_b64, "browseokay-vault-keyring-v1");
-  auto wrapped_rec =
-      Aes256GcmEncrypt(rec_wrap_key, vk_b64, "browseokay-vault-recovery-v1");
-  if (!wrapped_pass || !wrapped_rec) {
-    std::move(done).Run(false, "", "本地密钥派生失败");
-    return;
-  }
-
-  base::DictValue body;
-  body.Set("kdf_algo", "pbkdf2-sha256");
-  body.Set("kdf_salt", base::Base64Encode(salt));
-  body.Set("kdf_iterations", kDefaultPbkdf2Iterations);
-  body.Set("wrapped_vault_key", wrapped_pass->ciphertext_b64);
-  body.Set("wrapped_vault_key_nonce", wrapped_pass->nonce_b64);
-  body.Set("recovery_wrapped_key", wrapped_rec->ciphertext_b64);
-  body.Set("recovery_wrapped_nonce", wrapped_rec->nonce_b64);
-  body.Set("expected_key_version", 0);
-
-  std::optional<std::string> payload = base::WriteJson(body);
-  if (!payload) {
-    std::move(done).Run(false, "", "请求序列化失败");
-    return;
-  }
-
-  auto req = std::make_unique<network::ResourceRequest>();
-  req->url = GURL(kVaultKeyringUrl);
-  req->method = "PUT";
-  req->credentials_mode = network::mojom::CredentialsMode::kOmit;
-  req->headers.SetHeader("Authorization", "Bearer " + bearer_token);
-
-  auto loader =
-      network::SimpleURLLoader::Create(std::move(req), kVaultTrafficAnnotation);
-  loader->AttachStringForUpload(*payload, "application/json");
-  loader->SetAllowHttpErrorResults(true);
-  auto* raw_loader = loader.get();
-  raw_loader->DownloadToString(
-      factory.get(),
-      base::BindOnce(&BrowseokayTotpService::OnPutKeyringResponse,
-                     weak_factory_.GetWeakPtr(), profile_weak, vault_key,
-                     recovery_key, std::move(done), std::move(loader)),
-      kMaxVaultResponseBytes);
-}
-
-void BrowseokayTotpService::OnPutKeyringResponse(
-    base::WeakPtr<Profile> profile_weak,
-    std::array<uint8_t, 32> vault_key,
-    std::string recovery_key,
-    base::OnceCallback<void(bool ok,
-                            std::string recovery_key,
-                            std::string error)> done,
-    std::unique_ptr<network::SimpleURLLoader> loader,
-    std::optional<std::string> response_body) {
-  Profile* profile = profile_weak.get();
-  const int status = HttpStatusCode(loader.get());
-  if (!profile || status < 200 || status >= 300 || !response_body) {
-    std::move(done).Run(false, "", ExtractServerError(response_body, status));
-    return;
-  }
-
-  auto dict = base::JSONReader::ReadDict(*response_body, base::JSON_PARSE_RFC);
-  ProfileVaultState* state = GetOrCreateState(profile);
-  if (!state || !dict) {
-    std::move(done).Run(false, "", "服务端返回格式异常");
-    return;
-  }
-
-  state->vault_key = vault_key;
-  state->has_remote_keyring = true;
-  state->key_version = dict->FindInt("key_version").value_or(1);
-  state->sync_error.clear();
-  for (TotpEntry& e : state->entries) {
-    if (!e.deleted) {
-      e.dirty = true;
-    }
-  }
-  SaveVault(profile);
-  NotifyObservers(profile);
-  SyncNow(profile, base::DoNothing());
-  std::move(done).Run(true, std::move(recovery_key), "");
-}
-
-void BrowseokayTotpService::UnlockCloudVault(
-    Profile* profile,
-    std::string secret_input,
-    bool is_recovery,
     base::OnceCallback<void(bool ok, std::string error)> done) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   Profile* target = ResolveTargetProfile(profile);
-  if (!target) {
-    std::move(done).Run(false, "无效的配置文件");
+  ProfileVaultState* state = GetOrCreateState(target);
+  if (!target || !state) {
+    if (done) {
+      std::move(done).Run(false, "无效的配置文件");
+    }
     return;
   }
+  if (!IsCloudSyncEnabled(target)) {
+    if (done) {
+      std::move(done).Run(false, "云端加密同步已关闭");
+    }
+    return;
+  }
+  if (state->vault_key) {
+    if (done) {
+      std::move(done).Run(true, "");
+    }
+    return;
+  }
+  if (done) {
+    state->pending_auto_key_callbacks.push_back(std::move(done));
+  }
+  if (state->auto_key_in_progress) {
+    return;
+  }
+  state->auto_key_in_progress = true;
+  NotifyObservers(target);
   BrowseokayAccountService::GetInstance()->GetBearerToken(
       target,
-      base::BindOnce(&BrowseokayTotpService::OnTokenForUnlockVault,
-                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
-                     std::move(secret_input), is_recovery, std::move(done)));
+      base::BindOnce(&BrowseokayTotpService::OnTokenForAutoKey,
+                     weak_factory_.GetWeakPtr(), target->GetWeakPtr()));
 }
 
-void BrowseokayTotpService::OnTokenForUnlockVault(
+void BrowseokayTotpService::OnTokenForAutoKey(
     base::WeakPtr<Profile> profile_weak,
-    std::string secret_input,
-    bool is_recovery,
-    base::OnceCallback<void(bool ok, std::string error)> done,
     std::string bearer_token) {
   Profile* profile = profile_weak.get();
+  ProfileVaultState* state = profile ? GetOrCreateState(profile) : nullptr;
   auto factory = UrlLoaderFactoryFor(profile);
-  if (!profile || !factory) {
-    std::move(done).Run(false, "网络服务不可用");
-    return;
-  }
-  if (bearer_token.empty()) {
-    std::move(done).Run(false, "请先登录 Browseokay 账号");
+  if (!profile || !state || !factory || bearer_token.empty()) {
+    std::vector<base::OnceCallback<void(bool ok, std::string error)>> cbs;
+    std::string err = bearer_token.empty() ? "请先登录 Browseokay 账号"
+                                           : "网络服务不可用";
+    if (state) {
+      state->auto_key_in_progress = false;
+      if (!bearer_token.empty()) {
+        state->sync_error = err;
+      }
+      cbs.swap(state->pending_auto_key_callbacks);
+      NotifyObservers(profile);
+    }
+    for (auto& cb : cbs) {
+      if (cb) {
+        std::move(cb).Run(false, err);
+      }
+    }
     return;
   }
 
   auto req = std::make_unique<network::ResourceRequest>();
-  req->url = GURL(kVaultKeyringUrl);
-  req->method = "GET";
+  req->url = GURL(kVaultAutoKeyUrl);
+  req->method = "POST";
   req->credentials_mode = network::mojom::CredentialsMode::kOmit;
   req->headers.SetHeader("Authorization", "Bearer " + bearer_token);
 
@@ -1122,86 +1231,83 @@ void BrowseokayTotpService::OnTokenForUnlockVault(
   auto* raw_loader = loader.get();
   raw_loader->DownloadToString(
       factory.get(),
-      base::BindOnce(&BrowseokayTotpService::OnGetKeyringResponse,
+      base::BindOnce(&BrowseokayTotpService::OnAutoKeyResponse,
                      weak_factory_.GetWeakPtr(), profile_weak,
-                     std::move(secret_input), is_recovery, std::move(done),
                      std::move(loader)),
       kMaxVaultResponseBytes);
 }
 
-void BrowseokayTotpService::OnGetKeyringResponse(
+void BrowseokayTotpService::OnAutoKeyResponse(
     base::WeakPtr<Profile> profile_weak,
-    std::string secret_input,
-    bool is_recovery,
-    base::OnceCallback<void(bool ok, std::string error)> done,
     std::unique_ptr<network::SimpleURLLoader> loader,
     std::optional<std::string> response_body) {
   Profile* profile = profile_weak.get();
+  ProfileVaultState* state = profile ? GetOrCreateState(profile) : nullptr;
+  if (!profile || !state) {
+    return;
+  }
+
+  state->auto_key_in_progress = false;
+  std::vector<base::OnceCallback<void(bool ok, std::string error)>> cbs;
+  cbs.swap(state->pending_auto_key_callbacks);
+
+  auto fail_all = [&](std::string err) {
+    state->sync_error = err;
+    NotifyObservers(profile);
+    for (auto& cb : cbs) {
+      if (cb) {
+        std::move(cb).Run(false, err);
+      }
+    }
+  };
+
   const int status = HttpStatusCode(loader.get());
-  if (!profile || status < 200 || status >= 300 || !response_body) {
-    std::move(done).Run(false, ExtractServerError(response_body, status));
+  if (status < 200 || status >= 300 || !response_body) {
+    fail_all(ExtractServerError(response_body, status));
     return;
   }
 
   auto dict = base::JSONReader::ReadDict(*response_body, base::JSON_PARSE_RFC);
   if (!dict) {
-    std::move(done).Run(false, "服务端密钥环数据格式异常");
+    fail_all("云端同步密钥响应格式异常");
     return;
   }
-
-  const std::string* salt_b64 = dict->FindString("kdf_salt");
-  const int iterations =
-      dict->FindInt("kdf_iterations").value_or(kDefaultPbkdf2Iterations);
-  const std::string* wrapped =
-      dict->FindString(is_recovery ? "recovery_wrapped_key"
-                                   : "wrapped_vault_key");
-  const std::string* nonce =
-      dict->FindString(is_recovery ? "recovery_wrapped_nonce"
-                                   : "wrapped_vault_key_nonce");
-  if (!salt_b64 || !wrapped || !nonce) {
-    std::move(done).Run(false, "云端密钥环缺少必要字段");
-    return;
-  }
-
-  auto salt = base::Base64Decode(*salt_b64);
-  if (!salt || salt->empty()) {
-    std::move(done).Run(false, "KDF Salt 解码失败");
-    return;
-  }
-
-  const std::string normalized =
-      is_recovery ? NormalizeRecoveryKey(secret_input) : secret_input;
-  const auto wrap_key = DeriveKeyPbkdf2Sha256(normalized, *salt, iterations);
-  const std::string aad =
-      is_recovery ? "browseokay-vault-recovery-v1"
-                  : "browseokay-vault-keyring-v1";
-  auto vk_b64 = Aes256GcmDecrypt(wrap_key, *nonce, *wrapped, aad);
-  if (!vk_b64) {
-    std::move(done).Run(false,
-                        is_recovery ? "恢复密钥无效或解包失败"
-                                    : "保险库密码错误");
-    return;
-  }
-  auto vk_bytes = base::Base64Decode(*vk_b64);
+  const std::string* vk_b64 = dict->FindString("vault_key");
+  std::optional<std::vector<uint8_t>> vk_bytes =
+      vk_b64 ? base::Base64Decode(*vk_b64) : std::nullopt;
   if (!vk_bytes || vk_bytes->size() != 32) {
-    std::move(done).Run(false, "解包后的主密钥长度无效");
+    fail_all("云端同步密钥长度无效");
     return;
   }
 
-  ProfileVaultState* state = GetOrCreateState(profile);
-  if (!state) {
-    std::move(done).Run(false, "无法获取本地密钥库状态");
-    return;
-  }
   std::array<uint8_t, 32> key_arr{};
   std::copy(vk_bytes->begin(), vk_bytes->end(), key_arr.begin());
   state->vault_key = key_arr;
   state->has_remote_keyring = true;
   state->key_version = dict->FindInt("key_version").value_or(1);
+  state->initial_sync_done = true;
   state->sync_error.clear();
+  for (TotpEntry& e : state->entries) {
+    if (!e.deleted && e.cloud_version == 0) {
+      e.dirty = true;
+    }
+  }
   SaveVault(profile);
   NotifyObservers(profile);
-  SyncNow(profile, std::move(done));
+
+  SyncNow(
+      profile,
+      base::BindOnce(
+          [](std::vector<base::OnceCallback<void(bool ok, std::string error)>>
+                 waiters,
+             bool ok, std::string err) {
+            for (auto& cb : waiters) {
+              if (cb) {
+                std::move(cb).Run(ok, err);
+              }
+            }
+          },
+          std::move(cbs)));
 }
 
 void BrowseokayTotpService::SyncNow(
@@ -1216,10 +1322,14 @@ void BrowseokayTotpService::SyncNow(
     }
     return;
   }
-  if (!state->vault_key) {
+  if (!IsCloudSyncEnabled(target)) {
     if (done) {
-      std::move(done).Run(false, "请先设置或解锁云端 2FA 保险库");
+      std::move(done).Run(false, "云端加密同步已关闭");
     }
+    return;
+  }
+  if (!state->vault_key) {
+    EnsureAutoSyncReady(target, std::move(done));
     return;
   }
   if (state->sync_in_progress) {
@@ -1463,7 +1573,9 @@ void BrowseokayTotpService::PushNextDirtyEntry(
   body.Set("key_version", std::max(1, state->key_version));
   body.Set("ciphertext", encrypted->ciphertext_b64);
   body.Set("nonce", encrypted->nonce_b64);
-  body.Set("expected_version", static_cast<double>(it->cloud_version));
+  body.Set("expected_version",
+           static_cast<int>(std::clamp<int64_t>(
+               it->cloud_version, 0, std::numeric_limits<int>::max())));
   std::optional<std::string> body_json = base::WriteJson(body);
   if (!body_json) {
     state->sync_in_progress = false;
@@ -1556,6 +1668,7 @@ void BrowseokayTotpService::OnRemoteVaultEvent(Profile* profile,
     if (ProfileVaultState* state = GetOrCreateState(target)) {
       state->vault_key.reset();
       state->has_remote_keyring = false;
+      state->initial_sync_done = false;
       state->key_version = 0;
       state->last_sync_version = 0;
       state->sync_error.clear();
@@ -1573,14 +1686,13 @@ void BrowseokayTotpService::OnRemoteVaultEvent(Profile* profile,
                      [](base::WeakPtr<BrowseokayTotpService> self,
                         base::WeakPtr<Profile> p_weak, int64_t ver) {
                        Profile* p = p_weak.get();
-                       if (!self || !p) {
+                       if (!self || !p || !self->IsCloudSyncEnabled(p)) {
                          return;
                        }
                        ProfileVaultState* st = self->FindState(p)
                                                    ? self->GetOrCreateState(p)
                                                    : nullptr;
-                       if (st && st->vault_key &&
-                           ver > st->last_sync_version) {
+                       if (st && ver > st->last_sync_version) {
                          self->SyncNow(p, base::DoNothing());
                        }
                      },
@@ -1594,6 +1706,26 @@ void BrowseokayTotpService::OnProfileWillBeDestroyed(Profile* profile) {
   if (it != states_.end()) {
     profile->RemoveObserver(this);
     states_.erase(it);
+  }
+}
+
+void BrowseokayTotpService::TriggerInitialAutoSyncIfNeeded(Profile* profile) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  ProfileVaultState* state = GetOrCreateState(target);
+  if (!target || !state || !IsCloudSyncEnabled(target) ||
+      state->initial_sync_done || state->sync_in_progress ||
+      state->auto_key_in_progress) {
+    return;
+  }
+  if (!BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    return;
+  }
+  state->initial_sync_done = true;
+  if (!state->vault_key) {
+    EnsureAutoSyncReady(target, base::DoNothing());
+  } else {
+    SyncNow(target, base::DoNothing());
   }
 }
 
