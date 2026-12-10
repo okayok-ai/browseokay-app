@@ -31,6 +31,15 @@ interface BrowseokayTotpEntry {
   dirty: boolean;
 }
 
+interface BrowseokayTotpDeletedEntry {
+  id: string;
+  issuer: string;
+  account: string;
+  domains: string[];
+  daysRemaining: number;
+  deletedAtMs: number;
+}
+
 interface BrowseokayVaultStatus {
   signedIn: boolean;
   cloudSyncEnabled: boolean;
@@ -46,6 +55,7 @@ interface BrowseokayVaultStatus {
 
 interface BrowseokayTotpState {
   entries: BrowseokayTotpEntry[];
+  deletedEntries?: BrowseokayTotpDeletedEntry[];
   vault: BrowseokayVaultStatus;
   requireTouchId: boolean;
   selfTestPassed: boolean;
@@ -118,6 +128,8 @@ export class SettingsAuthenticatorPageElement extends
       exportedUris_: {type: String},
       copiedEntryId_: {type: String},
       pendingDeleteEntry_: {type: Object},
+      showTrashList_: {type: Boolean},
+      pendingPurgeEntry_: {type: Object},
     };
   }
 
@@ -134,6 +146,8 @@ export class SettingsAuthenticatorPageElement extends
   protected accessor exportedUris_: string = '';
   protected accessor copiedEntryId_: string = '';
   protected accessor pendingDeleteEntry_: BrowseokayTotpEntry|null = null;
+  protected accessor showTrashList_: boolean = false;
+  protected accessor pendingPurgeEntry_: BrowseokayTotpDeletedEntry|null = null;
   private totpTickTimer_: number|null = null;
   private statusTimer_: number|null = null;
   private copyTimer_: number|null = null;
@@ -378,6 +392,31 @@ export class SettingsAuthenticatorPageElement extends
     return (circumference * (1 - ratio)).toFixed(2);
   }
 
+  protected getDeletedEntries_(): BrowseokayTotpDeletedEntry[] {
+    return this.totpState_?.deletedEntries ?? [];
+  }
+
+  protected getDeletedTitle_(entry: BrowseokayTotpDeletedEntry): string {
+    return (entry.issuer || entry.account || '未知服务').trim();
+  }
+
+  protected getDeletedInitial_(entry: BrowseokayTotpDeletedEntry): string {
+    const title = this.getDeletedTitle_(entry);
+    const ch = Array.from(title).find(c => /[A-Za-z0-9\u4e00-\u9fa5]/.test(c));
+    return ch ? ch.toUpperCase() : '2';
+  }
+
+  protected getDeletedSubtitle_(entry: BrowseokayTotpDeletedEntry): string {
+    const title = this.getDeletedTitle_(entry);
+    const parts: string[] = [];
+    const acc = (entry.account || '').trim();
+    if (acc && acc !== title) {
+      parts.push(acc);
+    }
+    parts.push(`${entry.daysRemaining} 天后清除`);
+    return parts.join(' · ');
+  }
+
   protected formatTotpCode_(code: string): string {
     if (code.length === 6) {
       return `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -491,6 +530,92 @@ export class SettingsAuthenticatorPageElement extends
       return;
     }
     this.pendingDeleteEntry_ = entry;
+  }
+
+  protected getPurgeTargetLabel_(): string {
+    const entry = this.pendingPurgeEntry_;
+    if (!entry) {
+      return '';
+    }
+    const issuer = (entry.issuer || '').trim();
+    const account = (entry.account || '').trim();
+    if (issuer && account && issuer !== account) {
+      return `${issuer} · ${account}`;
+    }
+    return issuer || account || '该 2FA 账号';
+  }
+
+  protected onToggleTrashClick_() {
+    this.showTrashList_ = !this.showTrashList_;
+  }
+
+  protected async onRestoreTotpClick_(e: Event) {
+    const btn = e.currentTarget as HTMLElement;
+    const id = btn.dataset['id'] || '';
+    if (!id || this.totpBusy_) {
+      return;
+    }
+    this.totpBusy_ = true;
+    try {
+      const res = await sendWithPromise<{ok: boolean}>(
+          'restoreBrowseokayTotp', id);
+      if (res?.ok) {
+        await this.refreshBrowseokayTotpState_();
+        if (this.getDeletedEntries_().length === 0) {
+          this.showTrashList_ = false;
+        }
+      }
+    } finally {
+      this.totpBusy_ = false;
+    }
+  }
+
+  protected onPurgeTotpClick_(e: Event) {
+    const btn = e.currentTarget as HTMLElement;
+    const id = btn.dataset['id'] || '';
+    const entry = this.getDeletedEntries_().find(item => item.id === id) ?? null;
+    if (!entry) {
+      return;
+    }
+    this.pendingPurgeEntry_ = entry;
+  }
+
+  protected onPurgeConfirmDialogClose_() {
+    this.cancelPendingPurge_();
+  }
+
+  protected onCancelPurgeClick_() {
+    this.cancelPendingPurge_();
+  }
+
+  private cancelPendingPurge_() {
+    if (this.totpBusy_) {
+      return;
+    }
+    this.pendingPurgeEntry_ = null;
+  }
+
+  protected async onConfirmPurgeTotpClick_() {
+    const target = this.pendingPurgeEntry_;
+    if (!target || this.totpBusy_) {
+      return;
+    }
+    this.totpBusy_ = true;
+    try {
+      const res = await sendWithPromise<{ok: boolean, error?: string}>(
+          'purgeBrowseokayTotp', target.id);
+      this.pendingPurgeEntry_ = null;
+      if (res?.ok) {
+        await this.refreshBrowseokayTotpState_();
+        if (this.getDeletedEntries_().length === 0) {
+          this.showTrashList_ = false;
+        }
+      } else {
+        this.setStatusBanner_(res?.error || '永久删除失败', 'error', 3000);
+      }
+    } finally {
+      this.totpBusy_ = false;
+    }
   }
 
   protected onDeleteConfirmDialogClose_() {

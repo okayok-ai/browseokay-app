@@ -54,6 +54,8 @@ constexpr char kVaultAutoKeyUrl[] =
 constexpr char kVaultTotpBaseUrl[] =
     "https://api.browseokay.okayok.ai/v1/vault/totp";
 constexpr size_t kMaxVaultResponseBytes = 2 * 1024 * 1024;
+constexpr int64_t kDayMs = 24LL * 3600 * 1000;
+constexpr int64_t kTrashRetentionMs = 30LL * kDayMs;
 
 constexpr net::NetworkTrafficAnnotationTag kVaultTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("browseokay_totp_vault", R"(
@@ -324,6 +326,13 @@ AgentCodeResult& AgentCodeResult::operator=(const AgentCodeResult&) = default;
 AgentCodeResult& AgentCodeResult::operator=(AgentCodeResult&&) = default;
 AgentCodeResult::~AgentCodeResult() = default;
 
+TotpDeletedItem::TotpDeletedItem() = default;
+TotpDeletedItem::TotpDeletedItem(const TotpDeletedItem&) = default;
+TotpDeletedItem::TotpDeletedItem(TotpDeletedItem&&) = default;
+TotpDeletedItem& TotpDeletedItem::operator=(const TotpDeletedItem&) = default;
+TotpDeletedItem& TotpDeletedItem::operator=(TotpDeletedItem&&) = default;
+TotpDeletedItem::~TotpDeletedItem() = default;
+
 BrowseokayTotpService::ProfileVaultState::ProfileVaultState() = default;
 BrowseokayTotpService::ProfileVaultState::~ProfileVaultState() = default;
 
@@ -497,7 +506,15 @@ void BrowseokayTotpService::OnEncryptorForLoad(
     }
   }
 
+  const int64_t now_ms = NowMillis();
+  const size_t pruned = std::erase_if(state->entries, [&](const TotpEntry& e) {
+    return e.deleted && !e.dirty &&
+           (e.updated_at_ms <= 0 || now_ms - e.updated_at_ms >= kTrashRetentionMs);
+  });
   FinishLoad(state);
+  if (pruned > 0) {
+    SaveVault(profile);
+  }
 }
 
 void BrowseokayTotpService::FinishLoad(ProfileVaultState* state) {
@@ -919,15 +936,11 @@ void BrowseokayTotpService::DeleteEntry(
             bool found = false;
             for (auto it = state->entries.begin(); it != state->entries.end();
                  ++it) {
-              if (it->id == target_id) {
+              if (it->id == target_id && !it->deleted) {
                 found = true;
-                if (it->cloud_version > 0 || state->vault_key.has_value()) {
-                  it->deleted = true;
-                  it->dirty = true;
-                  it->updated_at_ms = NowMillis();
-                } else {
-                  state->entries.erase(it);
-                }
+                it->deleted = true;
+                it->dirty = true;
+                it->updated_at_ms = NowMillis();
                 break;
               }
             }
@@ -944,7 +957,60 @@ void BrowseokayTotpService::DeleteEntry(
           std::move(done)));
 }
 
-void BrowseokayTotpService::DeleteEntryWithAuth(
+void BrowseokayTotpService::RestoreEntry(
+    Profile* profile,
+    std::string id,
+    base::OnceCallback<void(bool ok)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    std::move(done).Run(false);
+    return;
+  }
+  EnsureLoaded(
+      target,
+      base::BindOnce(
+          [](base::WeakPtr<BrowseokayTotpService> self,
+             base::WeakPtr<Profile> p_weak, std::string target_id,
+             base::OnceCallback<void(bool)> cb) {
+            Profile* p = p_weak.get();
+            if (!self || !p) {
+              std::move(cb).Run(false);
+              return;
+            }
+            ProfileVaultState* state = self->GetOrCreateState(p);
+            if (!state) {
+              std::move(cb).Run(false);
+              return;
+            }
+            bool restored = false;
+            const int64_t now = NowMillis();
+            for (TotpEntry& e : state->entries) {
+              if (e.id == target_id && e.deleted && e.updated_at_ms > 0) {
+                e.deleted = false;
+                e.dirty = true;
+                e.updated_at_ms = now;
+                if (e.cloud_version == 0) {
+                  e.id = GenerateRandomId();
+                }
+                restored = true;
+                break;
+              }
+            }
+            if (restored) {
+              self->SaveVault(p);
+              self->NotifyObservers(p);
+              if (self->IsCloudSyncEnabled(p)) {
+                self->SyncNow(p, base::DoNothing());
+              }
+            }
+            std::move(cb).Run(restored);
+          },
+          weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(id),
+          std::move(done)));
+}
+
+void BrowseokayTotpService::PurgeDeletedEntryWithAuth(
     Profile* profile,
     std::string id,
     base::OnceCallback<void(bool ok, std::string error)> done) {
@@ -954,7 +1020,7 @@ void BrowseokayTotpService::DeleteEntryWithAuth(
     std::move(done).Run(false, "无效的浏览器配置文件");
     return;
   }
-  auto run_delete = base::BindOnce(
+  auto run_purge = base::BindOnce(
       [](base::WeakPtr<BrowseokayTotpService> self,
          base::WeakPtr<Profile> p_weak, std::string entry_id,
          base::OnceCallback<void(bool, std::string)> cb, bool authorized,
@@ -968,15 +1034,50 @@ void BrowseokayTotpService::DeleteEntryWithAuth(
           std::move(cb).Run(false, err.empty() ? "已取消身份验证" : err);
           return;
         }
-        self->DeleteEntry(
-            p, std::move(entry_id),
+        self->EnsureLoaded(
+            p,
             base::BindOnce(
-                [](base::OnceCallback<void(bool, std::string)> inner_cb,
-                   bool ok) {
+                [](base::WeakPtr<BrowseokayTotpService> s2,
+                   base::WeakPtr<Profile> p2_weak, std::string target_id,
+                   base::OnceCallback<void(bool, std::string)> inner_cb) {
+                  Profile* p2 = p2_weak.get();
+                  if (!s2 || !p2) {
+                    std::move(inner_cb).Run(false, "配置文件不可用");
+                    return;
+                  }
+                  ProfileVaultState* state = s2->GetOrCreateState(p2);
+                  if (!state) {
+                    std::move(inner_cb).Run(false, "密钥库未就绪");
+                    return;
+                  }
+                  bool found = false;
+                  bool need_sync = false;
+                  for (auto it = state->entries.begin();
+                       it != state->entries.end(); ++it) {
+                    if (it->id == target_id && it->deleted) {
+                      found = true;
+                      if (it->cloud_version == 0 && !it->dirty) {
+                        state->entries.erase(it);
+                      } else {
+                        it->deleted = true;
+                        it->dirty = true;
+                        it->updated_at_ms = 0;
+                        need_sync = true;
+                      }
+                      break;
+                    }
+                  }
+                  if (found) {
+                    s2->SaveVault(p2);
+                    s2->NotifyObservers(p2);
+                    if (need_sync && s2->IsCloudSyncEnabled(p2)) {
+                      s2->SyncNow(p2, base::DoNothing());
+                    }
+                  }
                   std::move(inner_cb).Run(
-                      ok, ok ? std::string() : "未找到该 2FA 账号");
+                      found, found ? std::string() : "未找到该 2FA 记录");
                 },
-                std::move(cb)));
+                self, p->GetWeakPtr(), std::move(entry_id), std::move(cb)));
       },
       weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(id),
       std::move(done));
@@ -986,12 +1087,44 @@ void BrowseokayTotpService::DeleteEntryWithAuth(
       target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
 #if BUILDFLAG(IS_MAC)
   if (require_touch) {
-    AuthenticateWithTouchId("验证身份以删除 2FA 账号",
-                            std::move(run_delete));
+    AuthenticateWithTouchId("验证身份以永久删除 2FA 账号",
+                            std::move(run_purge));
     return;
   }
 #endif
-  std::move(run_delete).Run(true, "");
+  std::move(run_purge).Run(true, "");
+}
+
+std::vector<TotpDeletedItem> BrowseokayTotpService::GetDeletedEntriesSnapshot(
+    Profile* profile) const {
+  std::vector<TotpDeletedItem> out;
+  const ProfileVaultState* state = FindState(profile);
+  if (!state) {
+    return out;
+  }
+  const int64_t now_ms = NowMillis();
+  for (const TotpEntry& e : state->entries) {
+    if (!e.deleted || e.updated_at_ms <= 0 ||
+        now_ms - e.updated_at_ms >= kTrashRetentionMs) {
+      continue;
+    }
+    TotpDeletedItem item;
+    item.id = e.id;
+    item.issuer = e.issuer;
+    item.account = e.account;
+    item.domains = e.domains;
+    item.deleted_at_ms = e.updated_at_ms;
+    const int64_t age_ms = std::max<int64_t>(0, now_ms - e.updated_at_ms);
+    const int64_t remain_ms = kTrashRetentionMs - age_ms;
+    item.days_remaining =
+        std::clamp<int>(static_cast<int>((remain_ms + kDayMs - 1) / kDayMs), 1, 30);
+    out.push_back(std::move(item));
+  }
+  std::sort(out.begin(), out.end(),
+            [](const TotpDeletedItem& a, const TotpDeletedItem& b) {
+              return a.deleted_at_ms > b.deleted_at_ms;
+            });
+  return out;
 }
 
 std::vector<TotpDisplayItem> BrowseokayTotpService::GetEntriesSnapshot(
@@ -1816,8 +1949,11 @@ void BrowseokayTotpService::OnListTotpResponse(
           state->entries, [&](const TotpEntry& e) { return e.id == *id; });
 
       if (deleted) {
-        if (existing_it != state->entries.end()) {
-          state->entries.erase(existing_it);
+        if (existing_it != state->entries.end() && !existing_it->deleted) {
+          existing_it->deleted = true;
+          existing_it->dirty = false;
+          existing_it->cloud_version = 0;
+          existing_it->updated_at_ms = NowMillis();
         }
         continue;
       }
@@ -1994,8 +2130,17 @@ void BrowseokayTotpService::OnPushEntryResponse(
   }
 
   if (was_delete) {
-    std::erase_if(state->entries,
-                  [&](const TotpEntry& e) { return e.id == entry_id; });
+    for (auto it = state->entries.begin(); it != state->entries.end(); ++it) {
+      if (it->id == entry_id) {
+        if (it->updated_at_ms <= 0) {
+          state->entries.erase(it);
+        } else {
+          it->dirty = false;
+          it->cloud_version = 0;
+        }
+        break;
+      }
+    }
   } else {
     int64_t new_ver = 0;
     if (response_body) {

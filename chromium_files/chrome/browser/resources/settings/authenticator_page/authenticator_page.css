@@ -410,6 +410,98 @@
   --cr-button-text-color: #fff;
 }
 
+.bo-totp-trash-toggle {
+  appearance: none;
+  border: none;
+  border-top: var(--cr-separator-line);
+  background: transparent;
+  width: 100%;
+  padding: 11px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  color: var(--cr-secondary-text-color);
+  transition: background-color 140ms ease;
+}
+
+.bo-totp-trash-toggle:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.bo-totp-trash-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bo-totp-trash-count {
+  font-size: 12px;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.bo-totp-chevron {
+  transition: transform 160ms ease;
+}
+
+.bo-totp-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.bo-totp-trash-list {
+  background: rgba(0, 0, 0, 0.015);
+}
+
+.bo-totp-trash-row {
+  padding: 10px 20px;
+  border-top: var(--cr-separator-line);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.bo-totp-avatar.is-muted {
+  opacity: 0.6;
+}
+
+.bo-totp-entry-title.is-muted {
+  opacity: 0.78;
+}
+
+.bo-totp-trash-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bo-totp-text-action {
+  appearance: none;
+  border: none;
+  background: transparent;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--cr-link-color, #1a73e8);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.bo-totp-text-action:hover {
+  background: rgba(26, 115, 232, 0.08);
+}
+
+.bo-totp-text-action:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 @media (prefers-color-scheme: dark) {
   .bo-totp-pill.is-ready {
     background: rgba(129, 201, 149, 0.16);
@@ -497,5 +589,21 @@
   .bo-totp-confirm-delete-btn {
     --cr-button-background-color: #f28b82;
     --cr-button-text-color: #202124;
+  }
+
+  .bo-totp-trash-toggle:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .bo-totp-trash-list {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .bo-totp-text-action {
+    color: #8ab4f8;
+  }
+
+  .bo-totp-text-action:hover {
+    background: rgba(138, 180, 248, 0.12);
   }
 }

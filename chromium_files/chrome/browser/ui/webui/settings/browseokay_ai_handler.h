@@ -48,6 +48,8 @@ class BrowseokayAiHandler : public SettingsPageUIHandler,
   void HandleGetBrowseokayTotpState(const base::ListValue& args);
   void HandleAddBrowseokayTotp(const base::ListValue& args);
   void HandleDeleteBrowseokayTotp(const base::ListValue& args);
+  void HandleRestoreBrowseokayTotp(const base::ListValue& args);
+  void HandlePurgeBrowseokayTotp(const base::ListValue& args);
   void HandleSetBrowseokayTotpTouchId(const base::ListValue& args);
   void HandleSetBrowseokayTotpCloudSync(const base::ListValue& args);
   void HandleSetBrowseokayTotpAgentAutofill(const base::ListValue& args);

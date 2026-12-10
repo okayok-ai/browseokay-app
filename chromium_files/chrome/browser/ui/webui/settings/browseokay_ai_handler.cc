@@ -179,6 +179,14 @@ void BrowseokayAiHandler::RegisterMessages() {
       base::BindRepeating(&BrowseokayAiHandler::HandleDeleteBrowseokayTotp,
                           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
+      "restoreBrowseokayTotp",
+      base::BindRepeating(&BrowseokayAiHandler::HandleRestoreBrowseokayTotp,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "purgeBrowseokayTotp",
+      base::BindRepeating(&BrowseokayAiHandler::HandlePurgeBrowseokayTotp,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
       "setBrowseokayTotpTouchId",
       base::BindRepeating(&BrowseokayAiHandler::HandleSetBrowseokayTotpTouchId,
                           base::Unretained(this)));
@@ -457,8 +465,25 @@ base::DictValue BrowseokayAiHandler::BuildTotpStateDict(Profile* profile) const 
       profile && profile->GetPrefs() &&
       profile->GetPrefs()->GetBoolean(browseokay::kTotpRequireTouchIdPref);
 
+  base::ListValue deleted_list;
+  for (const auto& item : svc->GetDeletedEntriesSnapshot(profile)) {
+    base::DictValue d;
+    d.Set("id", item.id);
+    d.Set("issuer", item.issuer);
+    d.Set("account", item.account);
+    base::ListValue doms;
+    for (const auto& dom : item.domains) {
+      doms.Append(dom);
+    }
+    d.Set("domains", std::move(doms));
+    d.Set("daysRemaining", item.days_remaining);
+    d.Set("deletedAtMs", static_cast<double>(item.deleted_at_ms));
+    deleted_list.Append(std::move(d));
+  }
+
   base::DictValue out;
   out.Set("entries", std::move(entries_list));
+  out.Set("deletedEntries", std::move(deleted_list));
   out.Set("vault", std::move(vault_dict));
   out.Set("requireTouchId", require_touch_id);
   out.Set("selfTestPassed",
@@ -566,21 +591,71 @@ void BrowseokayAiHandler::HandleDeleteBrowseokayTotp(
   AllowJavascript();
   std::string callback_id = args[0].GetString();
   Profile* profile = Profile::FromWebUI(web_ui());
-  browseokay::totp::BrowseokayTotpService::GetInstance()->DeleteEntryWithAuth(
+  browseokay::totp::BrowseokayTotpService::GetInstance()->DeleteEntry(
       profile, args[1].GetString(),
       base::BindOnce(
           [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
-             bool ok, std::string err) {
+             bool ok) {
             if (!self || !self->IsJavascriptAllowed()) {
               return;
             }
             base::DictValue res;
             res.Set("ok", ok);
-            res.Set("error", std::move(err));
+            res.Set("error", ok ? "" : "未找到该 2FA 账号");
             self->ResolveJavascriptCallback(base::Value(cb_id),
                                             base::Value(std::move(res)));
           },
           weak_factory_.GetWeakPtr(), std::move(callback_id)));
+}
+
+void BrowseokayAiHandler::HandleRestoreBrowseokayTotp(
+    const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  std::string callback_id = args[0].GetString();
+  Profile* profile = Profile::FromWebUI(web_ui());
+  browseokay::totp::BrowseokayTotpService::GetInstance()->RestoreEntry(
+      profile, args[1].GetString(),
+      base::BindOnce(
+          [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
+             bool ok) {
+            if (!self || !self->IsJavascriptAllowed()) {
+              return;
+            }
+            base::DictValue res;
+            res.Set("ok", ok);
+            self->ResolveJavascriptCallback(base::Value(cb_id),
+                                            base::Value(std::move(res)));
+          },
+          weak_factory_.GetWeakPtr(), std::move(callback_id)));
+}
+
+void BrowseokayAiHandler::HandlePurgeBrowseokayTotp(
+    const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  std::string callback_id = args[0].GetString();
+  Profile* profile = Profile::FromWebUI(web_ui());
+  browseokay::totp::BrowseokayTotpService::GetInstance()
+      ->PurgeDeletedEntryWithAuth(
+          profile, args[1].GetString(),
+          base::BindOnce(
+              [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
+                 bool ok, std::string err) {
+                if (!self || !self->IsJavascriptAllowed()) {
+                  return;
+                }
+                base::DictValue res;
+                res.Set("ok", ok);
+                res.Set("error", std::move(err));
+                self->ResolveJavascriptCallback(base::Value(cb_id),
+                                                base::Value(std::move(res)));
+              },
+              weak_factory_.GetWeakPtr(), std::move(callback_id)));
 }
 
 void BrowseokayAiHandler::HandleSetBrowseokayTotpTouchId(

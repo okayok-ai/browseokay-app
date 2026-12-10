@@ -61,6 +61,22 @@ struct TotpDisplayItem {
   bool dirty = false;
 };
 
+struct TotpDeletedItem {
+  TotpDeletedItem();
+  TotpDeletedItem(const TotpDeletedItem&);
+  TotpDeletedItem(TotpDeletedItem&&);
+  TotpDeletedItem& operator=(const TotpDeletedItem&);
+  TotpDeletedItem& operator=(TotpDeletedItem&&);
+  ~TotpDeletedItem();
+
+  std::string id;
+  std::string issuer;
+  std::string account;
+  std::vector<std::string> domains;
+  int64_t deleted_at_ms = 0;
+  int days_remaining = 30;
+};
+
 struct VaultStatusSnapshot {
   bool signed_in = false;
   bool cloud_sync_enabled = true;
@@ -193,12 +209,17 @@ class BrowseokayTotpService : public ProfileObserver {
                    std::string id,
                    base::OnceCallback<void(bool ok)> done);
 
-  void DeleteEntryWithAuth(
+  void RestoreEntry(Profile* profile,
+                    std::string id,
+                    base::OnceCallback<void(bool ok)> done);
+
+  void PurgeDeletedEntryWithAuth(
       Profile* profile,
       std::string id,
       base::OnceCallback<void(bool ok, std::string error)> done);
 
   std::vector<TotpDisplayItem> GetEntriesSnapshot(Profile* profile) const;
+  std::vector<TotpDeletedItem> GetDeletedEntriesSnapshot(Profile* profile) const;
   VaultStatusSnapshot GetVaultStatus(Profile* profile) const;
   bool HasEntriesForUrl(Profile* profile, const GURL& url) const;
   std::vector<TotpDisplayItem> GetMatchingEntriesForUrl(Profile* profile,
