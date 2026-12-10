@@ -1,5 +1,5 @@
 diff --git a/components/translate/content/renderer/translate_agent.cc b/components/translate/content/renderer/translate_agent.cc
-index a5f6b536a899f..116dcf6c0dd42 100644
+index a5f6b536a899f..389b16b9b8840 100644
 --- a/components/translate/content/renderer/translate_agent.cc
 +++ b/components/translate/content/renderer/translate_agent.cc
 @@ -261,7 +261,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
@@ -38,6 +38,51 @@ index a5f6b536a899f..116dcf6c0dd42 100644
      details.has_run_lang_detection = true;
    } else {
      // Use CLD3 and page contents to assist with language detection.
+@@ -389,7 +390,7 @@ void TranslateAgent::ExecuteScript(const std::string& script) {
+   if (!main_frame)
+     return;
+ 
+-  WebScriptSource source = WebScriptSource(WebString::FromAscii(script));
++  WebScriptSource source = WebScriptSource(WebString::FromUtf8(script));
+   main_frame->ExecuteScriptInIsolatedWorld(
+       world_id_, source, blink::BackForwardCacheAware::kAllow);
+ }
+@@ -401,7 +402,7 @@ bool TranslateAgent::ExecuteScriptAndGetBoolResult(const std::string& script,
+     return fallback;
+ 
+   v8::HandleScope handle_scope(main_frame->GetAgentGroupScheduler()->Isolate());
+-  WebScriptSource source = WebScriptSource(WebString::FromAscii(script));
++  WebScriptSource source = WebScriptSource(WebString::FromUtf8(script));
+   v8::Local<v8::Value> result =
+       main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
+           world_id_, source, blink::BackForwardCacheAware::kAllow);
+@@ -420,7 +421,7 @@ std::string TranslateAgent::ExecuteScriptAndGetStringResult(
+ 
+   v8::Isolate* isolate = main_frame->GetAgentGroupScheduler()->Isolate();
+   v8::HandleScope handle_scope(isolate);
+-  WebScriptSource source = WebScriptSource(WebString::FromAscii(script));
++  WebScriptSource source = WebScriptSource(WebString::FromUtf8(script));
+   v8::Local<v8::Value> result =
+       main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
+           world_id_, source, blink::BackForwardCacheAware::kAllow);
+@@ -446,7 +447,7 @@ double TranslateAgent::ExecuteScriptAndGetDoubleResult(
+     return 0.0;
+ 
+   v8::HandleScope handle_scope(main_frame->GetAgentGroupScheduler()->Isolate());
+-  WebScriptSource source = WebScriptSource(WebString::FromAscii(script));
++  WebScriptSource source = WebScriptSource(WebString::FromUtf8(script));
+   v8::Local<v8::Value> result =
+       main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
+           world_id_, source, blink::BackForwardCacheAware::kAllow);
+@@ -464,7 +465,7 @@ int64_t TranslateAgent::ExecuteScriptAndGetIntegerResult(
+     return 0;
+ 
+   v8::HandleScope handle_scope(main_frame->GetAgentGroupScheduler()->Isolate());
+-  WebScriptSource source = WebScriptSource(WebString::FromAscii(script));
++  WebScriptSource source = WebScriptSource(WebString::FromUtf8(script));
+   v8::Local<v8::Value> result =
+       main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
+           world_id_, source, blink::BackForwardCacheAware::kAllow);
 @@ -526,6 +527,14 @@ void TranslateAgent::TranslateFrame(const std::string& translate_script,
        return;
      }

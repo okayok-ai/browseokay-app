@@ -1,5 +1,5 @@
 diff --git a/components/translate/content/browser/content_translate_driver.cc b/components/translate/content/browser/content_translate_driver.cc
-index b824193e93cdd..8741093d6d64f 100644
+index b824193e93cdd..56e6c940c2bb2 100644
 --- a/components/translate/content/browser/content_translate_driver.cc
 +++ b/components/translate/content/browser/content_translate_driver.cc
 @@ -18,13 +18,16 @@
@@ -19,19 +19,20 @@ index b824193e93cdd..8741093d6d64f 100644
  #include "components/google/core/common/google_util.h"
  #include "components/language/core/browser/url_language_histogram.h"
  #include "components/translate/content/browser/content_record_page_language.h"
-@@ -208,11 +211,49 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
+@@ -208,11 +211,54 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
                                             std::string_view translate_script,
                                             std::string_view source_lang,
                                             std::string_view target_lang) {
++  const uint64_t request_id = ++translate_request_id_;
 +  if (auth_token_provider_) {
 +    auth_token_provider_.Run(base::BindOnce(
 +        &ContentTranslateDriver::TranslatePageWithToken,
-+        weak_pointer_factory_.GetWeakPtr(), page_seq_no,
++        weak_pointer_factory_.GetWeakPtr(), request_id, page_seq_no,
 +        std::string(translate_script), std::string(source_lang),
 +        std::string(target_lang)));
 +    return;
 +  }
-+  TranslatePageWithToken(page_seq_no, std::string(translate_script),
++  TranslatePageWithToken(request_id, page_seq_no, std::string(translate_script),
 +                         std::string(source_lang), std::string(target_lang),
 +                         std::string());
 +}
@@ -45,11 +46,15 @@ index b824193e93cdd..8741093d6d64f 100644
 +  translate_model_provider_ = std::move(provider);
 +}
 +
-+void ContentTranslateDriver::TranslatePageWithToken(int page_seq_no,
++void ContentTranslateDriver::TranslatePageWithToken(uint64_t request_id,
++                                                    int page_seq_no,
 +                                                    std::string translate_script,
 +                                                    std::string source_lang,
 +                                                    std::string target_lang,
 +                                                    std::string token) {
++  if (request_id != translate_request_id_) {
++    return;
++  }
    std::vector<mojom::TranslateAgent*> agents = GetTranslateAgents(page_seq_no);
    if (agents.empty()) {
      return;
@@ -69,7 +74,7 @@ index b824193e93cdd..8741093d6d64f 100644
    // Use a BarrierCallback to aggregate results from all agents and call
    // OnAllPagesTranslated once all agents have finished translating.
    auto barrier_callback = base::BarrierCallback<TranslationResult>(
-@@ -238,12 +279,11 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
+@@ -238,16 +284,16 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
  
      // TODO(b/527985575): Migrate TranslateFrame to use LanguageTag.
      agent->TranslateFrame(
@@ -85,3 +90,8 @@ index b824193e93cdd..8741093d6d64f 100644
    }
  }
  
+ void ContentTranslateDriver::RevertTranslation(int page_seq_no) {
++  ++translate_request_id_;
+   std::map<int, PageAgents>::iterator it = translate_agents_.find(page_seq_no);
+   if (it == translate_agents_.end())
+     return;  // This page has navigated away.

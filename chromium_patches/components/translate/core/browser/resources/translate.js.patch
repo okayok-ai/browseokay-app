@@ -1,86 +1,49 @@
 diff --git a/components/translate/core/browser/resources/translate.js b/components/translate/core/browser/resources/translate.js
-index 71381eaec140b..50b1f0f03ea17 100644
+index 71381eaec140b..6ce3e88e61b48 100644
 --- a/components/translate/core/browser/resources/translate.js
 +++ b/components/translate/core/browser/resources/translate.js
-@@ -1,37 +1,13 @@
+@@ -1,438 +1,2137 @@
 -// Copyright 2014 The Chromium Authors
 -// Use of this source code is governed by a BSD-style license that can be
 -// found in the LICENSE file.
--
--// This code is used in conjunction with the Google Translate Element script.
--// It is executed in an isolated world of a page to translate it from one
--// language to another.
--// It should be included in the page before the Translate Element script.
 +// Copyright 2026 Browseokay Authors
 +// Native Browseokay DOM translator backed by https://api.browseokay.okayok.ai/v1/translate.
 +// Block-level micro-HTML serialization, in-place lossless DOM reconstruction,
 +// IntersectionObserver viewport scheduling, and MutationObserver SPA tracking
 +// inspired by Mozilla Firefox's translations-document design (MPL-2.0 compatible).
  
- // eslint-disable-next-line no-var
- var cr = cr || {};
- 
--/**
-- * An object to provide functions to interact with the Translate library.
-- * @type {object}
-- */
- cr.googleTranslate = (function() {
--  /**
--   * The Translate Element library's instance.
--   * @type {object}
--   */
--  let lib;
--
--  /**
--   * A flag representing if the Translate Element library is initialized.
--   * @type {boolean}
--   */
--  let libReady = false;
--
--  /**
--   * Error definitions for |errorCode|. See chrome/common/translate_errors.h
--   * to modify the definition.
--   * @const
--   */
-   const ERROR = {
-     'NONE': 0,
-     'INITIALIZATION_ERROR': 2,
-@@ -43,396 +19,1975 @@ cr.googleTranslate = (function() {
-     'SCRIPT_LOAD_ERROR': 10,
-   };
- 
--  /**
--   * Error code map from te.dom.DomTranslator.Error to |errorCode|.
--   * See also go/dom_translator.js in google3.
--   * @const
--   */
--  const TRANSLATE_ERROR_TO_ERROR_CODE_MAP = {
--    0: ERROR['NONE'],
--    1: ERROR['TRANSLATION_ERROR'],
--    2: ERROR['UNSUPPORTED_LANGUAGE'],
--  };
+-// This code is used in conjunction with the Google Translate Element script.
+-// It is executed in an isolated world of a page to translate it from one
+-// language to another.
+-// It should be included in the page before the Translate Element script.
++// eslint-disable-next-line no-var
++var cr = cr || {};
++
++cr.googleTranslate = (function() {
++  const ERROR = {
++    'NONE': 0,
++    'INITIALIZATION_ERROR': 2,
++    'UNSUPPORTED_LANGUAGE': 4,
++    'TRANSLATION_ERROR': 6,
++    'TRANSLATION_TIMEOUT': 7,
++    'UNEXPECTED_SCRIPT_ERROR': 8,
++    'BAD_ORIGIN': 9,
++    'SCRIPT_LOAD_ERROR': 10,
++  };
++
 +  const SKIP_TAGS = new Set([
 +    'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT',
 +    'CODE', 'PRE', 'KBD', 'SAMP', 'SVG', 'MATH', 'CANVAS', 'IFRAME',
 +    'OBJECT', 'EMBED', 'TEMPLATE', 'AUDIO', 'VIDEO', 'HEAD', 'META',
 +    'LINK', 'TITLE',
 +  ]);
- 
--  /**
--   * An error code happened in translate.js and the Translate Element library.
--   */
--  let errorCode = ERROR['NONE'];
++
 +  const INLINE_TAGS = new Set([
 +    'A', 'ABBR', 'B', 'BDI', 'BDO', 'BIG', 'BR', 'CITE', 'DATA', 'DEL',
 +    'DFN', 'EM', 'FONT', 'I', 'INS', 'LABEL', 'MARK', 'Q', 'RUBY', 'S',
 +    'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR',
 +  ]);
- 
--  /**
--   * A flag representing if the Translate Element has finished a translation.
--   * @type {boolean}
--   */
--  let finished = false;
++
 +  const BREAK_INLINE_TAGS = new Set(['BR', 'WBR']);
 +  const OPAQUE_INLINE_TAGS = new Set(['IMG']);
 +
@@ -105,49 +68,17 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +  const BG_PREFETCH_MAX_WINDOW_UNITS = 240;
 +  const SCROLL_THROTTLE_MS = 100;
 +  const LAZY_DEBOUNCE_MS = 100;
- 
--  /**
--   * Counts how many times the checkLibReady function is called. The function
--   * is called in every 100 msec and counted up to 6.
--   * @type {number}
--   */
--  let checkReadyCount = 0;
--
--  /**
--   * Time in msec when this script is injected.
--   * @type {number}
--   */
-   const injectedTime = performance.now();
++  const MAX_KEY_RETRIES = 2;
++
++  const injectedTime = performance.now();
 +  const loadedTime = injectedTime;
 +  const readyTime = injectedTime;
- 
--  /**
--   * Time in msec when the Translate Element library is loaded completely.
--   * @type {number}
--   */
--  let loadedTime = 0.0;
--
--  /**
--   * Time in msec when the Translate Element library is initialized and ready
--   * for performing translation.
--   * @type {number}
--   */
--  let readyTime = 0.0;
--
--  /**
--   * Time in msec when the Translate Element library starts a translation.
--   * @type {number}
--   */
++
 +  let errorCode = ERROR['NONE'];
 +  let finished = false;
 +  let detectedSourceLang = '';
-   let startTime = 0.0;
--
--  /**
--   * Time in msec when the Translate Element library ends a translation.
--   * @type {number}
--   */
-   let endTime = 0.0;
++  let startTime = 0.0;
++  let endTime = 0.0;
 +  let generation = 0;
 +
 +  let activeSourceLang = 'auto';
@@ -193,8 +124,12 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +  const offscreenUnits = new Set();
 +  let activeHighWorkers = 0;
 +  let activeBgWorkers = 0;
++  let pendingHighRetries = 0;
 +  let hasDispatchedFirstBatch = false;
 +  let initialResolve = null;
++  const keyRetries = new Map();
++  const retryTimers = new Set();
++  let lastPruneTime = 0;
 +
 +  function getAuthToken() {
 +    return (typeof __browseokayAuthToken === 'string') ? __browseokayAuthToken : '';
@@ -592,43 +527,11 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      textNodes,
 +    };
 +  }
- 
--  /**
--   * Callback invoked when Translate Element's ready state is known.
--   * Will only be invoked once to indicate successful or failed initialization.
--   * In the failure case, errorCode() and error() will indicate the reason.
--   * Only used on iOS.
--   * @type {function}
--   */
--  let readyCallback;
--
--  /**
--   * Callback invoked when Translate Element's translation result is known.
--   * Will only be invoked once to indicate successful or failed translation.
--   * In the failure case, errorCode() and error() will indicate the reason.
--   * Only used on iOS.
--   * @type {function}
--   */
--  let resultCallback;
--
--  /**
--   * A custom javascript loader to use native side network request.
--   * @type {function(url: string): void}
--   */
--  let customJavaScriptLoader;
--
--  function checkLibReady() {
--    if (lib.isAvailable()) {
--      readyTime = performance.now();
--      libReady = true;
--      invokeReadyCallback();
++
 +  function snapshotInlineBlock(blockEl, inlineNodes) {
 +    if (blockSnapshots.has(blockEl)) {
-       return;
-     }
--    if (checkReadyCount++ > 5) {
--      errorCode = ERROR['TRANSLATION_TIMEOUT'];
--      invokeReadyCallback();
++      return;
++    }
 +    const inlineChildren = new Map();
 +    const texts = new Map();
 +    function saveTexts(root) {
@@ -916,11 +819,27 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    }
 +  }
 +
++  function isBlockedForAttrs(el) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return true;
++    }
++    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' &&
++        SKIP_TAGS.has(el.tagName)) {
++      return true;
++    }
++    if (el.isContentEditable ||
++        el.getAttribute('translate') === 'no' ||
++        el.classList?.contains('notranslate') ||
++        isElementHidden(el)) {
++      return true;
++    }
++    return el.parentElement ? isSkippedElement(el.parentElement) : false;
++  }
++
 +  function collectElementAttrs(el, units) {
-+    if (!el || isSkippedElement(el)) {
-       return;
-     }
--    setTimeout(checkLibReady, 100);
++    if (isBlockedForAttrs(el)) {
++      return;
++    }
 +    for (const attrName of TRANSLATABLE_ATTRS) {
 +      const val = el.getAttribute(attrName);
 +      if (val && !isNonTranslatableText(val)) {
@@ -978,48 +897,23 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    }
 +    for (let c = el.firstChild; c; c = c.nextSibling) {
 +      if (c.nodeType === Node.TEXT_NODE) {
-+        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.nodeValue || '')) {
++        if (!/^[\s|\u00b7\u2022/,\-\u2014\u2013:;]*$/.test(c.nodeValue || '')) {
 +          return false;
 +        }
 +      } else if (c.nodeType === Node.ELEMENT_NODE && c.tagName !== 'A') {
-+        if (!/^[\s|·•/,\-—–·:;]*$/.test(c.textContent || '')) {
++        if (!/^[\s|\u00b7\u2022/,\-\u2014\u2013:;]*$/.test(c.textContent || '')) {
 +          return false;
 +        }
 +      }
 +    }
 +    return true;
-   }
- 
--  function onTranslateProgress(progress, opt_finished, opt_error) {
--    finished = opt_finished;
--    // opt_error can be 'undefined'.
--    if (typeof opt_error === 'boolean' && opt_error) {
--      // TODO(toyoshim): Remove boolean case once a server is updated.
--      errorCode = ERROR['TRANSLATION_ERROR'];
--      // We failed to translate, restore so the page is in a consistent state.
--      lib.restore();
--      invokeResultCallback();
--    } else if (typeof opt_error === 'number' && opt_error !== 0) {
--      errorCode = TRANSLATE_ERROR_TO_ERROR_CODE_MAP[opt_error];
--      lib.restore();
--      invokeResultCallback();
++  }
++
 +  function collectLeafTextUnits(rootEl) {
 +    const leaves = [];
 +    if (!rootEl) {
 +      return leaves;
-     }
--    // Translate works differently depending on the prescence of the native
--    // IntersectionObserver APIs.
--    // If it is available, translate will occur incrementally as the user
--    // scrolls elements into view, and this method will be called continuously
--    // with |opt_finished| always set as true.
--    // On the other hand, if it is unavailable, the entire page will be
--    // translated at once in a piece meal manner, and this method may still be
--    // called several times, though only the last call will have |opt_finished|
--    // set as true.
--    if (finished) {
--      endTime = performance.now();
--      invokeResultCallback();
++    }
 +    const w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
 +    let n;
 +    while ((n = w.nextNode())) {
@@ -1041,14 +935,10 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        original: orig,
 +        trimmed: orig.trim(),
 +      });
-     }
++    }
 +    return leaves;
-   }
- 
--  function invokeReadyCallback() {
--    if (readyCallback) {
--      readyCallback();
--      readyCallback = null;
++  }
++
 +  function collectUnitsFromRoot(root, units) {
 +    if (!root) {
 +      return;
@@ -1061,6 +951,10 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      }
 +
 +      if (node.nodeType === Node.ELEMENT_NODE) {
++        if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA') {
++          collectElementAttrs(node, units);
++          continue;
++        }
 +        if (isSelfSkipped(node)) {
 +          continue;
 +        }
@@ -1164,45 +1058,28 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +          queue.push(c);
 +        }
 +      }
-     }
-   }
- 
--  function invokeResultCallback() {
--    if (resultCallback) {
--      resultCallback();
--      resultCallback = null;
++    }
++  }
++
 +  function preserveWhitespace(original, translated) {
 +    if (typeof translated !== 'string' || !translated.trim()) {
 +      return original;
-     }
++    }
 +    const leading = original.match(/^\s*/)?.[0] || '';
 +    const trailing = original.match(/\s*$/)?.[0] || '';
 +    return leading + translated.trim() + trailing;
-   }
- 
--  window.addEventListener('pagehide', function(event) {
--    if (libReady && event.persisted) {
--      lib.restore();
++  }
++
 +  function stripHallucinatedMicroTags(original, translated) {
 +    if (typeof translated !== 'string') {
 +      return translated;
 +    }
 +    if (/<\/?(?:t|x|b)\d+\s*\/?>/.test(original || '')) {
 +      return translated;
-     }
--  });
++    }
 +    return translated.replace(/<\/?(?:t|x|b)\d+\s*\/?>/g, '');
 +  }
- 
--  // Public API.
--  return {
--    /**
--     * Setter for readyCallback. No op if already set.
--     * @param {function} callback The function to be invoked.
--     */
--    set readyCallback(callback) {
--      if (!readyCallback) {
--        readyCallback = callback;
++
 +  function applyUnitTranslation(unit, translated) {
 +    if (typeof translated !== 'string' || !translated.trim()) {
 +      return;
@@ -1218,8 +1095,7 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    if (unit.kind === 'text') {
 +      if (!unit.node.isConnected) {
 +        return;
-       }
--    },
++      }
 +      const cleanText = stripHallucinatedMicroTags(unit.original, translated);
 +      if (!cleanText || !cleanText.trim()) {
 +        return;
@@ -1287,7 +1163,9 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      }
 +    }
 +  }
-+
+ 
+-// eslint-disable-next-line no-var
+-var cr = cr || {};
 +  function abortInflight() {
 +    if (intersectionObserver) {
 +      intersectionObserver.disconnect();
@@ -1331,8 +1209,14 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    offscreenUnits.clear();
 +    inFlightKeys.clear();
 +    unitWaiters.clear();
++    keyRetries.clear();
++    for (const timer of retryTimers) {
++      clearTimeout(timer);
++    }
++    retryTimers.clear();
 +    activeHighWorkers = 0;
 +    activeBgWorkers = 0;
++    pendingHighRetries = 0;
 +    hasDispatchedFirstBatch = false;
 +    initialBatchDone = false;
 +    if (initialResolve) {
@@ -1348,13 +1232,38 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    activeControllers = [];
 +  }
  
--    /**
--     * Setter for resultCallback. No op if already set.
--     * @param {function} callback The function to be invoked.
--     */
--    set resultCallback(callback) {
--      if (!resultCallback) {
--        resultCallback = callback;
+-/**
+- * An object to provide functions to interact with the Translate library.
+- * @type {object}
+- */
+-cr.googleTranslate = (function() {
+-  /**
+-   * The Translate Element library's instance.
+-   * @type {object}
+-   */
+-  let lib;
+-
+-  /**
+-   * A flag representing if the Translate Element library is initialized.
+-   * @type {boolean}
+-   */
+-  let libReady = false;
+-
+-  /**
+-   * Error definitions for |errorCode|. See chrome/common/translate_errors.h
+-   * to modify the definition.
+-   * @const
+-   */
+-  const ERROR = {
+-    'NONE': 0,
+-    'INITIALIZATION_ERROR': 2,
+-    'UNSUPPORTED_LANGUAGE': 4,
+-    'TRANSLATION_ERROR': 6,
+-    'TRANSLATION_TIMEOUT': 7,
+-    'UNEXPECTED_SCRIPT_ERROR': 8,
+-    'BAD_ORIGIN': 9,
+-    'SCRIPT_LOAD_ERROR': 10,
+-  };
 +  function popNextBatch(queue, keySet, maxItems = MAX_BATCH_ITEMS, maxChars = MAX_BATCH_CHARS) {
 +    const batch = [];
 +    let chars = 0;
@@ -1364,8 +1273,7 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        queue.shift();
 +        keySet.delete(key);
 +        continue;
-       }
--    },
++      }
 +      const len = key.length;
 +      if (batch.length > 0 &&
 +          (batch.length >= maxItems || chars + len > maxChars)) {
@@ -1380,13 +1288,16 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    return batch;
 +  }
  
--    /**
--     * Setter for customJavaScriptLoader. No op if already set.
--     * @param {function(url: string): void} callback The function to be invoked.
--     */
--    set customJavaScriptLoader(callback) {
--      if (!customJavaScriptLoader) {
--        customJavaScriptLoader = callback;
+-  /**
+-   * Error code map from te.dom.DomTranslator.Error to |errorCode|.
+-   * See also go/dom_translator.js in google3.
+-   * @const
+-   */
+-  const TRANSLATE_ERROR_TO_ERROR_CODE_MAP = {
+-    0: ERROR['NONE'],
+-    1: ERROR['TRANSLATION_ERROR'],
+-    2: ERROR['UNSUPPORTED_LANGUAGE'],
+-  };
 +  function notifyKeyTranslated(key, translated) {
 +    translationCache.set(key, translated);
 +    const waiters = unitWaiters.get(key);
@@ -1397,8 +1308,12 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      }
 +    }
 +  }
-+
-+  function parseNDJSONLine(line, texts, onItem) {
+ 
+-  /**
+-   * An error code happened in translate.js and the Translate Element library.
+-   */
+-  let errorCode = ERROR['NONE'];
++  function parseNDJSONLine(line, texts, onItem, onMeta) {
 +    const clean = line.trim();
 +    if (!clean) return false;
 +    try {
@@ -1414,14 +1329,43 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        if (typeof obj.detectedLang === 'string' && obj.detectedLang) {
 +          detectedSourceLang = obj.detectedLang;
 +        }
++        if (obj.partialError && onMeta) {
++          onMeta({ partialError: true });
++        }
 +      }
 +    } catch (_) {}
 +    return false;
 +  }
-+
+ 
+-  /**
+-   * A flag representing if the Translate Element has finished a translation.
+-   * @type {boolean}
+-   */
+-  let finished = false;
++  function parseRetryAfterMs(resp) {
++    const raw = resp?.headers?.get ? resp.headers.get('Retry-After') : '';
++    const secs = Number(raw);
++    if (Number.isFinite(secs) && secs > 0) {
++      return Math.min(8000, Math.max(1000, Math.round(secs * 1000)));
++    }
++    return 1500;
++  }
+ 
+-  /**
+-   * Counts how many times the checkLibReady function is called. The function
+-   * is called in every 100 msec and counted up to 6.
+-   * @type {number}
+-   */
+-  let checkReadyCount = 0;
+-
+-  /**
+-   * Time in msec when this script is injected.
+-   * @type {number}
+-   */
+-  const injectedTime = performance.now();
 +  async function translateBatchTexts(texts, sourceLang, targetLang, gen, onItem) {
 +    if (billingStopReason || gen !== generation) {
-+      return false;
++      return { ok: false, retryable: false, retryAfterMs: 0 };
 +    }
 +    const token = getAuthToken();
 +    if (!token) {
@@ -1429,9 +1373,27 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      errorCode = ERROR['BAD_ORIGIN'];
 +      finished = true;
 +      abortInflight();
-+      return false;
++      return { ok: false, retryable: false, retryAfterMs: 0 };
 +    }
-+
+ 
+-  /**
+-   * Time in msec when the Translate Element library is loaded completely.
+-   * @type {number}
+-   */
+-  let loadedTime = 0.0;
+-
+-  /**
+-   * Time in msec when the Translate Element library is initialized and ready
+-   * for performing translation.
+-   * @type {number}
+-   */
+-  let readyTime = 0.0;
+-
+-  /**
+-   * Time in msec when the Translate Element library starts a translation.
+-   * @type {number}
+-   */
+-  let startTime = 0.0;
 +    const ctrl = new AbortController();
 +    activeControllers.push(ctrl);
 +    try {
@@ -1451,7 +1413,12 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      if (typeof __browseokayTranslateModel === 'string' && __browseokayTranslateModel) {
 +        payload.model = __browseokayTranslateModel;
 +      }
-+
+ 
+-  /**
+-   * Time in msec when the Translate Element library ends a translation.
+-   * @type {number}
+-   */
+-  let endTime = 0.0;
 +      const resp = await fetch(getEndpointUrl(), {
 +        method: 'POST',
 +        headers: {
@@ -1469,32 +1436,38 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +          errorCode = ERROR['BAD_ORIGIN'];
 +          finished = true;
 +          abortInflight();
++          return { ok: false, retryable: false, retryAfterMs: 0 };
 +        } else if (resp.status === 402 && !billingStopReason) {
 +          billingStopReason = 'credits';
 +          errorCode = ERROR['SCRIPT_LOAD_ERROR'];
 +          finished = true;
 +          abortInflight();
++          return { ok: false, retryable: false, retryAfterMs: 0 };
++        } else if (resp.status === 429) {
++          return { ok: false, retryable: true, retryAfterMs: parseRetryAfterMs(resp) };
++        } else if (resp.status === 408 || resp.status >= 500) {
++          return { ok: false, retryable: true, retryAfterMs: 1200 };
 +        }
-+        return false;
-       }
--    },
- 
--    /**
--     * Whether the library is ready.
--     * The translate function should only be called when |libReady| is true.
--     * @type {boolean}
--     */
++        return { ok: false, retryable: false, retryAfterMs: 0 };
++      }
++
 +      const ct = (resp.headers.get('content-type') || '').toLowerCase();
 +      if (ct.includes('application/x-ndjson') && resp.body && typeof resp.body.getReader === 'function') {
 +        const reader = resp.body.getReader();
 +        const decoder = new TextDecoder();
 +        let buffer = '';
 +        let gotAny = false;
++        let partialError = false;
++        const onMeta = (meta) => {
++          if (meta && meta.partialError) {
++            partialError = true;
++          }
++        };
 +        while (true) {
 +          const { value, done } = await reader.read();
 +          if (gen !== generation || billingStopReason) {
 +            try { await reader.cancel(); } catch (_) {}
-+            return false;
++            return { ok: false, retryable: false, retryAfterMs: 0 };
 +          }
 +          if (done) {
 +            buffer += decoder.decode();
@@ -1505,26 +1478,26 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +          while ((nlIdx = buffer.indexOf('\n')) !== -1) {
 +            const line = buffer.slice(0, nlIdx);
 +            buffer = buffer.slice(nlIdx + 1);
-+            if (parseNDJSONLine(line, texts, onItem)) {
++            if (parseNDJSONLine(line, texts, onItem, onMeta)) {
 +              gotAny = true;
 +            }
 +          }
 +        }
 +        if (buffer.trim()) {
-+          if (parseNDJSONLine(buffer, texts, onItem)) {
++          if (parseNDJSONLine(buffer, texts, onItem, onMeta)) {
 +            gotAny = true;
 +          }
 +        }
-+        return gotAny;
++        return { ok: gotAny, retryable: !gotAny || partialError, retryAfterMs: 1000 };
 +      }
 +
 +      const data = await resp.json();
 +      if (gen !== generation) {
-+        return false;
++        return { ok: false, retryable: false, retryAfterMs: 0 };
 +      }
 +      const list = Array.isArray(data?.translations) ? data.translations : null;
 +      if (!list) {
-+        return false;
++        return { ok: false, retryable: true, retryAfterMs: 1000 };
 +      }
 +      if (typeof data.detectedLang === 'string' && data.detectedLang) {
 +        detectedSourceLang = data.detectedLang;
@@ -1537,20 +1510,51 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +          onItem(texts[i], tr);
 +        }
 +      }
-+      return gotAny;
++      return { ok: gotAny, retryable: !gotAny, retryAfterMs: 1000 };
 +    } catch (_) {
-+      return false;
++      const canRetry = !ctrl.signal.aborted && gen === generation && !billingStopReason;
++      return { ok: false, retryable: canRetry, retryAfterMs: 1000 };
 +    } finally {
 +      activeControllers = activeControllers.filter((c) => c !== ctrl);
 +    }
 +  }
 +
 +  let initialSuccessCount = 0;
-+
+ 
+-  /**
+-   * Callback invoked when Translate Element's ready state is known.
+-   * Will only be invoked once to indicate successful or failed initialization.
+-   * In the failure case, errorCode() and error() will indicate the reason.
+-   * Only used on iOS.
+-   * @type {function}
+-   */
+-  let readyCallback;
+-
+-  /**
+-   * Callback invoked when Translate Element's translation result is known.
+-   * Will only be invoked once to indicate successful or failed translation.
+-   * In the failure case, errorCode() and error() will indicate the reason.
+-   * Only used on iOS.
+-   * @type {function}
+-   */
+-  let resultCallback;
+-
+-  /**
+-   * A custom javascript loader to use native side network request.
+-   * @type {function(url: string): void}
+-   */
+-  let customJavaScriptLoader;
+-
+-  function checkLibReady() {
+-    if (lib.isAvailable()) {
+-      readyTime = performance.now();
+-      libReady = true;
+-      invokeReadyCallback();
 +  function maybeFinishInitial() {
 +    if (!initialBatchDone &&
 +        highKeyQueue.length === 0 &&
-+        activeHighWorkers === 0) {
++        activeHighWorkers === 0 &&
++        pendingHighRetries === 0) {
 +      initialBatchDone = true;
 +      if (initialResolve) {
 +        const res = initialResolve;
@@ -1560,10 +1564,43 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    }
 +  }
 +
++  function scheduleKeyRetry(key, priority, gen, baseDelayMs) {
++    const attempt = (keyRetries.get(key) || 0) + 1;
++    keyRetries.set(key, attempt);
++    const delay = Math.min(8000, (baseDelayMs || 1000) * attempt);
++    if (priority === 'high') {
++      pendingHighRetries++;
++    }
++    const timer = setTimeout(() => {
++      retryTimers.delete(timer);
++      if (priority === 'high') {
++        pendingHighRetries = Math.max(0, pendingHighRetries - 1);
++      }
++      if (gen !== generation || billingStopReason || translationCache.has(key) || !unitWaiters.has(key)) {
++        maybeFinishInitial();
++        return;
++      }
++      if (priority === 'high') {
++        if (!highKeySet.has(key)) {
++          highKeySet.add(key);
++          highKeyQueue.push(key);
++        }
++      } else if (!highKeySet.has(key) && !bgKeySet.has(key)) {
++        bgKeySet.add(key);
++        bgKeyQueue.push(key);
++      }
++      pumpScheduler(gen);
++    }, delay);
++    retryTimers.add(timer);
++  }
++
 +  function pumpScheduler(gen) {
 +    if (gen !== generation || billingStopReason) {
-+      return;
-+    }
+       return;
+     }
+-    if (checkReadyCount++ > 5) {
+-      errorCode = ERROR['TRANSLATION_TIMEOUT'];
+-      invokeReadyCallback();
 +
 +    while (activeHighWorkers < MAX_HIGH_CONCURRENCY && highKeyQueue.length > 0) {
 +      const limit = !hasDispatchedFirstBatch ? MAX_FIRST_BATCH_ITEMS : MAX_BATCH_ITEMS;
@@ -1573,17 +1610,26 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      }
 +      hasDispatchedFirstBatch = true;
 +      activeHighWorkers++;
++      let batchResult = { ok: false, retryable: false, retryAfterMs: 0 };
 +      translateBatchTexts(batch, activeSourceLang, activeTargetLang, gen, notifyKeyTranslated)
-+        .then((ok) => {
-+          if (ok && gen === generation) {
++        .then((res) => {
++          batchResult = res || batchResult;
++          if (batchResult.ok && gen === generation) {
 +            initialSuccessCount++;
 +          }
 +        })
 +        .finally(() => {
 +          for (const k of batch) {
 +            inFlightKeys.delete(k);
-+            if (gen === generation && !translationCache.has(k)) {
-+              unitWaiters.delete(k);
++            if (gen === generation && !billingStopReason && !translationCache.has(k)) {
++              const attempts = keyRetries.get(k) || 0;
++              if (unitWaiters.has(k) &&
++                  (batchResult.retryable || batchResult.ok) &&
++                  attempts < MAX_KEY_RETRIES) {
++                scheduleKeyRetry(k, 'high', gen, batchResult.retryAfterMs);
++              } else {
++                unitWaiters.delete(k);
++              }
 +            }
 +          }
 +          if (gen === generation) {
@@ -1606,12 +1652,23 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        break;
 +      }
 +      activeBgWorkers++;
++      let batchResult = { ok: false, retryable: false, retryAfterMs: 0 };
 +      translateBatchTexts(batch, activeSourceLang, activeTargetLang, gen, notifyKeyTranslated)
++        .then((res) => {
++          batchResult = res || batchResult;
++        })
 +        .finally(() => {
 +          for (const k of batch) {
 +            inFlightKeys.delete(k);
-+            if (gen === generation && !translationCache.has(k)) {
-+              unitWaiters.delete(k);
++            if (gen === generation && !billingStopReason && !translationCache.has(k)) {
++              const attempts = keyRetries.get(k) || 0;
++              if (unitWaiters.has(k) &&
++                  (batchResult.retryable || batchResult.ok) &&
++                  attempts < MAX_KEY_RETRIES) {
++                scheduleKeyRetry(k, 'bg', gen, batchResult.retryAfterMs);
++              } else {
++                unitWaiters.delete(k);
++              }
 +            }
 +          }
 +          if (gen === generation) {
@@ -1747,8 +1804,9 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +
 +  function promoteViewportUnitsFromOffscreen(gen) {
 +    if (gen !== generation || billingStopReason || offscreenUnits.size === 0) {
-+      return;
-+    }
+       return;
+     }
+-    setTimeout(checkLibReady, 100);
 +    const bottomMargin = getViewportBottomMarginPx();
 +    const promoted = [];
 +    for (const unit of Array.from(offscreenUnits)) {
@@ -1772,15 +1830,40 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    if (promoted.length > 0) {
 +      enqueueUnits(promoted, 'high', gen);
 +    }
-+  }
-+
+   }
+ 
+-  function onTranslateProgress(progress, opt_finished, opt_error) {
+-    finished = opt_finished;
+-    // opt_error can be 'undefined'.
+-    if (typeof opt_error === 'boolean' && opt_error) {
+-      // TODO(toyoshim): Remove boolean case once a server is updated.
+-      errorCode = ERROR['TRANSLATION_ERROR'];
+-      // We failed to translate, restore so the page is in a consistent state.
+-      lib.restore();
+-      invokeResultCallback();
+-    } else if (typeof opt_error === 'number' && opt_error !== 0) {
+-      errorCode = TRANSLATE_ERROR_TO_ERROR_CODE_MAP[opt_error];
+-      lib.restore();
+-      invokeResultCallback();
 +  function scheduleBackgroundPrefetch(gen, delayMs = 20) {
 +    if (gen !== generation || billingStopReason || (!hasDispatchedFirstBatch && !initialBatchDone)) {
 +      return;
-+    }
+     }
+-    // Translate works differently depending on the prescence of the native
+-    // IntersectionObserver APIs.
+-    // If it is available, translate will occur incrementally as the user
+-    // scrolls elements into view, and this method will be called continuously
+-    // with |opt_finished| always set as true.
+-    // On the other hand, if it is unavailable, the entire page will be
+-    // translated at once in a piece meal manner, and this method may still be
+-    // called several times, though only the last call will have |opt_finished|
+-    // set as true.
+-    if (finished) {
+-      endTime = performance.now();
+-      invokeResultCallback();
 +    if (bgPrefetchTimer !== null || offscreenUnits.size === 0) {
 +      return;
-+    }
+     }
 +    bgPrefetchTimer = setTimeout(() => {
 +      bgPrefetchTimer = null;
 +      if (gen !== generation || billingStopReason || offscreenUnits.size === 0) {
@@ -1824,12 +1907,16 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        enqueueUnits(picked, 'bg', gen);
 +      }
 +    }, delayMs);
-+  }
-+
+   }
+ 
+-  function invokeReadyCallback() {
+-    if (readyCallback) {
+-      readyCallback();
+-      readyCallback = null;
 +  function ensureScrollListener(gen) {
 +    if (scrollListener) {
 +      return;
-+    }
+     }
 +    scrollListener = () => {
 +      if (gen !== generation || billingStopReason) {
 +        return;
@@ -1847,12 +1934,16 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      }, SCROLL_THROTTLE_MS);
 +    };
 +    window.addEventListener('scroll', scrollListener, { passive: true });
-+  }
-+
+   }
+ 
+-  function invokeResultCallback() {
+-    if (resultCallback) {
+-      resultCallback();
+-      resultCallback = null;
 +  function scheduleLazyFlush(gen) {
 +    if (lazyTimer !== null || gen !== generation) {
 +      return;
-+    }
+     }
 +    lazyTimer = setTimeout(() => {
 +      lazyTimer = null;
 +      if (gen !== generation || billingStopReason) {
@@ -1865,8 +1956,11 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        enqueueUnits(batch, 'high', gen);
 +      }
 +    }, LAZY_DEBOUNCE_MS);
-+  }
-+
+   }
+ 
+-  window.addEventListener('pagehide', function(event) {
+-    if (libReady && event.persisted) {
+-      lib.restore();
 +  function observeOffscreenUnit(unit, gen) {
 +    const target = unit.anchorEl || unit.el;
 +    if (!target || target.nodeType !== Node.ELEMENT_NODE) {
@@ -1896,7 +1990,8 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +          scheduleLazyFlush(gen);
 +        }
 +      }, { rootMargin: `${VIEWPORT_TOP_MARGIN_PX}px 0px ${bottomMargin}px 0px` });
-+    }
+     }
+-  });
 +    let bucket = observerUnitMap.get(target);
 +    if (!bucket) {
 +      bucket = [];
@@ -1906,19 +2001,65 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    bucket.push(unit);
 +    return true;
 +  }
-+
+ 
+-  // Public API.
+-  return {
+-    /**
+-     * Setter for readyCallback. No op if already set.
+-     * @param {function} callback The function to be invoked.
+-     */
+-    set readyCallback(callback) {
+-      if (!readyCallback) {
+-        readyCallback = callback;
++  function pruneDisconnectedOriginals() {
++    const total = textOriginals.size + attrOriginals.size + blockSnapshots.size;
++    if (total <= 500) {
++      return;
++    }
++    const now = performance.now();
++    if (now - lastPruneTime < 10000) {
++      return;
++    }
++    lastPruneTime = now;
++    for (const n of textOriginals.keys()) {
++      if (!n.isConnected) {
++        textOriginals.delete(n);
+       }
+-    },
++    }
++    for (const el of attrOriginals.keys()) {
++      if (!el.isConnected) {
++        attrOriginals.delete(el);
++      }
++    }
++    for (const blockEl of blockSnapshots.keys()) {
++      if (!blockEl.isConnected) {
++        blockSnapshots.delete(blockEl);
++      }
++    }
++  }
+ 
+-    /**
+-     * Setter for resultCallback. No op if already set.
+-     * @param {function} callback The function to be invoked.
+-     */
+-    set resultCallback(callback) {
+-      if (!resultCallback) {
+-        resultCallback = callback;
 +  function flushMutationQueue(gen) {
 +    if (gen !== generation || billingStopReason) {
 +      pendingMutationRoots.clear();
 +      return;
 +    }
++    pruneDisconnectedOriginals();
 +    const roots = Array.from(pendingMutationRoots);
 +    pendingMutationRoots.clear();
 +    const collected = [];
 +    for (const root of roots) {
 +      if (root.isConnected || root === document.body) {
 +        collectUnitsFromRoot(root, collected);
-+      }
+       }
+-    },
 +    }
 +    if (collected.length === 0) {
 +      return;
@@ -1943,7 +2084,14 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      scheduleBackgroundPrefetch(gen, 80);
 +    }
 +  }
-+
+ 
+-    /**
+-     * Setter for customJavaScriptLoader. No op if already set.
+-     * @param {function(url: string): void} callback The function to be invoked.
+-     */
+-    set customJavaScriptLoader(callback) {
+-      if (!customJavaScriptLoader) {
+-        customJavaScriptLoader = callback;
 +  function ensureMutationObserver(root) {
 +    if (!root || observedRoots.has(root)) {
 +      return;
@@ -1953,7 +2101,8 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    const obs = new MutationObserver((mutations) => {
 +      if (isApplyingDom || gen !== generation || billingStopReason) {
 +        return;
-+      }
+       }
+-    },
 +      for (const m of mutations) {
 +        if (m.type === 'characterData') {
 +          const t = m.target;
@@ -1987,7 +2136,12 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +    obs.observe(root, { childList: true, subtree: true, characterData: true });
 +    observers.push(obs);
 +  }
-+
+ 
+-    /**
+-     * Whether the library is ready.
+-     * The translate function should only be called when |libReady| is true.
+-     * @type {boolean}
+-     */
 +  return {
      get libReady() {
 -      return libReady;
@@ -2110,10 +2264,7 @@ index 71381eaec140b..50b1f0f03ea17 100644
 -      }
 -      return true;
 -    },
-+      initialSuccessCount = 0;
-+      initialBatchDone = false;
-+      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
- 
+-
 -    /**
 -     * Reverts the page contents to its original value, effectively reverting
 -     * any performed translation.  Does nothing if the page was not translated.
@@ -2121,7 +2272,10 @@ index 71381eaec140b..50b1f0f03ea17 100644
 -    revert() {
 -      lib.restore();
 -    },
--
++      initialSuccessCount = 0;
++      initialBatchDone = false;
++      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
+ 
 -    /**
 -     * Called when an error is caught while executing script fetched in
 -     * translate_script.cc.
@@ -2265,7 +2419,7 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +        scheduleBackgroundPrefetch(gen, 20);
 +      });
 +      return true;
-     },
++    },
 +
 +    revert() {
 +      generation++;
@@ -2274,14 +2428,22 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +
 +      withApplyingDom(() => {
 +        for (const [blockEl, snap] of blockSnapshots.entries()) {
-+          for (const [textNode, origVal] of snap.texts.entries()) {
-+            textNode.nodeValue = origVal;
-+            appliedText.delete(textNode);
-+          }
-+          for (const [inlineEl, origKids] of snap.inlineChildren.entries()) {
-+            inlineEl.replaceChildren(...origKids);
-+          }
-+          blockEl.replaceChildren(...snap.children);
++          try {
++            for (const [textNode, origVal] of snap.texts.entries()) {
++              if (textNode.isConnected) {
++                textNode.nodeValue = origVal;
++              }
++              appliedText.delete(textNode);
++            }
++            for (const [inlineEl, origKids] of snap.inlineChildren.entries()) {
++              if (inlineEl.isConnected) {
++                inlineEl.replaceChildren(...origKids);
++              }
++            }
++            if (blockEl.isConnected) {
++              blockEl.replaceChildren(...snap.children);
++            }
++          } catch (_) {}
 +          appliedBlockText.delete(blockEl);
 +        }
 +        blockSnapshots.clear();
@@ -2317,7 +2479,7 @@ index 71381eaec140b..50b1f0f03ea17 100644
 +      translationCache.clear();
 +      finished = false;
 +      errorCode = ERROR['NONE'];
-+    },
+     },
 +
 +    onTranslateElementError() {
 +      errorCode = ERROR['UNEXPECTED_SCRIPT_ERROR'];

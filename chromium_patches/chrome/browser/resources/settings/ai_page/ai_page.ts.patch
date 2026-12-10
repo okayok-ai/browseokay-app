@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.ts b/chrome/browser/resources/settings/ai_page/ai_page.ts
-index 3d1d0e1ce1caa..175fa857fd930 100644
+index 3d1d0e1ce1caa..1238baacdcc96 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.ts
 @@ -2,6 +2,7 @@
@@ -10,7 +10,7 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
  import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
  import '../controls/settings_toggle_button.js';
  import '../icons.html.js';
-@@ -16,9 +17,35 @@ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
+@@ -16,9 +17,52 @@ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
  import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
  import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
  import {assert, assertNotReached} from 'chrome://resources/js/assert.js';
@@ -18,6 +18,13 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
  import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
  import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  
++interface BrowseokayAiPricing {
++  unit?: string;
++  inputCreditsPerMTok?: number;
++  outputCreditsPerMTok?: number;
++  creditsPerMinute?: number;
++}
++
 +interface BrowseokayAiModel {
 +  id: string;
 +  capability: string;
@@ -27,6 +34,8 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
 +  description?: string;
 +  creditsCost: number;
 +  default?: boolean;
++  pricing?: BrowseokayAiPricing;
++  sizeBytes?: number;
 +}
 +
 +interface BrowseokayLocalModelStatus {
@@ -36,37 +45,55 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
 +  path: string;
 +}
 +
++interface BrowseokayAccountInfo {
++  signedIn: boolean;
++  name?: string;
++  email?: string;
++  plan?: string;
++}
++
 +interface BrowseokayAiState {
 +  offline: boolean;
 +  models: BrowseokayAiModel[];
 +  selected: Record<string, string>;
 +  localModel: BrowseokayLocalModelStatus;
++  account?: BrowseokayAccountInfo;
 +}
 +
  import type {SettingsToggleButtonElement} from '../controls/settings_toggle_button.js';
  import {loadTimeData} from '../i18n_setup.js';
  import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
-@@ -63,6 +90,9 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -63,6 +107,10 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
        showGoogleSearchAiModeWorkspaceControl_: {type: Boolean},
        showDictationControl_: {type: Boolean},
        historySearchPref_: {type: Object},
 +      aiState_: {type: Object},
 +      localActionBusy_: {type: Boolean},
 +      statusBanner_: {type: String},
++      statusKind_: {type: String},
        // <if expr="_google_chrome">
        showOnDeviceAiSettings_: {type: Boolean},
        onDeviceAiPref_: {type: Object},
-@@ -90,6 +120,9 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -90,6 +138,10 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
        loadTimeData.getBoolean('showGoogleSearchAiModeWorkspaceControl');
    protected accessor showDictationControl_: boolean =
        loadTimeData.getBoolean('showDictationControl');
 +  protected accessor aiState_: BrowseokayAiState|null = null;
 +  protected accessor localActionBusy_: boolean = false;
 +  protected accessor statusBanner_: string = '';
++  protected accessor statusKind_: 'info'|'success'|'error' = 'info';
    // <if expr="_google_chrome">
    protected accessor showOnDeviceAiSettings_: boolean =
        loadTimeData.getBoolean('showOnDeviceAiSettings');
-@@ -114,6 +147,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -102,6 +154,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+   // </if>
+ 
+   private shouldRecordMetrics_: boolean = true;
++  private statusTimer_: number|null = null;
+   private metricsBrowserProxy_: MetricsBrowserProxy =
+       MetricsBrowserProxyImpl.getInstance();
+   // <if expr="_google_chrome">
+@@ -114,6 +167,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
      this.mirrorPref(
          SettingsAiPageFeaturePrefName.HISTORY_SEARCH, 'historySearchPref_');
      this.maybeLogVisibilityMetrics_();
@@ -74,22 +101,81 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
      // <if expr="_google_chrome">
      const setOnDeviceAiPref = (onDeviceAiEnabled: OnDeviceAiEnabled) =>
          this.setOnDeviceAiPref_(onDeviceAiEnabled);
-@@ -389,6 +423,115 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -122,6 +176,14 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+     // </if>
+   }
+ 
++  override disconnectedCallback() {
++    super.disconnectedCallback();
++    if (this.statusTimer_ !== null) {
++      window.clearTimeout(this.statusTimer_);
++      this.statusTimer_ = null;
++    }
++  }
++
+   private maybeLogVisibilityMetrics_() {
+     // Only record metrics when the user first navigates to the main AI page.
+     if (!this.shouldRecordMetrics_ ||
+@@ -389,6 +451,288 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
          `Failed to find associated control for child '${childViewId}'`);
      return control;
    }
++
++  private setStatusBanner_(
++      message: string, kind: 'info'|'success'|'error' = 'info',
++      autoDismissMs: number = 0) {
++    if (this.statusTimer_ !== null) {
++      window.clearTimeout(this.statusTimer_);
++      this.statusTimer_ = null;
++    }
++    this.statusBanner_ = message;
++    this.statusKind_ = kind;
++    if (autoDismissMs > 0 && message) {
++      this.statusTimer_ = window.setTimeout(() => {
++        this.statusBanner_ = '';
++        this.statusTimer_ = null;
++      }, autoDismissMs);
++    }
++  }
 +
 +  protected async refreshBrowseokayAiState_() {
 +    try {
 +      const state =
 +          await sendWithPromise<BrowseokayAiState>('getBrowseokayAiState');
 +      this.aiState_ = state;
-+      this.statusBanner_ = state.offline ?
-+          '当前无法连接 api.browseokay.okayok.ai，已显示本地离线可用模型。' :
-+          '';
++      if (state.offline) {
++        this.setStatusBanner_(
++            '当前无法连接 api.browseokay.okayok.ai，已显示本地离线可用模型。',
++            'info');
++      } else {
++        this.setStatusBanner_('');
++      }
 +    } catch (_) {
-+      this.statusBanner_ = '加载 Browseokay AI 模型目录失败。';
++      this.setStatusBanner_('加载 Browseokay AI 模型目录失败。', 'error');
 +    }
++  }
++
++  protected getAccountTitle_(): string {
++    const acc = this.aiState_?.account;
++    if (acc?.signedIn) {
++      return `已登录 · ${acc.name || acc.email || 'Browseokay 账号'}`;
++    }
++    return '未登录 Browseokay 账号';
++  }
++
++  protected getAccountSublabel_(): string {
++    if (this.aiState_?.account?.signedIn) {
++      return '云端模型按实际用量扣除积分，端侧离线模型免费使用';
++    }
++    return '登录后可使用云端语音识别、网页翻译与 AI 侧边栏，或直接使用免费离线模型';
++  }
++
++  protected getAccountPlanLabel_(): string {
++    const acc = this.aiState_?.account;
++    if (!acc?.signedIn || !acc.plan) {
++      return '';
++    }
++    return acc.plan.trim().toUpperCase();
 +  }
 +
 +  protected getModelsFor_(capability: string): BrowseokayAiModel[] {
@@ -110,28 +196,140 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
 +    return v;
 +  }
 +
-+  protected formatModelOption_(m: BrowseokayAiModel): string {
-+    if (m.runtime === 'local') {
-+      return `本地模型 · ${m.name}（免费离线）`;
++  protected getDefaultModelFor_(capability: string): BrowseokayAiModel|undefined {
++    const models = this.getModelsFor_(capability);
++    return models.find(m => m.default) || models[0];
++  }
++
++  protected getDefaultOptionLabel_(capability: string): string {
++    const def = this.getDefaultModelFor_(capability);
++    return def ? `默认推荐（${def.name}）` : '跟随服务端默认';
++  }
++
++  protected getEffectiveModel_(capability: string): BrowseokayAiModel|undefined {
++    const models = this.getModelsFor_(capability);
++    if (models.length === 0) {
++      return undefined;
 +    }
-+    const costLabel =
-+        m.creditsCost > 0 ? `（${m.creditsCost} 积分/次）` : '';
-+    return `云端模型 · ${m.name}${costLabel}`;
++    const selectedId = this.getSelectedModel_(capability);
++    if (!selectedId) {
++      return this.getDefaultModelFor_(capability);
++    }
++    return models.find(m => m.id === selectedId) ||
++        this.getDefaultModelFor_(capability);
++  }
++
++  protected formatModelOption_(m: BrowseokayAiModel): string {
++    return m.runtime === 'local' ? `离线 · ${m.name}` : `云端 · ${m.name}`;
++  }
++
++  private formatCreditNum_(n?: number): string {
++    if (n === undefined || n === null || Number.isNaN(n)) {
++      return '0';
++    }
++    if (Number.isInteger(n)) {
++      return String(n);
++    }
++    return n.toFixed(2).replace(/\.?0+$/, '');
++  }
++
++  protected formatModelPricing_(m: BrowseokayAiModel|undefined): string {
++    if (!m) {
++      return '';
++    }
++    if (m.runtime === 'local') {
++      return '免费离线';
++    }
++    const p = m.pricing;
++    if (p?.unit === 'second' && p.creditsPerMinute) {
++      return `约 ${this.formatCreditNum_(p.creditsPerMinute)} 积分/分钟`;
++    }
++    if (p?.unit === 'token' &&
++        (p.inputCreditsPerMTok || p.outputCreditsPerMTok)) {
++      return `输入 ${this.formatCreditNum_(p.inputCreditsPerMTok)} / 输出 ${
++          this.formatCreditNum_(p.outputCreditsPerMTok)} 积分 / 百万 tokens`;
++    }
++    if (m.creditsCost > 0) {
++      return `${m.creditsCost} 积分/次`;
++    }
++    return '';
++  }
++
++  protected getLocalBadgeText_(): string {
++    const lm = this.aiState_?.localModel;
++    if (lm?.installed) {
++      return '已就绪';
++    }
++    if (lm && lm.filesPresent > 0) {
++      return '待补全';
++    }
++    return '未下载';
++  }
++
++  protected getLocalBadgeClass_(): string {
++    const lm = this.aiState_?.localModel;
++    if (lm?.installed) {
++      return 'is-ready';
++    }
++    if (lm && lm.filesPresent > 0) {
++      return 'is-partial';
++    }
++    return 'is-missing';
++  }
++
++  protected isLocalModelInstalled_(): boolean {
++    return !!this.aiState_?.localModel?.installed;
++  }
++
++  protected hasEffectiveModel_(capability: string): boolean {
++    return !!this.getEffectiveModel_(capability);
++  }
++
++  protected getEffectiveModelRuntimeClass_(capability: string): string {
++    const m = this.getEffectiveModel_(capability);
++    return m?.runtime === 'local' ? 'is-local' : 'is-cloud';
++  }
++
++  protected getEffectiveModelRuntimeLabel_(capability: string): string {
++    const m = this.getEffectiveModel_(capability);
++    return m?.runtime === 'local' ? '离线免费' : '云端按量';
++  }
++
++  protected getEffectiveModelPriceLabel_(capability: string): string {
++    const m = this.getEffectiveModel_(capability);
++    if (!m || m.runtime === 'local') {
++      return '';
++    }
++    return this.formatModelPricing_(m);
++  }
++
++  protected getEffectiveModelDescription_(capability: string): string {
++    return this.getEffectiveModel_(capability)?.description || '';
++  }
++
++  protected getStatusBannerClass_(): string {
++    if (this.statusKind_ === 'success') {
++      return 'is-success';
++    }
++    if (this.statusKind_ === 'error') {
++      return 'is-error';
++    }
++    return '';
 +  }
 +
 +  protected getLocalModelSublabel_(): string {
 +    const lm = this.aiState_?.localModel;
 +    if (!lm) {
-+      return '正在检查本地模型状态…';
++      return 'SenseVoice-Small (INT8) + Silero VAD · 正在检查本地状态…';
 +    }
 +    const mb = (lm.totalBytes / (1024 * 1024)).toFixed(1);
 +    if (lm.installed) {
-+      return `已就绪 · ${mb} MB（3/3 文件已通过 SHA-256 校验）`;
++      return `SenseVoice-Small (INT8) + Silero VAD · ${mb} MB · SHA-256 已校验`;
 +    }
 +    if (lm.filesPresent > 0) {
-+      return `部分文件存在（${lm.filesPresent}/3 · ${mb} MB），点击下载补全并校验`;
++      return `SenseVoice-Small (INT8) + Silero VAD · 部分文件存在（${lm.filesPresent}/3 · ${mb} MB）`;
 +    }
-+    return '尚未下载（约 229 MB，开启实时字幕或语音搜索时会自动下载，也可在此预下载）';
++    return 'SenseVoice-Small (INT8) + Silero VAD · 约 229 MB，免费离线运行';
 +  }
 +
 +  private async saveModelSelection_(capability: string, event: Event) {
@@ -145,9 +343,9 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
 +          selected: {...this.aiState_.selected, [capability]: value},
 +        };
 +      }
-+      this.statusBanner_ = '模型设置已保存。';
++      this.setStatusBanner_('已保存设置', 'success', 2500);
 +    } catch (_) {
-+      this.statusBanner_ = '保存模型设置失败。';
++      this.setStatusBanner_('保存模型设置失败。', 'error');
 +    }
 +  }
 +
@@ -163,12 +361,29 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
 +    this.saveModelSelection_('chat', e);
 +  }
 +
++  protected onVisionModelChange_(e: Event) {
++    this.saveModelSelection_('vision', e);
++  }
++
++  protected onOpenCreditsClick_() {
++    chrome.send(
++        'openBrowseokayAiUrl',
++        ['https://browseokay.okayok.ai/settings/credits']);
++  }
++
++  protected onCaptionsRowClick_() {
++    if (routes.CAPTIONS) {
++      Router.getInstance().navigateTo(routes.CAPTIONS);
++    }
++  }
++
 +  protected async onDownloadLocalModelClick_() {
 +    this.localActionBusy_ = true;
 +    try {
 +      await sendWithPromise('downloadLocalAsrModel');
-+      this.statusBanner_ =
-+          '已启动本地 SenseVoice-Small (INT8) 下载与 SHA-256 校验，稍后重新进入此页查看就绪状态。';
++      this.setStatusBanner_(
++          '已启动本地 SenseVoice-Small (INT8) 下载与 SHA-256 校验，稍后刷新即可查看状态。',
++          'success', 4000);
 +    } finally {
 +      this.localActionBusy_ = false;
 +    }
@@ -182,7 +397,7 @@ index 3d1d0e1ce1caa..175fa857fd930 100644
 +      if (this.aiState_) {
 +        this.aiState_ = {...this.aiState_, localModel};
 +      }
-+      this.statusBanner_ = '本地语音模型缓存已清理。';
++      this.setStatusBanner_('本地语音模型缓存已清理。', 'success', 2500);
 +    } finally {
 +      this.localActionBusy_ = false;
 +    }

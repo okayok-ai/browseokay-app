@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.css b/chrome/browser/resources/settings/ai_page/ai_page.css
-index 44b548712d647..431d931646e36 100644
+index 44b548712d647..d6287c1b1ddff 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.css
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.css
-@@ -5,11 +5,33 @@
+@@ -5,11 +5,154 @@
  /* #css_wrapper_metadata_start
   * #type=style-lit
   * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
@@ -17,10 +17,88 @@ index 44b548712d647..431d931646e36 100644
    padding-bottom: 24px;
  }
 +
++.bo-ai-row,
++.bo-ai-account-row {
++  gap: 20px;
++  padding-top: 14px;
++  padding-bottom: 14px;
++  align-items: center;
++}
++
++.settings-box .start.bo-ai-row-info,
++.bo-ai-row-info {
++  min-width: 0;
++  flex: 1;
++  display: flex;
++  flex-direction: column;
++  align-items: flex-start;
++  text-align: start;
++  gap: 3px;
++}
++
++.bo-ai-title-line {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  flex-wrap: wrap;
++}
++
 +.bo-ai-select {
-+  width: 340px;
-+  max-width: 380px;
++  width: 260px;
++  max-width: 260px;
 +  flex-shrink: 0;
++}
++
++.bo-ai-meta {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 6px;
++  margin-top: 4px;
++  font-size: 12px;
++  color: var(--cr-secondary-text-color);
++  line-height: 1.4;
++}
++
++.bo-ai-desc {
++  font-size: 12px;
++  color: var(--cr-secondary-text-color);
++  line-height: 1.4;
++  opacity: 0.9;
++}
++
++.bo-ai-pill {
++  display: inline-flex;
++  align-items: center;
++  padding: 1px 8px;
++  border-radius: 999px;
++  font-size: 11px;
++  font-weight: 500;
++  line-height: 18px;
++  background: var(--cr-hover-background-color, rgba(0, 0, 0, 0.06));
++  color: var(--cr-secondary-text-color);
++}
++
++.bo-ai-pill.is-local,
++.bo-ai-pill.is-ready {
++  background: rgba(24, 128, 56, 0.12);
++  color: #137333;
++}
++
++.bo-ai-pill.is-cloud,
++.bo-ai-pill.is-plan {
++  background: rgba(26, 115, 232, 0.12);
++  color: #1967d2;
++}
++
++.bo-ai-pill.is-partial {
++  background: rgba(227, 116, 0, 0.14);
++  color: #b06000;
++}
++
++.bo-ai-pill.is-missing {
++  background: rgba(95, 99, 104, 0.12);
++  color: var(--cr-secondary-text-color);
 +}
 +
 +.bo-ai-actions {
@@ -36,4 +114,47 @@ index 44b548712d647..431d931646e36 100644
 +  font-size: 12px;
 +  color: var(--cr-secondary-text-color);
 +  border-top: var(--cr-separator-line);
++}
++
++.bo-ai-banner.is-success {
++  color: #137333;
++  background: rgba(24, 128, 56, 0.06);
++}
++
++.bo-ai-banner.is-error {
++  color: #c5221f;
++  background: rgba(217, 48, 37, 0.06);
++}
++
++@media (prefers-color-scheme: dark) {
++  .bo-ai-pill.is-local,
++  .bo-ai-pill.is-ready {
++    background: rgba(129, 201, 149, 0.16);
++    color: #81c995;
++  }
++
++  .bo-ai-pill.is-cloud,
++  .bo-ai-pill.is-plan {
++    background: rgba(138, 180, 248, 0.16);
++    color: #8ab4f8;
++  }
++
++  .bo-ai-pill.is-partial {
++    background: rgba(253, 214, 99, 0.16);
++    color: #fdd663;
++  }
++
++  .bo-ai-pill.is-missing {
++    background: rgba(232, 234, 237, 0.12);
++  }
++
++  .bo-ai-banner.is-success {
++    color: #81c995;
++    background: rgba(129, 201, 149, 0.08);
++  }
++
++  .bo-ai-banner.is-error {
++    color: #f28b82;
++    background: rgba(242, 139, 130, 0.08);
++  }
 +}

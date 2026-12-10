@@ -1,18 +1,48 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.html.ts b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
-index 26ea2c60e8c18..771b1dec62b44 100644
+index 26ea2c60e8c18..3ab1897bbccc8 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.html.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
-@@ -11,6 +11,85 @@ export function getHtml(this: SettingsAiPageElement) {
+@@ -11,6 +11,161 @@ export function getHtml(this: SettingsAiPageElement) {
  <!-- TODO(crbug.com/362225975): Remove V2 suffixes. -->
  <settings-section page-title="$i18n{aiPageTitle}">
    <div>
-+    <div class="settings-box first">
-+      <div class="start">
-+        <div>语音识别模型（实时字幕 / 语音搜索）</div>
-+        <div class="secondary">严格按所选模型执行，不会在云端与本地间静默回退</div>
++    <div class="settings-box first bo-ai-account-row">
++      <div class="start bo-ai-row-info">
++        <div class="bo-ai-title-line">
++          <span>${this.getAccountTitle_()}</span>
++          ${this.getAccountPlanLabel_() ? html`
++            <span class="bo-ai-pill is-plan">${this.getAccountPlanLabel_()}</span>
++          ` : ''}
++        </div>
++        <div class="secondary">${this.getAccountSublabel_()}</div>
++      </div>
++      <div class="bo-ai-actions">
++        <cr-button @click="${this.onOpenCreditsClick_}">
++          管理积分与用量
++        </cr-button>
++      </div>
++    </div>
++
++    <div class="settings-box bo-ai-row">
++      <div class="start bo-ai-row-info">
++        <div class="bo-ai-title-line">语音识别</div>
++        <div class="secondary">用于实时字幕与语音搜索，严格按所选引擎执行</div>
++        ${this.hasEffectiveModel_('asr') ? html`
++          <div class="bo-ai-meta">
++            <span class="bo-ai-pill ${this.getEffectiveModelRuntimeClass_('asr')}">
++              ${this.getEffectiveModelRuntimeLabel_('asr')}
++            </span>
++            ${this.getEffectiveModelPriceLabel_('asr') ? html`
++              <span>${this.getEffectiveModelPriceLabel_('asr')}</span>
++            ` : ''}
++          </div>
++          ${this.getEffectiveModelDescription_('asr') ? html`
++            <div class="bo-ai-desc">${this.getEffectiveModelDescription_('asr')}</div>
++          ` : ''}
++        ` : ''}
 +      </div>
 +      <select id="asrModelSelect" class="md-select bo-ai-select"
-+          aria-label="语音识别模型"
++          aria-label="语音识别"
 +          @change="${this.onAsrModelChange_}">
 +        ${this.getModelsFor_('asr').map(m => html`
 +          <option value="${m.id}"
@@ -23,16 +53,29 @@ index 26ea2c60e8c18..771b1dec62b44 100644
 +      </select>
 +    </div>
 +
-+    <div class="settings-box">
-+      <div class="start">
-+        <div>网页翻译模型</div>
-+        <div class="secondary">用于地址栏翻译与右键翻译网页</div>
++    <div class="settings-box bo-ai-row">
++      <div class="start bo-ai-row-info">
++        <div class="bo-ai-title-line">网页与字幕翻译</div>
++        <div class="secondary">用于网页整页翻译与实时字幕翻译</div>
++        ${this.hasEffectiveModel_('translate') ? html`
++          <div class="bo-ai-meta">
++            <span class="bo-ai-pill ${this.getEffectiveModelRuntimeClass_('translate')}">
++              ${this.getEffectiveModelRuntimeLabel_('translate')}
++            </span>
++            ${this.getEffectiveModelPriceLabel_('translate') ? html`
++              <span>${this.getEffectiveModelPriceLabel_('translate')}</span>
++            ` : ''}
++          </div>
++          ${this.getEffectiveModelDescription_('translate') ? html`
++            <div class="bo-ai-desc">${this.getEffectiveModelDescription_('translate')}</div>
++          ` : ''}
++        ` : ''}
 +      </div>
 +      <select id="translateModelSelect" class="md-select bo-ai-select"
-+          aria-label="网页翻译模型"
++          aria-label="网页与字幕翻译"
 +          @change="${this.onTranslateModelChange_}">
 +        <option value="" ?selected="${this.getSelectedModel_('translate') === ''}">
-+          跟随服务端默认模型
++          ${this.getDefaultOptionLabel_('translate')}
 +        </option>
 +        ${this.getModelsFor_('translate').map(m => html`
 +          <option value="${m.id}"
@@ -43,16 +86,29 @@ index 26ea2c60e8c18..771b1dec62b44 100644
 +      </select>
 +    </div>
 +
-+    <div class="settings-box">
-+      <div class="start">
-+        <div>AI 侧边栏对话模型</div>
-+        <div class="secondary">用于右侧 DeepSeek Harness AI 侧边栏（/v1/chat/completions）</div>
++    <div class="settings-box bo-ai-row">
++      <div class="start bo-ai-row-info">
++        <div class="bo-ai-title-line">AI 侧边栏对话</div>
++        <div class="secondary">用于右侧 AI 侧边栏问答与任务执行</div>
++        ${this.hasEffectiveModel_('chat') ? html`
++          <div class="bo-ai-meta">
++            <span class="bo-ai-pill ${this.getEffectiveModelRuntimeClass_('chat')}">
++              ${this.getEffectiveModelRuntimeLabel_('chat')}
++            </span>
++            ${this.getEffectiveModelPriceLabel_('chat') ? html`
++              <span>${this.getEffectiveModelPriceLabel_('chat')}</span>
++            ` : ''}
++          </div>
++          ${this.getEffectiveModelDescription_('chat') ? html`
++            <div class="bo-ai-desc">${this.getEffectiveModelDescription_('chat')}</div>
++          ` : ''}
++        ` : ''}
 +      </div>
 +      <select id="chatModelSelect" class="md-select bo-ai-select"
-+          aria-label="AI 侧边栏对话模型"
++          aria-label="AI 侧边栏对话"
 +          @change="${this.onChatModelChange_}">
 +        <option value="" ?selected="${this.getSelectedModel_('chat') === ''}">
-+          跟随服务端默认模型（DeepSeek-V4.1-Flash）
++          ${this.getDefaultOptionLabel_('chat')}
 +        </option>
 +        ${this.getModelsFor_('chat').map(m => html`
 +          <option value="${m.id}"
@@ -63,38 +119,98 @@ index 26ea2c60e8c18..771b1dec62b44 100644
 +      </select>
 +    </div>
 +
-+    <div class="settings-box">
-+      <div class="start">
-+        <div>本地语音模型缓存（SenseVoice-Small INT8 + Silero VAD）</div>
-+        <div class="secondary">${this.getLocalModelSublabel_()}</div>
++    ${this.getModelsFor_('vision').length > 0 ? html`
++      <div class="settings-box bo-ai-row">
++        <div class="start bo-ai-row-info">
++          <div class="bo-ai-title-line">图像与视觉理解</div>
++          <div class="secondary">用于截图识别与图片内容理解</div>
++          ${this.hasEffectiveModel_('vision') ? html`
++            <div class="bo-ai-meta">
++              <span class="bo-ai-pill ${this.getEffectiveModelRuntimeClass_('vision')}">
++                ${this.getEffectiveModelRuntimeLabel_('vision')}
++              </span>
++              ${this.getEffectiveModelPriceLabel_('vision') ? html`
++                <span>${this.getEffectiveModelPriceLabel_('vision')}</span>
++              ` : ''}
++            </div>
++            ${this.getEffectiveModelDescription_('vision') ? html`
++              <div class="bo-ai-desc">${this.getEffectiveModelDescription_('vision')}</div>
++            ` : ''}
++          ` : ''}
++        </div>
++        <select id="visionModelSelect" class="md-select bo-ai-select"
++            aria-label="图像与视觉理解"
++            @change="${this.onVisionModelChange_}">
++          <option value="" ?selected="${this.getSelectedModel_('vision') === ''}">
++            ${this.getDefaultOptionLabel_('vision')}
++          </option>
++          ${this.getModelsFor_('vision').map(m => html`
++            <option value="${m.id}"
++                ?selected="${m.id === this.getSelectedModel_('vision')}">
++              ${this.formatModelOption_(m)}
++            </option>
++          `)}
++        </select>
 +      </div>
-+      <div class="bo-ai-actions">
-+        <cr-button @click="${this.onDownloadLocalModelClick_}"
-+            ?disabled="${this.localActionBusy_}">
-+          下载 / 校验本地模型
-+        </cr-button>
-+        <cr-button @click="${this.onDeleteLocalModelClick_}"
-+            ?disabled="${this.localActionBusy_ || !this.aiState_?.localModel?.installed}">
-+          清理缓存
-+        </cr-button>
-+      </div>
-+    </div>
++    ` : ''}
 +
 +    ${this.statusBanner_ ? html`
-+      <div class="bo-ai-banner">${this.statusBanner_}</div>
++      <div class="bo-ai-banner ${this.getStatusBannerClass_()}">
++        ${this.statusBanner_}
++      </div>
 +    ` : ''}
 +
 +    <if expr="_google_chrome">
      <cr-link-row id="passwordChangeRowV2" class="hr"
          ?hidden="${!this.showPasswordChangeControl_}"
          start-icon="cr20:password-manager"
-@@ -80,8 +159,10 @@ export function getHtml(this: SettingsAiPageElement) {
+@@ -80,8 +235,50 @@ export function getHtml(this: SettingsAiPageElement) {
          sub-label="$i18n{googleSearchAiModeWorkspaceSublabel}"
          @click="${this.onGoogleSearchAiModeWorkspaceRowClick_}" external>
      </cr-link-row>
 +    </if>
    </div>
  </settings-section>
++
++<settings-section page-title="离线模型与快捷入口">
++  <div>
++    <div class="settings-box first bo-ai-row">
++      <div class="start bo-ai-row-info">
++        <div class="bo-ai-title-line">
++          <span>本地离线语音模型</span>
++          <span class="bo-ai-pill ${this.getLocalBadgeClass_()}">
++            ${this.getLocalBadgeText_()}
++          </span>
++        </div>
++        <div class="secondary">${this.getLocalModelSublabel_()}</div>
++      </div>
++      <div class="bo-ai-actions">
++        ${!this.isLocalModelInstalled_() ? html`
++          <cr-button class="action-button"
++              @click="${this.onDownloadLocalModelClick_}"
++              ?disabled="${this.localActionBusy_}">
++            下载模型
++          </cr-button>
++        ` : html`
++          <cr-button @click="${this.onDownloadLocalModelClick_}"
++              ?disabled="${this.localActionBusy_}">
++            重新校验
++          </cr-button>
++          <cr-button @click="${this.onDeleteLocalModelClick_}"
++              ?disabled="${this.localActionBusy_}">
++            清理缓存
++          </cr-button>
++        `}
++      </div>
++    </div>
++    <cr-link-row id="boCaptionsRow" class="hr"
++        label="实时字幕与翻译"
++        sub-label="管理实时字幕开关、字幕外观与自动翻译目标语言"
++        role-description="$i18n{subpageArrowRoleDescription}"
++        @click="${this.onCaptionsRowClick_}">
++    </cr-link-row>
++  </div>
++</settings-section>
 +
  <if expr="_google_chrome">
    <settings-section page-title="$i18n{onDeviceAiEnabledLabel}"
