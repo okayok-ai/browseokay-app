@@ -410,57 +410,16 @@
   --cr-button-text-color: #fff;
 }
 
-.bo-totp-trash-toggle {
-  appearance: none;
-  border: none;
-  border-top: var(--cr-separator-line);
-  background: transparent;
-  width: 100%;
-  padding: 11px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  color: var(--cr-secondary-text-color);
-  transition: background-color 140ms ease;
-}
-
-.bo-totp-trash-toggle:hover {
-  background: rgba(0, 0, 0, 0.03);
-}
-
-.bo-totp-trash-toggle-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .bo-totp-trash-count {
   font-size: 12px;
-  opacity: 0.72;
+  color: var(--cr-secondary-text-color);
   font-variant-numeric: tabular-nums;
 }
 
-.bo-totp-chevron {
-  transition: transform 160ms ease;
-}
-
-.bo-totp-chevron.is-open {
-  transform: rotate(90deg);
-}
-
-.bo-totp-trash-list {
-  background: rgba(0, 0, 0, 0.015);
-}
-
 .bo-totp-trash-row {
-  padding: 10px 20px;
-  border-top: var(--cr-separator-line);
-  display: flex;
-  align-items: center;
   gap: 14px;
+  padding-top: 12px;
+  padding-bottom: 12px;
 }
 
 .bo-totp-avatar.is-muted {
@@ -589,14 +548,6 @@
   .bo-totp-confirm-delete-btn {
     --cr-button-background-color: #f28b82;
     --cr-button-text-color: #202124;
-  }
-
-  .bo-totp-trash-toggle:hover {
-    background: rgba(255, 255, 255, 0.04);
-  }
-
-  .bo-totp-trash-list {
-    background: rgba(255, 255, 255, 0.02);
   }
 
   .bo-totp-text-action {

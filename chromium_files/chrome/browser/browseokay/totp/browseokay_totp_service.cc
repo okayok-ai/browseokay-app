@@ -1095,6 +1095,89 @@ void BrowseokayTotpService::PurgeDeletedEntryWithAuth(
   std::move(run_purge).Run(true, "");
 }
 
+void BrowseokayTotpService::PurgeAllDeletedEntriesWithAuth(
+    Profile* profile,
+    base::OnceCallback<void(bool ok, int purged_count, std::string error)>
+        done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    std::move(done).Run(false, 0, "无效的浏览器配置文件");
+    return;
+  }
+  auto run_purge_all = base::BindOnce(
+      [](base::WeakPtr<BrowseokayTotpService> self,
+         base::WeakPtr<Profile> p_weak,
+         base::OnceCallback<void(bool, int, std::string)> cb, bool authorized,
+         std::string err) {
+        Profile* p = p_weak.get();
+        if (!self || !p) {
+          std::move(cb).Run(false, 0, "配置文件不可用");
+          return;
+        }
+        if (!authorized) {
+          std::move(cb).Run(false, 0, err.empty() ? "已取消身份验证" : err);
+          return;
+        }
+        self->EnsureLoaded(
+            p,
+            base::BindOnce(
+                [](base::WeakPtr<BrowseokayTotpService> s2,
+                   base::WeakPtr<Profile> p2_weak,
+                   base::OnceCallback<void(bool, int, std::string)> inner_cb) {
+                  Profile* p2 = p2_weak.get();
+                  if (!s2 || !p2) {
+                    std::move(inner_cb).Run(false, 0, "配置文件不可用");
+                    return;
+                  }
+                  ProfileVaultState* state = s2->GetOrCreateState(p2);
+                  if (!state) {
+                    std::move(inner_cb).Run(false, 0, "密钥库未就绪");
+                    return;
+                  }
+                  int purged = 0;
+                  bool need_sync = false;
+                  for (auto it = state->entries.begin();
+                       it != state->entries.end();) {
+                    if (it->deleted && it->updated_at_ms > 0) {
+                      ++purged;
+                      if (it->cloud_version == 0 && !it->dirty) {
+                        it = state->entries.erase(it);
+                        continue;
+                      }
+                      it->deleted = true;
+                      it->dirty = true;
+                      it->updated_at_ms = 0;
+                      need_sync = true;
+                    }
+                    ++it;
+                  }
+                  if (purged > 0) {
+                    s2->SaveVault(p2);
+                    s2->NotifyObservers(p2);
+                    if (need_sync && s2->IsCloudSyncEnabled(p2)) {
+                      s2->SyncNow(p2, base::DoNothing());
+                    }
+                  }
+                  std::move(inner_cb).Run(true, purged, "");
+                },
+                self, p->GetWeakPtr(), std::move(cb)));
+      },
+      weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(done));
+
+  const bool require_touch =
+      target->GetPrefs() &&
+      target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
+#if BUILDFLAG(IS_MAC)
+  if (require_touch) {
+    AuthenticateWithTouchId("验证身份以清空 2FA 回收站",
+                            std::move(run_purge_all));
+    return;
+  }
+#endif
+  std::move(run_purge_all).Run(true, "");
+}
+
 std::vector<TotpDeletedItem> BrowseokayTotpService::GetDeletedEntriesSnapshot(
     Profile* profile) const {
   std::vector<TotpDeletedItem> out;

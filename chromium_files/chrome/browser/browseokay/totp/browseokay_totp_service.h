@@ -218,6 +218,11 @@ class BrowseokayTotpService : public ProfileObserver {
       std::string id,
       base::OnceCallback<void(bool ok, std::string error)> done);
 
+  void PurgeAllDeletedEntriesWithAuth(
+      Profile* profile,
+      base::OnceCallback<void(bool ok, int purged_count, std::string error)>
+          done);
+
   std::vector<TotpDisplayItem> GetEntriesSnapshot(Profile* profile) const;
   std::vector<TotpDeletedItem> GetDeletedEntriesSnapshot(Profile* profile) const;
   VaultStatusSnapshot GetVaultStatus(Profile* profile) const;

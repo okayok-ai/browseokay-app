@@ -128,8 +128,8 @@ export class SettingsAuthenticatorPageElement extends
       exportedUris_: {type: String},
       copiedEntryId_: {type: String},
       pendingDeleteEntry_: {type: Object},
-      showTrashList_: {type: Boolean},
       pendingPurgeEntry_: {type: Object},
+      showPurgeAllDialog_: {type: Boolean},
     };
   }
 
@@ -146,8 +146,8 @@ export class SettingsAuthenticatorPageElement extends
   protected accessor exportedUris_: string = '';
   protected accessor copiedEntryId_: string = '';
   protected accessor pendingDeleteEntry_: BrowseokayTotpEntry|null = null;
-  protected accessor showTrashList_: boolean = false;
   protected accessor pendingPurgeEntry_: BrowseokayTotpDeletedEntry|null = null;
+  protected accessor showPurgeAllDialog_: boolean = false;
   private totpTickTimer_: number|null = null;
   private statusTimer_: number|null = null;
   private copyTimer_: number|null = null;
@@ -331,9 +331,7 @@ export class SettingsAuthenticatorPageElement extends
       return `同步失败：${v.syncError}`;
     }
     if (v.unlocked) {
-      const verSuffix =
-          v.lastSyncVersion > 0 ? ` · 云端版本 #${v.lastSyncVersion}` : '';
-      return `跨设备自动加密同步（macOS / Windows / Linux）${verSuffix}`;
+      return '跨设备自动加密同步（macOS / Windows / Linux）';
     }
     return '正在准备跨设备加密同步...';
   }
@@ -545,10 +543,6 @@ export class SettingsAuthenticatorPageElement extends
     return issuer || account || '该 2FA 账号';
   }
 
-  protected onToggleTrashClick_() {
-    this.showTrashList_ = !this.showTrashList_;
-  }
-
   protected async onRestoreTotpClick_(e: Event) {
     const btn = e.currentTarget as HTMLElement;
     const id = btn.dataset['id'] || '';
@@ -561,9 +555,47 @@ export class SettingsAuthenticatorPageElement extends
           'restoreBrowseokayTotp', id);
       if (res?.ok) {
         await this.refreshBrowseokayTotpState_();
-        if (this.getDeletedEntries_().length === 0) {
-          this.showTrashList_ = false;
-        }
+      }
+    } finally {
+      this.totpBusy_ = false;
+    }
+  }
+
+  protected onPurgeAllClick_() {
+    if (this.totpBusy_ || this.getDeletedEntries_().length === 0) {
+      return;
+    }
+    this.showPurgeAllDialog_ = true;
+  }
+
+  protected onPurgeAllDialogClose_() {
+    this.cancelPurgeAll_();
+  }
+
+  protected onCancelPurgeAllClick_() {
+    this.cancelPurgeAll_();
+  }
+
+  private cancelPurgeAll_() {
+    if (this.totpBusy_) {
+      return;
+    }
+    this.showPurgeAllDialog_ = false;
+  }
+
+  protected async onConfirmPurgeAllClick_() {
+    if (this.totpBusy_) {
+      return;
+    }
+    this.totpBusy_ = true;
+    try {
+      const res = await sendWithPromise<{ok: boolean, error?: string}>(
+          'purgeAllDeletedBrowseokayTotp');
+      this.showPurgeAllDialog_ = false;
+      if (res?.ok) {
+        await this.refreshBrowseokayTotpState_();
+      } else {
+        this.setStatusBanner_(res?.error || '清空回收站失败', 'error', 3000);
       }
     } finally {
       this.totpBusy_ = false;
@@ -607,9 +639,6 @@ export class SettingsAuthenticatorPageElement extends
       this.pendingPurgeEntry_ = null;
       if (res?.ok) {
         await this.refreshBrowseokayTotpState_();
-        if (this.getDeletedEntries_().length === 0) {
-          this.showTrashList_ = false;
-        }
       } else {
         this.setStatusBanner_(res?.error || '永久删除失败', 'error', 3000);
       }

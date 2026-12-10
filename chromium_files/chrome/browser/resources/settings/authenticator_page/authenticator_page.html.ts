@@ -195,78 +195,6 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
         ${this.totpStatusBanner_}
       </div>
     ` : ''}
-
-    ${this.getDeletedEntries_().length > 0 ? html`
-      <button id="trashToggleBtn"
-          class="bo-totp-trash-toggle"
-          type="button"
-          aria-expanded="${this.showTrashList_ ? 'true' : 'false'}"
-          @click="${this.onToggleTrashClick_}">
-        <span class="bo-totp-trash-toggle-left">
-          <svg viewBox="0 0 20 20" width="15" height="15"
-              fill="none" stroke="currentColor" stroke-width="1.6"
-              stroke-linecap="round" stroke-linejoin="round"
-              aria-hidden="true">
-            <path d="M3.5 5.5h13"></path>
-            <path d="M8 3.2h4"></path>
-            <path d="M5.5 5.5l.8 10.2a1.4 1.4 0 0 0 1.4 1.3h4.6a1.4 1.4 0 0 0 1.4-1.3l.8-10.2"></path>
-          </svg>
-          <span>最近删除</span>
-          <span class="bo-totp-trash-count">${this.getDeletedEntries_().length}</span>
-        </span>
-        <svg class="bo-totp-chevron ${this.showTrashList_ ? 'is-open' : ''}"
-            viewBox="0 0 20 20" width="16" height="16"
-            fill="none" stroke="currentColor" stroke-width="1.6"
-            stroke-linecap="round" stroke-linejoin="round"
-            aria-hidden="true">
-          <polyline points="7.5 5.5 12.5 10 7.5 14.5"></polyline>
-        </svg>
-      </button>
-      ${this.showTrashList_ ? html`
-        <div class="bo-totp-trash-list">
-          ${this.getDeletedEntries_().map(item => html`
-            <div class="bo-totp-trash-row">
-              <div class="bo-totp-avatar is-muted" aria-hidden="true">
-                ${this.getDeletedInitial_(item)}
-              </div>
-              <div class="start bo-totp-row-info bo-totp-entry-info">
-                <div class="bo-totp-entry-title is-muted">
-                  ${this.getDeletedTitle_(item)}
-                </div>
-                <div class="bo-totp-entry-sub"
-                    title="${this.getDeletedSubtitle_(item)}">
-                  ${this.getDeletedSubtitle_(item)}
-                </div>
-              </div>
-              <div class="bo-totp-trash-actions">
-                <button class="bo-totp-text-action"
-                    type="button"
-                    data-id="${item.id}"
-                    ?disabled="${this.totpBusy_}"
-                    @click="${this.onRestoreTotpClick_}">
-                  恢复
-                </button>
-                <button class="bo-totp-icon-btn is-danger"
-                    type="button"
-                    data-id="${item.id}"
-                    title="永久删除"
-                    aria-label="永久删除"
-                    ?disabled="${this.totpBusy_}"
-                    @click="${this.onPurgeTotpClick_}">
-                  <svg viewBox="0 0 20 20" width="16" height="16"
-                      fill="none" stroke="currentColor" stroke-width="1.6"
-                      stroke-linecap="round" stroke-linejoin="round"
-                      aria-hidden="true">
-                    <path d="M5.5 5.5l9 9"></path>
-                    <path d="M14.5 5.5l-9 9"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          `)}
-        </div>
-      ` : ''}
-    ` : ''}
   </div>
 </settings-section>
 
@@ -344,14 +272,108 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
   </div>
 </settings-section>
 
+<settings-section id="totpTrashSection" page-title="回收站">
+  <div>
+    <div class="settings-box first bo-totp-row">
+      <div class="start bo-totp-row-info">
+        <div class="bo-totp-title-line">
+          <span>最近删除</span>
+          ${this.getDeletedEntries_().length > 0 ? html`
+            <span class="bo-totp-trash-count">${this.getDeletedEntries_().length} 个账号</span>
+          ` : ''}
+        </div>
+        <div class="secondary">
+          ${this.getDeletedEntries_().length > 0
+              ? '已删除的 2FA 账号将在此保留 30 天，到期后自动永久清除'
+              : '暂无已删除的 2FA 账号；删除后的条目将在此保留 30 天并可随时恢复'}
+        </div>
+      </div>
+      ${this.getDeletedEntries_().length > 0 ? html`
+        <div class="bo-totp-actions">
+          <cr-button id="purgeAllBtn"
+              @click="${this.onPurgeAllClick_}"
+              ?disabled="${this.totpBusy_}">
+            清空回收站
+          </cr-button>
+        </div>
+      ` : ''}
+    </div>
+    ${this.getDeletedEntries_().map(item => html`
+      <div class="settings-box bo-totp-row bo-totp-trash-row">
+        <div class="bo-totp-avatar is-muted" aria-hidden="true">
+          ${this.getDeletedInitial_(item)}
+        </div>
+        <div class="start bo-totp-row-info bo-totp-entry-info">
+          <div class="bo-totp-entry-title is-muted">
+            ${this.getDeletedTitle_(item)}
+          </div>
+          <div class="bo-totp-entry-sub"
+              title="${this.getDeletedSubtitle_(item)}">
+            ${this.getDeletedSubtitle_(item)}
+          </div>
+        </div>
+        <div class="bo-totp-trash-actions">
+          <button class="bo-totp-text-action"
+              type="button"
+              data-id="${item.id}"
+              ?disabled="${this.totpBusy_}"
+              @click="${this.onRestoreTotpClick_}">
+            恢复
+          </button>
+          <button class="bo-totp-icon-btn is-danger"
+              type="button"
+              data-id="${item.id}"
+              title="永久删除"
+              aria-label="永久删除"
+              ?disabled="${this.totpBusy_}"
+              @click="${this.onPurgeTotpClick_}">
+            <svg viewBox="0 0 20 20" width="16" height="16"
+                fill="none" stroke="currentColor" stroke-width="1.6"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+              <path d="M5.5 5.5l9 9"></path>
+              <path d="M14.5 5.5l-9 9"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    `)}
+  </div>
+</settings-section>
+
+${this.showPurgeAllDialog_ ? html`
+  <cr-dialog id="purgeAllConfirmDialog" show-on-attach close-text="关闭"
+      @close="${this.onPurgeAllDialogClose_}">
+    <div slot="title">清空回收站？</div>
+    <div slot="body" class="bo-totp-delete-body">
+      <p>确定要永久删除回收站中的全部 ${this.getDeletedEntries_().length} 个 2FA 账号吗？</p>
+      <p class="bo-totp-delete-warn">
+        删除后无法恢复，且不会关闭目标网站的两步验证。请确认已在网站解绑或另行备份密钥。
+      </p>
+    </div>
+    <div slot="button-container">
+      <cr-button class="cancel-button"
+          @click="${this.onCancelPurgeAllClick_}"
+          ?disabled="${this.totpBusy_}">
+        取消
+      </cr-button>
+      <cr-button class="action-button bo-totp-confirm-delete-btn"
+          @click="${this.onConfirmPurgeAllClick_}"
+          ?disabled="${this.totpBusy_}">
+        ${this.isTouchIdEnabled_() ? '验证并清空' : '永久清空'}
+      </cr-button>
+    </div>
+  </cr-dialog>
+` : ''}
+
 ${this.pendingDeleteEntry_ ? html`
   <cr-dialog id="deleteConfirmDialog" show-on-attach close-text="关闭"
       @close="${this.onDeleteConfirmDialogClose_}">
     <div slot="title">移至“最近删除”？</div>
     <div slot="body" class="bo-totp-delete-body">
-      <p>
-        <strong>${this.getDeleteTargetLabel_()}</strong>
-        将在最近删除中保留 30 天，期间可随时恢复。
+      <p>确定要将 <strong>${this.getDeleteTargetLabel_()}</strong> 移至“最近删除”吗？</p>
+      <p class="bo-totp-delete-warn">
+        移出后本机及其他同步设备将停止生成该账号验证码，且不会关闭目标网站的两步验证。条目将在回收站保留 30 天，期间可随时恢复，到期后自动永久清除。
       </p>
     </div>
     <div slot="button-container">

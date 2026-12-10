@@ -187,6 +187,11 @@ void BrowseokayAiHandler::RegisterMessages() {
       base::BindRepeating(&BrowseokayAiHandler::HandlePurgeBrowseokayTotp,
                           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
+      "purgeAllDeletedBrowseokayTotp",
+      base::BindRepeating(
+          &BrowseokayAiHandler::HandlePurgeAllDeletedBrowseokayTotp,
+          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
       "setBrowseokayTotpTouchId",
       base::BindRepeating(&BrowseokayAiHandler::HandleSetBrowseokayTotpTouchId,
                           base::Unretained(this)));
@@ -651,6 +656,33 @@ void BrowseokayAiHandler::HandlePurgeBrowseokayTotp(
                 }
                 base::DictValue res;
                 res.Set("ok", ok);
+                res.Set("error", std::move(err));
+                self->ResolveJavascriptCallback(base::Value(cb_id),
+                                                base::Value(std::move(res)));
+              },
+              weak_factory_.GetWeakPtr(), std::move(callback_id)));
+}
+
+void BrowseokayAiHandler::HandlePurgeAllDeletedBrowseokayTotp(
+    const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  std::string callback_id = args[0].GetString();
+  Profile* profile = Profile::FromWebUI(web_ui());
+  browseokay::totp::BrowseokayTotpService::GetInstance()
+      ->PurgeAllDeletedEntriesWithAuth(
+          profile,
+          base::BindOnce(
+              [](base::WeakPtr<BrowseokayAiHandler> self, std::string cb_id,
+                 bool ok, int purged_count, std::string err) {
+                if (!self || !self->IsJavascriptAllowed()) {
+                  return;
+                }
+                base::DictValue res;
+                res.Set("ok", ok);
+                res.Set("purgedCount", purged_count);
                 res.Set("error", std::move(err));
                 self->ResolveJavascriptCallback(base::Value(cb_id),
                                                 base::Value(std::move(res)));
