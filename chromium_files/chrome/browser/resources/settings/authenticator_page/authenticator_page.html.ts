@@ -203,7 +203,7 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
     <div class="settings-box first bo-totp-row">
       <div class="start bo-totp-row-info">
         <div class="bo-totp-title-line">生物识别 / 系统密码保护</div>
-        <div class="secondary">手动填入验证码、导出备份或永久删除 2FA 账号前进行本机身份验证（Touch ID / Windows Hello / 系统密码）</div>
+        <div class="secondary">导出明文密钥备份或永久删除 2FA 账号前进行本机身份验证（不影响日常填入验证码）</div>
       </div>
       <cr-toggle id="totpTouchIdToggle"
           .checked="${this.isTouchIdEnabled_()}"

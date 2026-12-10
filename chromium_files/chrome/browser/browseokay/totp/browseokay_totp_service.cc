@@ -1394,19 +1394,6 @@ void BrowseokayTotpService::GenerateCodeForAutofill(
     std::move(done).Run("", "无效的配置文件");
     return;
   }
-  const bool require_touch =
-      target->GetPrefs() &&
-      target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
-#if BUILDFLAG(IS_MAC)
-  if (require_touch) {
-    AuthenticateWithTouchId(
-        "验证身份以自动填入 2FA 验证码",
-        base::BindOnce(&BrowseokayTotpService::ComputeFreshCodeWithGuard,
-                       weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
-                       std::move(entry_id), std::move(done)));
-    return;
-  }
-#endif
   ComputeFreshCodeWithGuard(target->GetWeakPtr(), std::move(entry_id),
                             std::move(done), true, "");
 }
