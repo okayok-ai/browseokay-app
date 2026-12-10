@@ -23,6 +23,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/profiles/profile.h"
@@ -67,7 +68,7 @@ constexpr size_t kMaxChunkSamples = 16000 * 5;      // 5s max buffer
 constexpr size_t kWebSpeechMaxSamples = 16000 * 15; // 15s single-utterance cap
 constexpr size_t kRealtimeChunkSamples = 1600;      // 100ms of 16kHz mono PCM
 constexpr size_t kRealtimePreRollSamples = 4800;    // 0.3s pre-roll while idle
-constexpr size_t kRealtimeMaxPendingSamples = 16000 * 5;   // 5s during connect
+constexpr size_t kRealtimeMaxPendingSamples = 16000 * 3;   // 3s (96KB < 131KB Mojo pipe)
 constexpr size_t kRealtimeSilenceCloseSamples = 16000 * 25; // 25s silence
 constexpr base::TimeDelta kRealtimeIdleTimeout = base::Seconds(20);
 constexpr double kRmsSpeechThreshold = 260.0;
@@ -93,19 +94,19 @@ constexpr net::NetworkTrafficAnnotationTag kBrowseokayAsrAnnotation =
         setting: "Configured in chrome://settings/ai."
       })");
 
-constexpr net::NetworkTrafficAnnotationTag kElevenLabsRealtimeWsAnnotation =
-    net::DefineNetworkTrafficAnnotation("browseokay_elevenlabs_realtime_asr",
+constexpr net::NetworkTrafficAnnotationTag kBrowseokayRealtimeWsAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_realtime_asr",
                                         R"(
       semantics {
         sender: "Browseokay Realtime Speech Recognition"
         description:
-          "Streams 16kHz PCM audio frames directly to ElevenLabs Scribe "
-          "Realtime WebSocket using a short-lived single-use token."
+          "Streams 16kHz PCM audio frames directly to DashScope Qwen-Audio 3.1 "
+          "or ElevenLabs Scribe Realtime WebSocket using a short-lived token."
         trigger:
-          "User enables Live Caption with ElevenLabs Scribe selected."
-        data: "16kHz mono PCM audio frames and single-use session token."
+          "User enables Live Caption with a realtime cloud ASR model selected."
+        data: "16kHz mono PCM audio frames and short-lived session token."
         destination: OTHER
-        destination_other: "api.elevenlabs.io"
+        destination_other: "maas.qianwenaiapi.com or api.elevenlabs.io"
       }
       policy {
         cookies_allowed: NO
@@ -113,7 +114,9 @@ constexpr net::NetworkTrafficAnnotationTag kElevenLabsRealtimeWsAnnotation =
       })");
 
 bool SupportsRealtimeStreaming(const std::string& model_id) {
-  return model_id.find("elevenlabs/scribe-v2") != std::string::npos ||
+  return model_id.find("qwen-audio-3.1-asr") != std::string::npos ||
+         model_id.find("dashscope/") != std::string::npos ||
+         model_id.find("elevenlabs/scribe-v2") != std::string::npos ||
          model_id.find("elevenlabs/scribe_v2") != std::string::npos;
 }
 
@@ -308,7 +311,9 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
   RealtimeWsClient(const RealtimeWsClient&) = delete;
   RealtimeWsClient& operator=(const RealtimeWsClient&) = delete;
 
-  void Connect(content::BrowserContext* context, const GURL& ws_url) {
+  void Connect(content::BrowserContext* context,
+               const GURL& ws_url,
+               const std::string& auth_bearer_token) {
     DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
     if (!context || !ws_url.is_valid()) {
       PostError("Invalid WebSocket URL");
@@ -329,6 +334,11 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
 
     std::vector<std::string> requested_protocols;
     std::vector<network::mojom::HttpHeaderPtr> additional_headers;
+    if (!auth_bearer_token.empty()) {
+      additional_headers.push_back(network::mojom::HttpHeader::New(
+          net::HttpRequestHeaders::kAuthorization,
+          "Bearer " + auth_bearer_token));
+    }
     network_context->CreateWebSocket(
         ws_url, requested_protocols, net::StorageAccessApiStatus::kNone,
         net::IsolationInfo::CreateForInternalRequest(
@@ -336,7 +346,7 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
         std::move(additional_headers), network::OriginatingProcessId::browser(),
         url::Origin::Create(ws_url), network::mojom::ClientSecurityState::New(),
         network::mojom::kWebSocketOptionBlockAllCookies,
-        net::MutableNetworkTrafficAnnotationTag(kElevenLabsRealtimeWsAnnotation),
+        net::MutableNetworkTrafficAnnotationTag(kBrowseokayRealtimeWsAnnotation),
         std::move(handshake_remote),
         /*url_loader_network_observer=*/mojo::NullRemote(),
         /*auth_handler=*/mojo::NullRemote(),
@@ -353,11 +363,29 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
         utf8_json.size() > std::numeric_limits<uint32_t>::max()) {
       return;
     }
+    OutgoingFrame frame{
+        network::mojom::WebSocketMessageType::TEXT,
+        std::vector<uint8_t>(utf8_json.begin(), utf8_json.end())};
     if (state_ != State::kOpen) {
-      pending_writes_.push(std::move(utf8_json));
+      pending_writes_.push(std::move(frame));
       return;
     }
-    InternalWrite(utf8_json);
+    InternalWrite(frame);
+  }
+
+  void SendBinary(std::vector<uint8_t> bytes) {
+    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+    if (state_ == State::kDisconnected ||
+        bytes.size() > std::numeric_limits<uint32_t>::max()) {
+      return;
+    }
+    OutgoingFrame frame{network::mojom::WebSocketMessageType::BINARY,
+                        std::move(bytes)};
+    if (state_ != State::kOpen) {
+      pending_writes_.push(std::move(frame));
+      return;
+    }
+    InternalWrite(frame);
   }
 
   void Close() {
@@ -373,14 +401,19 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
     kDisconnected,
   };
 
-  void InternalWrite(std::string_view data) {
+  struct OutgoingFrame {
+    network::mojom::WebSocketMessageType type;
+    std::vector<uint8_t> data;
+  };
+
+  void InternalWrite(const OutgoingFrame& frame) {
     if (state_ != State::kOpen || !websocket_.is_bound() ||
         !writable_.is_valid()) {
       return;
     }
-    websocket_->SendMessage(network::mojom::WebSocketMessageType::TEXT,
-                            data.size());
-    MojoResult result = writable_->WriteAllData(base::as_byte_span(data));
+    websocket_->SendMessage(frame.type, frame.data.size());
+    MojoResult result =
+        writable_->WriteAllData(base::span<const uint8_t>(frame.data));
     if (result != MOJO_RESULT_OK) {
       PostError("Failed to write WebSocket frame");
     }
@@ -487,7 +520,7 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
           base::BindOnce(&CloudLiveCaptionRecognizer::OnRealtimeWsClosed,
                          owner_->weak_factory_.GetWeakPtr()));
     }
-    DVLOG(1) << "ElevenLabs WS dropped: code=" << code << " reason=" << reason;
+    DVLOG(1) << "Realtime ASR WS dropped: code=" << code << " reason=" << reason;
   }
 
   void OnClosingHandshake() override {}
@@ -575,7 +608,7 @@ class CloudLiveCaptionRecognizer::RealtimeWsClient
   std::string pending_read_data_;
   size_t pending_read_data_index_ = 0;
   bool pending_read_finished_ = false;
-  std::queue<std::string> pending_writes_;
+  std::queue<OutgoingFrame> pending_writes_;
   mojo::Receiver<network::mojom::WebSocketHandshakeClient> handshake_receiver_{
       this};
   mojo::Receiver<network::mojom::WebSocketClient> client_receiver_{this};
@@ -680,7 +713,7 @@ void CloudLiveCaptionRecognizer::HandleRealtimeAudio(
     return;
   }
 
-  if (rt_state_ != RealtimeState::kOpen) {
+  if (rt_state_ != RealtimeState::kOpen || !rt_task_started_) {
     if (rt_pcm_buffer_.size() > kRealtimeMaxPendingSamples) {
       rt_pcm_buffer_.erase(rt_pcm_buffer_.begin(),
                            rt_pcm_buffer_.end() - kRealtimeMaxPendingSamples);
@@ -796,6 +829,9 @@ void CloudLiveCaptionRecognizer::OnRealtimeTokenResponse(
 
   const std::string* session_id = dict->FindString("sessionId");
   const std::string* ws_url = dict->FindString("wsUrl");
+  const std::string* protocol = dict->FindString("protocol");
+  const std::string* token = dict->FindString("token");
+  const std::string* upstream_model = dict->FindString("model");
   if (!session_id || session_id->empty() || !ws_url || ws_url->empty()) {
     rt_state_ = RealtimeState::kIdle;
     FallbackToBatchMode();
@@ -809,9 +845,31 @@ void CloudLiveCaptionRecognizer::OnRealtimeTokenResponse(
     rt_heartbeat_interval_sec_ = 30;
   }
 
+  rt_task_started_ = false;
+  rt_ws_token_.clear();
+  rt_upstream_model_.clear();
+  rt_task_id_.clear();
+
+  if (protocol && *protocol == "dashscope-inference") {
+    if (!token || token->empty()) {
+      rt_state_ = RealtimeState::kIdle;
+      FallbackToBatchMode();
+      return;
+    }
+    rt_protocol_ = RealtimeProtocol::kDashScopeInference;
+    rt_ws_token_ = *token;
+    rt_upstream_model_ = (upstream_model && !upstream_model->empty())
+                             ? *upstream_model
+                             : "qwen-audio-3.1-asr-flash-streaming";
+    std::string uuid = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    base::RemoveChars(uuid, "-", &rt_task_id_);
+  } else {
+    rt_protocol_ = RealtimeProtocol::kElevenLabs;
+  }
+
   rt_state_ = RealtimeState::kConnecting;
   rt_ws_client_ = std::make_unique<RealtimeWsClient>(this);
-  rt_ws_client_->Connect(context_, GURL(*ws_url));
+  rt_ws_client_->Connect(context_, GURL(*ws_url), rt_ws_token_);
 }
 
 void CloudLiveCaptionRecognizer::OnRealtimeWsConnected() {
@@ -820,6 +878,13 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsConnected() {
   }
   rt_state_ = RealtimeState::kOpen;
   rt_heartbeat_failures_ = 0;
+
+  if (rt_protocol_ == RealtimeProtocol::kDashScopeInference) {
+    SendDashScopeRunTask();
+    return;
+  }
+
+  rt_task_started_ = true;
   rt_heartbeat_timer_.Start(
       FROM_HERE, base::Seconds(rt_heartbeat_interval_sec_),
       base::BindRepeating(&CloudLiveCaptionRecognizer::SendRealtimeHeartbeat,
@@ -827,9 +892,95 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsConnected() {
   FlushRealtimeAudioChunks(/*force_final_commit=*/false);
 }
 
+void CloudLiveCaptionRecognizer::SendDashScopeRunTask() {
+  if (rt_state_ != RealtimeState::kOpen || !rt_ws_client_) {
+    return;
+  }
+  base::DictValue header;
+  header.Set("action", "run-task");
+  header.Set("task_id", rt_task_id_);
+  header.Set("streaming", "duplex");
+
+  base::DictValue params;
+  params.Set("format", "pcm");
+  params.Set("sample_rate", kTargetSampleRate);
+  params.Set("vad_model", "near_meeting_16k");
+  params.Set("max_sentence_silence", 600);
+
+  base::DictValue payload;
+  payload.Set("task_group", "audio");
+  payload.Set("task", "asr");
+  payload.Set("function", "recognition");
+  payload.Set(
+      "model", rt_upstream_model_.empty()
+                   ? std::string("qwen-audio-3.1-asr-flash-streaming")
+                   : rt_upstream_model_);
+  payload.Set("parameters", std::move(params));
+  payload.Set("input", base::DictValue());
+
+  base::DictValue msg;
+  msg.Set("header", std::move(header));
+  msg.Set("payload", std::move(payload));
+
+  if (std::optional<std::string> json = base::WriteJson(msg)) {
+    rt_ws_client_->SendText(std::move(*json));
+  }
+}
+
+void CloudLiveCaptionRecognizer::SendDashScopeFinishTask() {
+  if (rt_state_ != RealtimeState::kOpen || !rt_ws_client_ ||
+      rt_task_id_.empty()) {
+    return;
+  }
+  base::DictValue header;
+  header.Set("action", "finish-task");
+  header.Set("task_id", rt_task_id_);
+  header.Set("streaming", "duplex");
+
+  base::DictValue payload;
+  payload.Set("input", base::DictValue());
+
+  base::DictValue msg;
+  msg.Set("header", std::move(header));
+  msg.Set("payload", std::move(payload));
+
+  if (std::optional<std::string> json = base::WriteJson(msg)) {
+    rt_ws_client_->SendText(std::move(*json));
+  }
+}
+
 void CloudLiveCaptionRecognizer::FlushRealtimeAudioChunks(
     bool force_final_commit) {
-  if (rt_state_ != RealtimeState::kOpen || !rt_ws_client_) {
+  if (rt_state_ != RealtimeState::kOpen || !rt_task_started_ ||
+      !rt_ws_client_) {
+    return;
+  }
+
+  if (rt_protocol_ == RealtimeProtocol::kDashScopeInference) {
+    size_t offset = 0;
+    while (rt_pcm_buffer_.size() - offset >= kRealtimeChunkSamples) {
+      base::span<const int16_t> chunk =
+          base::span(rt_pcm_buffer_).subspan(offset, kRealtimeChunkSamples);
+      auto bytes_span = base::as_bytes(chunk);
+      rt_ws_client_->SendBinary(
+          std::vector<uint8_t>(bytes_span.begin(), bytes_span.end()));
+      rt_streamed_samples_ += kRealtimeChunkSamples;
+      offset += kRealtimeChunkSamples;
+    }
+    if (offset > 0) {
+      rt_pcm_buffer_.erase(rt_pcm_buffer_.begin(),
+                           rt_pcm_buffer_.begin() + offset);
+    }
+    if (force_final_commit) {
+      if (!rt_pcm_buffer_.empty()) {
+        auto bytes_span = base::as_bytes(base::span(rt_pcm_buffer_));
+        rt_ws_client_->SendBinary(
+            std::vector<uint8_t>(bytes_span.begin(), bytes_span.end()));
+        rt_streamed_samples_ += rt_pcm_buffer_.size();
+        rt_pcm_buffer_.clear();
+      }
+      SendDashScopeFinishTask();
+    }
     return;
   }
 
@@ -888,7 +1039,90 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsMessage(std::string payload) {
   if (!dict) {
     return;
   }
-  const std::string* msg_type = dict->FindString("message_type");
+  if (rt_protocol_ == RealtimeProtocol::kDashScopeInference) {
+    HandleDashScopeWsMessage(*dict);
+  } else {
+    HandleElevenLabsWsMessage(*dict);
+  }
+}
+
+void CloudLiveCaptionRecognizer::HandleDashScopeWsMessage(
+    const base::DictValue& dict) {
+  const base::DictValue* header = dict.FindDict("header");
+  if (!header) {
+    return;
+  }
+  const std::string* event = header->FindString("event");
+  if (!event) {
+    return;
+  }
+
+  if (*event == "task-started") {
+    DVLOG(1) << "DashScope realtime task-started";
+    rt_task_started_ = true;
+    if (!rt_heartbeat_timer_.IsRunning()) {
+      rt_heartbeat_timer_.Start(
+          FROM_HERE, base::Seconds(rt_heartbeat_interval_sec_),
+          base::BindRepeating(&CloudLiveCaptionRecognizer::SendRealtimeHeartbeat,
+                              weak_factory_.GetWeakPtr(), /*is_final=*/false));
+    }
+    FlushRealtimeAudioChunks(/*force_final_commit=*/false);
+    return;
+  }
+
+  if (*event == "result-generated") {
+    const base::DictValue* payload = dict.FindDict("payload");
+    const base::DictValue* output =
+        payload ? payload->FindDict("output") : nullptr;
+    const base::DictValue* sentence =
+        output ? output->FindDict("sentence") : nullptr;
+    if (!sentence) {
+      return;
+    }
+    if (sentence->FindBool("heartbeat") == std::optional<bool>(true)) {
+      return;
+    }
+    const std::string* text = sentence->FindString("text");
+    if (!text) {
+      return;
+    }
+    std::string trimmed(base::TrimWhitespaceASCII(*text, base::TRIM_ALL));
+    bool sentence_end = sentence->FindBool("sentence_end").value_or(false);
+    if (sentence_end) {
+      rt_last_partial_.clear();
+      if (!trimmed.empty()) {
+        rt_has_received_transcript_ = true;
+        EmitRecognitionResult(trimmed, /*is_final=*/true);
+      }
+    } else if (!trimmed.empty() && trimmed != rt_last_partial_) {
+      rt_last_partial_ = trimmed;
+      rt_has_received_transcript_ = true;
+      EmitRecognitionResult(trimmed, /*is_final=*/false);
+    }
+    return;
+  }
+
+  if (*event == "task-finished") {
+    DVLOG(1) << "DashScope realtime task-finished";
+    return;
+  }
+
+  if (*event == "task-failed") {
+    const std::string* err_code = header->FindString("error_code");
+    const std::string* err_msg = header->FindString("error_message");
+    LOG(WARNING) << "DashScope realtime WS task-failed: code="
+                 << (err_code ? *err_code : "")
+                 << " message=" << (err_msg ? *err_msg : "");
+    CloseRealtimeSession(/*send_commit=*/false, /*send_final_heartbeat=*/true);
+    if (!rt_has_received_transcript_) {
+      FallbackToBatchMode();
+    }
+  }
+}
+
+void CloudLiveCaptionRecognizer::HandleElevenLabsWsMessage(
+    const base::DictValue& dict) {
+  const std::string* msg_type = dict.FindString("message_type");
   if (!msg_type) {
     return;
   }
@@ -899,7 +1133,7 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsMessage(std::string payload) {
   }
 
   if (*msg_type == "partial_transcript") {
-    if (const std::string* text = dict->FindString("text")) {
+    if (const std::string* text = dict.FindString("text")) {
       std::string trimmed(base::TrimWhitespaceASCII(*text, base::TRIM_ALL));
       if (!trimmed.empty() && trimmed != rt_last_partial_) {
         rt_last_partial_ = trimmed;
@@ -913,7 +1147,7 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsMessage(std::string payload) {
   if (*msg_type == "committed_transcript" ||
       *msg_type == "committed_transcript_with_timestamps") {
     rt_last_partial_.clear();
-    if (const std::string* text = dict->FindString("text")) {
+    if (const std::string* text = dict.FindString("text")) {
       std::string trimmed(base::TrimWhitespaceASCII(*text, base::TRIM_ALL));
       if (!trimmed.empty()) {
         rt_has_received_transcript_ = true;
@@ -925,7 +1159,7 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsMessage(std::string payload) {
 
   if (*msg_type == "auth_error" || *msg_type == "error" ||
       *msg_type == "quota_exceeded" || *msg_type == "rate_limited") {
-    const std::string* err_msg = dict->FindString("error");
+    const std::string* err_msg = dict.FindString("error");
     LOG(WARNING) << "ElevenLabs realtime WS message error type=" << *msg_type
                  << " error=" << (err_msg ? *err_msg : "");
     CloseRealtimeSession(/*send_commit=*/false, /*send_final_heartbeat=*/true);
@@ -939,7 +1173,7 @@ void CloudLiveCaptionRecognizer::OnRealtimeWsError(const std::string& reason) {
   if (halted_ || stopped_) {
     return;
   }
-  LOG(WARNING) << "ElevenLabs realtime WS error: " << reason;
+  LOG(WARNING) << "Realtime ASR WS error: " << reason;
   CloseRealtimeSession(/*send_commit=*/false, /*send_final_heartbeat=*/true);
   if (!rt_has_received_transcript_) {
     FallbackToBatchMode();
@@ -1050,7 +1284,8 @@ void CloudLiveCaptionRecognizer::CloseRealtimeSession(bool send_commit,
   rt_heartbeat_timer_.Stop();
   rt_idle_timer_.Stop();
 
-  if (send_commit && rt_state_ == RealtimeState::kOpen && rt_ws_client_) {
+  if (send_commit && rt_state_ == RealtimeState::kOpen && rt_task_started_ &&
+      rt_ws_client_) {
     FlushRealtimeAudioChunks(/*force_final_commit=*/true);
   }
 
@@ -1065,6 +1300,10 @@ void CloudLiveCaptionRecognizer::CloseRealtimeSession(bool send_commit,
 
   rt_state_ = RealtimeState::kIdle;
   rt_session_id_.clear();
+  rt_ws_token_.clear();
+  rt_upstream_model_.clear();
+  rt_task_id_.clear();
+  rt_task_started_ = false;
   rt_streamed_samples_ = 0;
   rt_consecutive_silence_samples_ = 0;
   rt_last_partial_.clear();

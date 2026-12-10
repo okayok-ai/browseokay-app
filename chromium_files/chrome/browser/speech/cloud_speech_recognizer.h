@@ -1,8 +1,9 @@
 // Copyright 2026 Okayok AI
 // Browser-process strict cloud ASR recognizers backed by
-// https://api.browseokay.okayok.ai/v1/asr (and ElevenLabs realtime WebSocket
-// via single-use tokens). Keeps speech_recognition.sb air-gapped and Browseokay
-// bearer tokens strictly inside the browser process.
+// https://api.browseokay.okayok.ai/v1/asr (and DashScope Qwen-Audio 3.1 /
+// ElevenLabs Scribe realtime WebSocket via short-lived tokens). Keeps
+// speech_recognition.sb air-gapped and Browseokay bearer tokens strictly
+// inside the browser process.
 // Never silently falls back to local on-device SODA/Sherpa models.
 
 #ifndef CHROME_BROWSER_SPEECH_CLOUD_SPEECH_RECOGNIZER_H_
@@ -27,6 +28,10 @@
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 
+namespace base {
+class DictValue;
+}  // namespace base
+
 namespace content {
 class BrowserContext;
 }
@@ -37,10 +42,10 @@ class SimpleURLLoader;
 
 namespace speech {
 
-// Browser-side Live Caption recognizer. Uses ElevenLabs Scribe v2 realtime
-// WebSocket streaming (authenticated via Browseokay single-use token + 30s
-// heartbeat billing) when ElevenLabs is selected, and falls back to buffered
-// 16kHz WAV uploads to /v1/asr for other cloud ASR models.
+// Browser-side Live Caption recognizer. Uses realtime WebSocket streaming
+// (DashScope Qwen-Audio 3.1 or ElevenLabs Scribe v2, authenticated via
+// Browseokay short-lived token + 30s heartbeat billing) when selected, and
+// falls back to buffered 16kHz WAV uploads to /v1/asr for other cloud models.
 class CloudLiveCaptionRecognizer
     : public media::mojom::SpeechRecognitionRecognizer {
  public:
@@ -78,7 +83,12 @@ class CloudLiveCaptionRecognizer
     kOpen,
   };
 
-  // Realtime streaming path (ElevenLabs Scribe v2 Realtime WS).
+  enum class RealtimeProtocol {
+    kElevenLabs,
+    kDashScopeInference,
+  };
+
+  // Realtime streaming path (DashScope Qwen-Audio 3.1 / ElevenLabs Scribe WS).
   bool UseRealtimeMode() const;
   void HandleRealtimeAudio(media::mojom::AudioDataS16Ptr buffer);
   void StartRealtimeSession();
@@ -87,6 +97,10 @@ class CloudLiveCaptionRecognizer
                                std::optional<std::string> response_body);
   void OnRealtimeWsConnected();
   void OnRealtimeWsMessage(std::string payload);
+  void HandleDashScopeWsMessage(const base::DictValue& dict);
+  void HandleElevenLabsWsMessage(const base::DictValue& dict);
+  void SendDashScopeRunTask();
+  void SendDashScopeFinishTask();
   void OnRealtimeWsError(const std::string& reason);
   void OnRealtimeWsClosed();
   void FlushRealtimeAudioChunks(bool force_final_commit);
@@ -120,9 +134,14 @@ class CloudLiveCaptionRecognizer
 
   // Realtime WS state.
   RealtimeState rt_state_ = RealtimeState::kIdle;
+  RealtimeProtocol rt_protocol_ = RealtimeProtocol::kElevenLabs;
   bool rt_fallback_to_batch_ = false;
   std::string rt_bearer_token_;
   std::string rt_session_id_;
+  std::string rt_ws_token_;
+  std::string rt_upstream_model_;
+  std::string rt_task_id_;
+  bool rt_task_started_ = false;
   int rt_heartbeat_interval_sec_ = 30;
   std::vector<int16_t> rt_pcm_buffer_;
   uint64_t rt_streamed_samples_ = 0;
