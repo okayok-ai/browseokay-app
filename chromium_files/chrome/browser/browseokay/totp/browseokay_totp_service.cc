@@ -1111,10 +1111,10 @@ void BrowseokayTotpService::PurgeDeletedEntryWithAuth(
       weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(id),
       std::move(done));
 
+#if BUILDFLAG(IS_MAC)
   const bool require_touch =
       target->GetPrefs() &&
       target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
-#if BUILDFLAG(IS_MAC)
   if (require_touch) {
     AuthenticateWithTouchId("验证身份以永久删除 2FA 账号",
                             std::move(run_purge));
@@ -1194,10 +1194,10 @@ void BrowseokayTotpService::PurgeAllDeletedEntriesWithAuth(
       },
       weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(done));
 
+#if BUILDFLAG(IS_MAC)
   const bool require_touch =
       target->GetPrefs() &&
       target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
-#if BUILDFLAG(IS_MAC)
   if (require_touch) {
     AuthenticateWithTouchId("验证身份以清空 2FA 回收站",
                             std::move(run_purge_all));
@@ -1712,10 +1712,10 @@ void BrowseokayTotpService::ExportOtpAuthUris(
     std::move(done).Run(false, {}, "无效的配置文件");
     return;
   }
+#if BUILDFLAG(IS_MAC)
   const bool require_touch =
       target->GetPrefs() &&
       target->GetPrefs()->GetBoolean(kTotpRequireTouchIdPref);
-#if BUILDFLAG(IS_MAC)
   if (require_touch) {
     AuthenticateWithTouchId(
         "验证身份以导出 2FA 密钥备份",
@@ -2080,7 +2080,7 @@ void BrowseokayTotpService::OnListTotpResponse(
       parsed->deleted = false;
 
       if (existing_it != state->entries.end()) {
-        if (!existing_it->dirty || version >= existing_it->cloud_version) {
+        if (!existing_it->dirty || version > existing_it->cloud_version) {
           *existing_it = std::move(*parsed);
         }
       } else {
