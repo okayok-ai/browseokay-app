@@ -50,6 +50,42 @@ interface BrowseokayTotpState {
   selfTestPassed: boolean;
 }
 
+type AgentPermissionMode = 'autofill'|'full'|'deny';
+
+const AGENT_PERM_META: Record<AgentPermissionMode, {
+  badgeText: string,
+  badgeClass: string,
+  sublabel: string,
+  allowAutofill: boolean,
+  allowReadCode: boolean,
+  bannerText: string,
+}> = {
+  autofill: {
+    badgeText: '推荐',
+    badgeClass: 'is-ready',
+    sublabel: '严格校验当前网页域名并直接填码，Agent 无法读取验证码',
+    allowAutofill: true,
+    allowReadCode: false,
+    bannerText: '已设为「仅自动填入（推荐）」，Agent 无法读取验证码',
+  },
+  full: {
+    badgeText: '谨慎',
+    badgeClass: 'is-partial',
+    sublabel: '允许自动填入，并允许 Agent 读取当前域名的实时 6 位动态码（不会泄露账号密钥）',
+    allowAutofill: true,
+    allowReadCode: true,
+    bannerText: '已设为「完全访问」，Agent 可在匹配域名页面读取实时动态码',
+  },
+  deny: {
+    badgeText: '已禁止',
+    badgeClass: 'is-missing',
+    sublabel: '不允许 AI Agent 自动填入或读取任何 2FA 验证码',
+    allowAutofill: false,
+    allowReadCode: false,
+    bannerText: '已禁止 AI Agent 访问 2FA 验证码',
+  },
+};
+
 const SettingsAuthenticatorPageElementBase = WebUiListenerMixinLit(CrLitElement);
 
 export class SettingsAuthenticatorPageElement extends
@@ -193,12 +229,30 @@ export class SettingsAuthenticatorPageElement extends
     return this.totpState_?.requireTouchId ?? true;
   }
 
-  protected isAgentAutofillAllowed_(): boolean {
-    return this.totpState_?.vault?.allowAgentAutofill ?? true;
+  protected getAgentPermissionMode_(): AgentPermissionMode {
+    const v = this.totpState_?.vault;
+    if (!v) {
+      return 'autofill';
+    }
+    if (!v.allowAgentAutofill && !v.allowAgentReadCode) {
+      return 'deny';
+    }
+    if (v.allowAgentReadCode) {
+      return 'full';
+    }
+    return 'autofill';
   }
 
-  protected isAgentReadCodeAllowed_(): boolean {
-    return this.totpState_?.vault?.allowAgentReadCode ?? false;
+  protected getAgentPermissionBadgeText_(): string {
+    return AGENT_PERM_META[this.getAgentPermissionMode_()].badgeText;
+  }
+
+  protected getAgentPermissionBadgeClass_(): string {
+    return AGENT_PERM_META[this.getAgentPermissionMode_()].badgeClass;
+  }
+
+  protected getAgentPermissionSublabel_(): string {
+    return AGENT_PERM_META[this.getAgentPermissionMode_()].sublabel;
   }
 
   protected isCloudSyncEnabled_(): boolean {
@@ -407,34 +461,26 @@ export class SettingsAuthenticatorPageElement extends
         'success', 2500);
   }
 
-  protected async onAgentAutofillToggleChange_(e: Event) {
-    const checked = (e.currentTarget as CrToggleElement).checked;
-    await sendWithPromise('setBrowseokayTotpAgentAutofill', checked);
+  protected async onAgentPermissionChange_(e: Event) {
+    const raw = (e.currentTarget as HTMLSelectElement).value;
+    const mode: AgentPermissionMode =
+        raw === 'full' || raw === 'deny' ? raw : 'autofill';
+    const meta = AGENT_PERM_META[mode];
+    await Promise.all([
+      sendWithPromise('setBrowseokayTotpAgentAutofill', meta.allowAutofill),
+      sendWithPromise('setBrowseokayTotpAgentReadCode', meta.allowReadCode),
+    ]);
     if (this.totpState_) {
       this.totpState_ = {
         ...this.totpState_,
-        vault: {...this.totpState_.vault, allowAgentAutofill: checked},
+        vault: {
+          ...this.totpState_.vault,
+          allowAgentAutofill: meta.allowAutofill,
+          allowAgentReadCode: meta.allowReadCode,
+        },
       };
     }
-    this.setStatusBanner_(
-        checked ? '已允许 AI Agent 自动填入匹配域名的 2FA' :
-                  '已禁止 AI Agent 自动填入 2FA',
-        'success', 2500);
-  }
-
-  protected async onAgentReadCodeToggleChange_(e: Event) {
-    const checked = (e.currentTarget as CrToggleElement).checked;
-    await sendWithPromise('setBrowseokayTotpAgentReadCode', checked);
-    if (this.totpState_) {
-      this.totpState_ = {
-        ...this.totpState_,
-        vault: {...this.totpState_.vault, allowAgentReadCode: checked},
-      };
-    }
-    this.setStatusBanner_(
-        checked ? '已允许 AI Agent 读取当前匹配域名的 2FA 验证码' :
-                  '已禁止 AI Agent 读取 2FA 验证码',
-        'success', 2500);
+    this.setStatusBanner_(meta.bannerText, 'success', 2500);
   }
 
   protected async onCloudSyncToggleChange_(e: Event) {

@@ -166,26 +166,33 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
 
     <div class="settings-box bo-totp-row">
       <div class="start bo-totp-row-info">
-        <div class="bo-totp-title-line">允许 AI Agent 自动填入 2FA</div>
-        <div class="secondary">严格校验当前网页真实域名，自动填码但不向 AI 对话暴露密钥与验证码</div>
+        <div class="bo-totp-title-line">
+          <span>AI Agent 访问权限</span>
+          <span id="totpAgentPermBadge"
+              class="bo-totp-pill ${this.getAgentPermissionBadgeClass_()}">
+            ${this.getAgentPermissionBadgeText_()}
+          </span>
+        </div>
+        <div class="secondary">${this.getAgentPermissionSublabel_()}</div>
       </div>
-      <cr-toggle id="totpAgentAutofillToggle"
-          .checked="${this.isAgentAutofillAllowed_()}"
-          aria-label="允许 AI Agent 自动填入 2FA"
-          @change="${this.onAgentAutofillToggleChange_}">
-      </cr-toggle>
-    </div>
-
-    <div class="settings-box bo-totp-row">
-      <div class="start bo-totp-row-info">
-        <div class="bo-totp-title-line">允许 AI Agent 读取 2FA 验证码</div>
-        <div class="secondary">开启后 Agent 可在当前匹配域名页面读取实时 6 位动态码（适用于特殊输入框；不暴露原始密钥）</div>
-      </div>
-      <cr-toggle id="totpAgentReadCodeToggle"
-          .checked="${this.isAgentReadCodeAllowed_()}"
-          aria-label="允许 AI Agent 读取 2FA 验证码"
-          @change="${this.onAgentReadCodeToggleChange_}">
-      </cr-toggle>
+      <select id="totpAgentPermSelect"
+          class="md-select bo-totp-select"
+          aria-label="AI Agent 访问权限"
+          .value="${this.getAgentPermissionMode_()}"
+          @change="${this.onAgentPermissionChange_}">
+        <option value="autofill"
+            ?selected="${this.getAgentPermissionMode_() === 'autofill'}">
+          仅自动填入（推荐）
+        </option>
+        <option value="full"
+            ?selected="${this.getAgentPermissionMode_() === 'full'}">
+          完全访问
+        </option>
+        <option value="deny"
+            ?selected="${this.getAgentPermissionMode_() === 'deny'}">
+          禁止访问
+        </option>
+      </select>
     </div>
 
     <div class="settings-box bo-totp-row">
