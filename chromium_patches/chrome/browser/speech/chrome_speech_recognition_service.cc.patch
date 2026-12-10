@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/speech/chrome_speech_recognition_service.cc b/chrome/browser/speech/chrome_speech_recognition_service.cc
-index 67a5d23c04239..3ff3e94b86aac 100644
+index ec8a3265aa7d3..70fc74a604e97 100644
 --- a/chrome/browser/speech/chrome_speech_recognition_service.cc
 +++ b/chrome/browser/speech/chrome_speech_recognition_service.cc
-@@ -13,10 +13,12 @@
- #include "base/strings/string_util.h"
+@@ -17,10 +17,12 @@
+ #include "base/time/time.h"
  #include "build/build_config.h"
  #include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseokay/shell/local_shell.h"
@@ -15,7 +15,7 @@ index 67a5d23c04239..3ff3e94b86aac 100644
  #include "chrome/browser/speech/on_device_live_caption_recognizer.h"
  #include "chrome/grit/generated_resources.h"
  #include "components/live_caption/pref_names.h"
-@@ -98,6 +100,16 @@ void ChromeSpeechRecognitionService::BindRecognizer(
+@@ -103,6 +105,16 @@ void ChromeSpeechRecognitionService::BindRecognizer(
      options->language = language_name;
    }
  
@@ -32,7 +32,7 @@ index 67a5d23c04239..3ff3e94b86aac 100644
    if (base::FeatureList::IsEnabled(
            media::kLiveCaptionSpeechRecognitionSmallExpertModel) &&
        options &&
-@@ -150,6 +162,18 @@ void ChromeSpeechRecognitionService::BindWebSpeechRecognizer(
+@@ -155,6 +167,18 @@ void ChromeSpeechRecognitionService::BindWebSpeechRecognizer(
      int sample_rate,
      media::mojom::SpeechRecognitionOptionsPtr options,
      bool continuous) {
@@ -48,23 +48,52 @@ index 67a5d23c04239..3ff3e94b86aac 100644
 +    return;
 +  }
 +
-   LaunchIfNotRunning();
-   if (speech_recognition_service_.is_bound()) {
-     if (!speech_recognition_context_remote_.is_bound() ||
-@@ -232,7 +256,8 @@ void ChromeSpeechRecognitionService::BindSodaRecognizer(
- 
-     speech_recognition_context_remote_->BindRecognizer(
-         std::move(receiver), std::move(client), std::move(options),
--        std::move(callback));
-+        mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-+            std::move(callback), /*is_multichannel_supported=*/false));
-     return;
+   const std::optional<std::string> requested_language =
+       options ? options->language : std::nullopt;
+   if (!ResolveSodaLanguageConfig(requested_language)) {
+@@ -233,7 +257,8 @@ void ChromeSpeechRecognitionService::BindSodaRecognizer(
+       EnsureSpeechRecognitionContextBound();
+       speech_recognition_context_remote_->BindRecognizer(
+           std::move(receiver), std::move(client), std::move(options),
+-          std::move(callback));
++          mojo::WrapCallbackWithDefaultInvokeIfNotRun(
++              std::move(callback), /*is_multichannel_supported=*/false));
+       return;
+     }
+   }
+@@ -272,15 +297,43 @@ std::optional<speech::SodaLanguagePackComponentConfig>
+ ChromeSpeechRecognitionService::ResolveSodaLanguageConfig(
+     const std::optional<std::string>& language) const {
+   if (language.has_value()) {
+-    return speech::GetLanguageComponentConfigMatchingLanguageSubtag(*language);
++    if (auto cfg = speech::GetLanguageComponentConfig(*language)) {
++      return cfg;
++    }
++    if (auto cfg = speech::GetLanguageComponentConfigMatchingLanguageSubtag(
++            *language)) {
++      return cfg;
++    }
++    return speech::GetLanguageComponentConfig(kUsEnglishLocale);
    }
  
-@@ -266,6 +291,19 @@ void ChromeSpeechRecognitionService::OnSodaProgress(
-     speech::LanguageCode /*language_code*/,
-     int /*progress*/) {}
- 
+   PrefService* profile_prefs = user_prefs::UserPrefs::Get(context_);
+   if (!profile_prefs) {
+     return std::nullopt;
+   }
+-  return speech::GetLanguageComponentConfigMatchingLanguageSubtag(
+-      prefs::GetLiveCaptionLanguageCode(profile_prefs));
++  const std::string live_caption_language =
++      prefs::GetLiveCaptionLanguageCode(profile_prefs);
++  if (auto cfg = speech::GetLanguageComponentConfig(live_caption_language)) {
++    return cfg;
++  }
++  if (auto cfg = speech::GetLanguageComponentConfigMatchingLanguageSubtag(
++          live_caption_language)) {
++    return cfg;
++  }
++  return speech::GetLanguageComponentConfig(kUsEnglishLocale);
++}
++
 +std::string ChromeSpeechRecognitionService::GetSelectedCloudAsrModel() const {
 +  PrefService* profile_prefs =
 +      context_ ? user_prefs::UserPrefs::Get(context_) : nullptr;
@@ -76,48 +105,27 @@ index 67a5d23c04239..3ff3e94b86aac 100644
 +    return model;
 +  }
 +  return std::string();
-+}
-+
- void ChromeSpeechRecognitionService::LaunchIfNotRunning() {
-   if (speech_recognition_service_.is_bound()) {
-     return;
-@@ -286,17 +324,35 @@ void ChromeSpeechRecognitionService::LaunchIfNotRunning() {
-       prefs::GetLiveCaptionLanguageCode(profile_prefs);
+ }
  
-   std::optional<speech::SodaLanguagePackComponentConfig> language_config =
--      speech::GetLanguageComponentConfig(language_name);
--  CHECK(language_config);
--  base::UmaHistogramEnumeration("Accessibility.LiveCaption.SodaLanguage",
--                                language_config.value().language_code);
-+      [&]() -> std::optional<speech::SodaLanguagePackComponentConfig> {
-+    if (auto cfg = speech::GetLanguageComponentConfig(language_name)) {
-+      return cfg;
-+    }
-+    if (auto cfg = speech::GetLanguageComponentConfigMatchingLanguageSubtag(
-+            language_name)) {
-+      return cfg;
-+    }
-+    return speech::GetLanguageComponentConfig(kUsEnglishLocale);
-+  }();
-+  if (language_config) {
-+    base::UmaHistogramEnumeration("Accessibility.LiveCaption.SodaLanguage",
-+                                  language_config.value().language_code);
-+  }
- 
-   base::FilePath binary_path;
-   binary_path = global_prefs->GetFilePath(prefs::kSodaBinaryPath);
+ void ChromeSpeechRecognitionService::LaunchIfNotRunning(
+@@ -317,10 +370,17 @@ void ChromeSpeechRecognitionService::LaunchIfNotRunning(
    base::flat_map<std::string, base::FilePath> config_paths =
        ChromeSpeechRecognitionService::GetSodaConfigPaths();
  
--  if (binary_path.empty() || config_paths[language_name].empty()) {
-+  base::FilePath selected_config_path = config_paths[language_name];
-+  if (selected_config_path.empty() && language_config) {
-+    selected_config_path = config_paths[language_config->language_name];
+-  const std::string target_language(language_config->language_name);
+-  auto config_it = config_paths.find(target_language);
+-  if (binary_path.empty() || config_it == config_paths.end() ||
+-      config_it->second.empty()) {
++  std::string target_language(language_config->language_name);
++  base::FilePath selected_config_path;
++  if (auto config_it = config_paths.find(target_language);
++      config_it != config_paths.end()) {
++    selected_config_path = config_it->second;
 +  }
 +  if (selected_config_path.empty() && !config_paths.empty()) {
++    target_language = config_paths.begin()->first;
 +    selected_config_path = config_paths.begin()->second;
 +  }
-+
 +  if (binary_path.empty() || selected_config_path.empty()) {
      LOG(ERROR) << "Unable to find SODA files on the device.";
      return;

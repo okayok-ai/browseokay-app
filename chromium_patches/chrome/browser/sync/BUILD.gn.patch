@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/sync/BUILD.gn b/chrome/browser/sync/BUILD.gn
-index 619487052fb20..eaecf8bea04b7 100644
+index 3198567864b91..88161f787ec28 100644
 --- a/chrome/browser/sync/BUILD.gn
 +++ b/chrome/browser/sync/BUILD.gn
 @@ -121,6 +121,7 @@ source_set("sync") {

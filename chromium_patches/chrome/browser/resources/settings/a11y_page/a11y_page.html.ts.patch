@@ -1,17 +1,17 @@
 diff --git a/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts b/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
-index 5205d525ec6b8..909e941719d42 100644
+index 9e1cb518038b7..04a843fcbee08 100644
 --- a/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
 +++ b/chrome/browser/resources/settings/a11y_page/a11y_page.html.ts
-@@ -23,6 +23,12 @@ export function getHtml(this: SettingsA11yPageElement) {
+@@ -21,6 +21,12 @@ export function getHtml(this: SettingsA11yPageElement) {
  <if expr="is_macosx or is_win">
-         ${this.enableLiveCaption_ ? html`
-           <settings-live-caption></settings-live-caption>
-+          <cr-link-row id="browseokayAiSpeechLink" class="hr"
-+              label="语音识别模型设置"
-+              sub-label="在 Browseokay AI 中选择本地离线模型或云端模型"
-+              role-description="$i18n{subpageArrowRoleDescription}"
-+              @click="${this.onBrowseokayAiSpeechClick_}">
-+          </cr-link-row>
-         ` : ''}
-         <cr-link-row id="captions"
-             class="hr"
+     ${this.enableLiveCaption_ ? html`
+       <settings-live-caption></settings-live-caption>
++      <cr-link-row id="browseokayAiSpeechLink" class="hr"
++          label="语音识别模型设置"
++          sub-label="在 Browseokay AI 中选择本地离线模型或云端模型"
++          role-description="$i18n{subpageArrowRoleDescription}"
++          @click="${this.onBrowseokayAiSpeechClick_}">
++      </cr-link-row>
+     ` : ''}
+     <cr-link-row id="captions" class="hr"
+         label="$i18n{captionsPreferencesTitle}"

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 4130ef26808cb..d238f3e514957 100644
+index b2a20a729e8cc..5dd49a68a2228 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -2106,6 +2106,7 @@ source_set("browser") {
+@@ -2342,6 +2342,7 @@ source_set("browser") {
      "//chrome/browser/bookmarks",
      "//chrome/browser/bookmarks:impl",
      "//chrome/browser/breadcrumbs",

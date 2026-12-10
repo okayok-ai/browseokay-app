@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
-index 777b410350cf1..c0e0b3c1f7447 100644
+index 7c55c0b486eb8..298afb6b1406e 100644
 --- a/chrome/browser/ui/views/side_panel/BUILD.gn
 +++ b/chrome/browser/ui/views/side_panel/BUILD.gn
 @@ -11,6 +11,10 @@ source_set("side_panel") {
@@ -13,7 +13,7 @@ index 777b410350cf1..c0e0b3c1f7447 100644
      "comments/comments_side_panel_coordinator.cc",
      "comments/comments_side_panel_coordinator.h",
      "extensions/extension_side_panel_action_item_util.cc",
-@@ -94,6 +98,7 @@ source_set("side_panel") {
+@@ -95,6 +99,7 @@ source_set("side_panel") {
      "//chrome/app:generated_resources",
      "//chrome/app:generated_resources_grit",
      "//chrome/app/vector_icons",

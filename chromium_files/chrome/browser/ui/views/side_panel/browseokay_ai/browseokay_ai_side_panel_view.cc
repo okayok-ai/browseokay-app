@@ -102,7 +102,7 @@ BrowseokayAiSidePanelView::BrowseokayAiSidePanelView(Profile* profile)
     : views::WebView(profile), profile_(profile) {
   SetVisible(true);
   SidePanelUtil::GetSidePanelContentProxy(this)->SetAvailable(true);
-  set_allow_accelerators(true);
+  set_allow_accelerators_deprecated(true);
   SetPreferredSize(gfx::Size(kDefaultSidePanelWidth, 600));
 
   // Ensure the WebContents is created and observed for retry link clicks.

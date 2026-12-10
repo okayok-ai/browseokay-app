@@ -1,5 +1,5 @@
 diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
-index bf530fa545fdd..33cbdf70fcebd 100644
+index ca52815ca277e..8fa1f3755b2cf 100644
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
 @@ -10,6 +10,7 @@
@@ -10,7 +10,7 @@ index bf530fa545fdd..33cbdf70fcebd 100644
  #include "base/check.h"
  #include "base/command_line.h"
  #include "base/compiler_specific.h"
-@@ -1181,6 +1182,26 @@ void ChromeMainDelegate::SetupTracing() {
+@@ -1238,6 +1239,26 @@ void ChromeMainDelegate::SetupTracing() {
  }
  
  std::optional<int> ChromeMainDelegate::BasicStartupComplete() {

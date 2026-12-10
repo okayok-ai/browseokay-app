@@ -1,8 +1,8 @@
 diff --git a/components/sync/base/sync_util.h b/components/sync/base/sync_util.h
-index 7fadea3345059..45d7a8fe128a5 100644
+index 7569658db8cf3..9f27d45f2c957 100644
 --- a/components/sync/base/sync_util.h
 +++ b/components/sync/base/sync_util.h
-@@ -19,12 +19,10 @@ namespace syncer {
+@@ -20,12 +20,10 @@ namespace syncer {
  namespace internal {
  
  // Default sync server URL. Visible for testing.

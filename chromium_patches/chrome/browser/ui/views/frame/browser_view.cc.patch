@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 43789a4c66876..962e9b7e6bb4e 100644
+index 12c6d09eab416..80c9d762cac32 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -40,6 +40,10 @@
+@@ -39,6 +39,10 @@
  #include "build/build_config.h"
  #include "chrome/app/chrome_command_ids.h"
  #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
@@ -11,9 +11,9 @@ index 43789a4c66876..962e9b7e6bb4e 100644
 +#include "chrome/browser/browseokay/ui/space_overlay_hooks.h"
 +#include "chrome/browser/ui/simple_message_box.h"
  #include "chrome/browser/app_mode/app_mode_utils.h"
- #include "chrome/browser/browser_process.h"
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
-@@ -4590,6 +4594,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+ #include "chrome/browser/desktop_to_mobile_promos/promos_utils.h"
+@@ -4495,6 +4499,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -26,7 +26,7 @@ index 43789a4c66876..962e9b7e6bb4e 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -5136,6 +5146,34 @@ void BrowserView::AddedToWidget() {
+@@ -5041,6 +5051,34 @@ void BrowserView::AddedToWidget() {
    frame_view->UpdateMinimumSize();
    using_native_frame_ = browser_widget_->ShouldUseNativeFrame();
  

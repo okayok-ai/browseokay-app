@@ -91,11 +91,11 @@ ${!this.isInGridView_() ? html`
       <div class="wall-status">正在加载合集…</div>
     ` : html`
       <div class="col-grid">
-        ${this.collections_.map(col => html`
-          <button type="button" class="col-card" data-id="${col.id}"
+        ${this.collections_.map(item => html`
+          <button type="button" class="col-card" data-id="${item.id}"
               @click="${this.onCollectionClick_}">
-            <div class="col-thumb" style="${this.getCollectionThumbStyle_(col)}"></div>
-            <div class="col-name">${col.name}</div>
+            <div class="col-thumb" style="${this.getCollectionThumbStyle_(item)}"></div>
+            <div class="col-name">${item.name}</div>
           </button>
         `)}
       </div>
@@ -117,10 +117,10 @@ ${!this.isInGridView_() ? html`
       </div>
     ` : ''}
     <div class="item-grid">
-      ${this.getDisplayedWallpapers_().map((item, idx) => html`
+      ${this.getDisplayedWallpapers_().map((item, index) => html`
         <button type="button"
             class="item-tile ${this.wallpaper?.id === item.id ? 'active' : ''}"
-            data-index="${idx}" @click="${this.onItemClick_}"
+            data-index="${index}" @click="${this.onItemClick_}"
             title="${item.title}">
           <div class="item-thumb" style="${this.getItemThumbStyle_(item)}"></div>
           <div class="item-title">${item.title}</div>

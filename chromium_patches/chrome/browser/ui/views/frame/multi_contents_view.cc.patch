@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
-index a756f076ffce5..9f14c61522e41 100644
+index fce93f3a13464..7f96faf845153 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.cc
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
 @@ -507,8 +507,9 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
@@ -23,10 +23,10 @@ index a756f076ffce5..9f14c61522e41 100644
    }
    ViewSizes sizes = GetViewSizes(available_space);
  
-@@ -559,6 +563,16 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
- }
- 
+@@ -561,6 +565,16 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
  void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
+   UpdateTopSeparatorLayer(layout);
+ 
 +  // Browseokay: rounded Island viewport corners matching ego lite when not
 +  // fullscreen.
 +  const gfx::RoundedCornersF island_radii =

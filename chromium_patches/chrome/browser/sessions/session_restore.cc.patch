@@ -1,16 +1,16 @@
 diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
-index 734c2e1265a67..d2c8fe96a0b42 100644
+index dc66f4031d827..8efc1af25e5fa 100644
 --- a/chrome/browser/sessions/session_restore.cc
 +++ b/chrome/browser/sessions/session_restore.cc
-@@ -40,6 +40,7 @@
+@@ -41,6 +41,7 @@
  #include "build/build_config.h"
  #include "chrome/browser/after_startup_task_utils.h"
  #include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseokay/space/space_service.h"
  #include "chrome/browser/buildflags.h"
+ #include "chrome/browser/page_content_annotations/page_content_extraction_service_factory.h"
  #include "chrome/browser/prefs/session_startup_pref.h"
- #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
-@@ -841,6 +842,10 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+@@ -887,6 +888,10 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
            ShouldRestoreToExistingBrowser()) {
          // The first set of tabs is added to the existing browser.
          browser = browser_;
@@ -21,10 +21,10 @@ index 734c2e1265a67..d2c8fe96a0b42 100644
        } else {
  #if BUILDFLAG(IS_CHROMEOS)
          ash::BootTimesRecorder::Get()->AddLoginTimeMarker(
-@@ -1366,6 +1371,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
-       manager->SetWindowCreationInfo(
-           waap::NewWindowCreationSource::kSessionRestore, now);
-     }
+@@ -1428,6 +1433,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+     BrowserWindowInterface* browser_window =
+         waap::CreateBrowserWindowAndRecordCreationSource(
+             std::move(params), waap::NewWindowCreationSource::kSessionRestore);
 +    // Browseokay: rehydrate Space ids from SessionService window extra_data.
 +    browseokay::SpaceService::GetInstance()->AdoptRestoredBrowser(
 +        browser_window, extra_data);

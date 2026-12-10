@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/intro/intro_handler.cc b/chrome/browser/ui/webui/intro/intro_handler.cc
-index 654ef6a813ad3..e6f66968aebee 100644
+index 0bd96b2ae9f73..0d78a29042592 100644
 --- a/chrome/browser/ui/webui/intro/intro_handler.cc
 +++ b/chrome/browser/ui/webui/intro/intro_handler.cc
 @@ -5,7 +5,10 @@

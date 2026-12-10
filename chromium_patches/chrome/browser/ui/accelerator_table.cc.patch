@@ -1,12 +1,31 @@
 diff --git a/chrome/browser/ui/accelerator_table.cc b/chrome/browser/ui/accelerator_table.cc
-index 308ff4886478e..81d4ac2b086c1 100644
+index dc3c34de6e00c..7a1b9b007bba1 100644
 --- a/chrome/browser/ui/accelerator_table.cc
 +++ b/chrome/browser/ui/accelerator_table.cc
-@@ -332,6 +332,23 @@ std::vector<AcceleratorMapping> GetAcceleratorList() {
-     accelerators->emplace_back(
-         AcceleratorMapping({ui::VKEY_N, ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN,
-                             IDC_NEW_SPLIT_TAB}));
-+#elif BUILDFLAG(IS_MAC)
+@@ -361,6 +361,18 @@ constexpr int kReservedCommandIds[] = {
+     IDC_SELECT_PREVIOUS_TAB,
+     IDC_CYCLE_TO_NEXT_TAB,
+     IDC_CYCLE_TO_PREV_TAB,
++    IDC_BROWSEOKAY_NEXT_SPACE,
++    IDC_BROWSEOKAY_PREV_SPACE,
++    IDC_BROWSEOKAY_SPACE_MANAGER,
++    IDC_BROWSEOKAY_SELECT_SPACE_0,
++    IDC_BROWSEOKAY_SELECT_SPACE_1,
++    IDC_BROWSEOKAY_SELECT_SPACE_2,
++    IDC_BROWSEOKAY_SELECT_SPACE_3,
++    IDC_BROWSEOKAY_SELECT_SPACE_4,
++    IDC_BROWSEOKAY_SELECT_SPACE_5,
++    IDC_BROWSEOKAY_SELECT_SPACE_6,
++    IDC_BROWSEOKAY_SELECT_SPACE_7,
++    IDC_BROWSEOKAY_SELECT_SPACE_8,
+     IDC_EXIT,
+ };
+ 
+@@ -411,6 +423,25 @@ std::vector<AcceleratorMapping> GetAcceleratorList() {
+       accelerators->insert(accelerators->end(), table.begin(), table.end());
+     }
+ 
++#if BUILDFLAG(IS_MAC)
 +    accelerators->emplace_back(AcceleratorMapping(
 +        {ui::VKEY_S, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
 +         IDC_BROWSEOKAY_SPACE_MANAGER}));
@@ -23,6 +42,8 @@ index 308ff4886478e..81d4ac2b086c1 100644
 +          {static_cast<ui::KeyboardCode>(ui::VKEY_NUMPAD1 + i), ui::EF_ALT_DOWN,
 +           IDC_BROWSEOKAY_SELECT_SPACE_0 + i}));
 +    }
- #endif
- 
++#endif
++
      // See https://devblogs.microsoft.com/oldnewthing/20040329-00/?p=40003
+     // Doing this check here and not at the bottom since
+     // kUIDebugAcceleratorMap contains Ctrl+Alt keys but we don't enable those

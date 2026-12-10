@@ -104,11 +104,11 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
       </div>
       <div class="edit-label" style="margin-top:10px;">颜色</div>
       <div class="color-dot-row">
-        ${SOLID_ICON_COLORS.map(color => html`
+        ${SOLID_ICON_COLORS.map(item => html`
           <button type="button"
-              class="color-dot ${this.solidColor_ === color ? 'selected' : ''}"
-              style="background:${color};"
-              data-color="${color}"
+              class="color-dot ${this.solidColor_ === item ? 'selected' : ''}"
+              style="background:${item};"
+              data-color="${item}"
               @click="${this.onColorClick_}"></button>
         `)}
         <label class="color-dot rainbow" title="自定义颜色">

@@ -1,20 +1,20 @@
 diff --git a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h
-index 474306dd40056..7642cd5ff651f 100644
+index 16f9fd9916568..8b3babb1817e4 100644
 --- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h
-@@ -133,6 +133,8 @@ class HorizontalTabStripRegionViewOld : public TabStripRegionView {
+@@ -134,6 +134,8 @@ class HorizontalTabStripRegionViewOld : public TabStripRegionView {
    raw_ptr<TabStripScrollContainer> tab_strip_scroll_container_ = nullptr;
    raw_ptr<TabStripComboButton> combo_button_ = nullptr;
    raw_ptr<views::Button> new_tab_button_ = nullptr;
 +  // Space overview. Pinned to the trailing edge of the tab strip.
 +  raw_ptr<views::View> space_overview_button_ = nullptr;
-   raw_ptr<TabStripControlButton> unfocus_button_ = nullptr;
  
    std::unique_ptr<views::ActionViewController> action_view_controller_;
+ 
 @@ -186,6 +188,8 @@ class HorizontalTabStripRegionViewNew : public BaseTabStripRegionView {
    raw_ptr<views::View> reserved_grab_handle_space_ = nullptr;
    raw_ptr<TabStripComboButton> combo_button_ = nullptr;
-   raw_ptr<views::Button> new_tab_button_ = nullptr;
+   raw_ptr<shared::NewTabButton> new_tab_button_ = nullptr;
 +  // Space overview. Pinned to the trailing edge of the tab strip.
 +  raw_ptr<views::View> space_overview_button_ = nullptr;
  

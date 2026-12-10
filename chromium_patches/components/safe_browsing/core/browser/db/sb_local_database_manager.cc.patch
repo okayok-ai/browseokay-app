@@ -1,5 +1,5 @@
 diff --git a/components/safe_browsing/core/browser/db/sb_local_database_manager.cc b/components/safe_browsing/core/browser/db/sb_local_database_manager.cc
-index f8542a2d30ecc..2fe2184168033 100644
+index dcf3a97cc1d66..2585daa424a04 100644
 --- a/components/safe_browsing/core/browser/db/sb_local_database_manager.cc
 +++ b/components/safe_browsing/core/browser/db/sb_local_database_manager.cc
 @@ -90,19 +90,23 @@ ListInfos GetListInfos() {

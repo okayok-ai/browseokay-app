@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.ts b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-index eb1c480ef3703..6884a33dcdbc2 100644
+index 9ec2ca049b633..600e1540cdb05 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.ts
 @@ -10,6 +10,11 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
@@ -14,7 +14,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
  import './cards.js';
  import './categories.js';
  import './customize_toolbar/toolbar.js';
-@@ -22,6 +27,9 @@ import './wallpaper_search/wallpaper_search.js';
+@@ -21,6 +26,9 @@ import './wallpaper_search/wallpaper_search.js';
  import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
  import {HelpBubbleMixinLit} from 'chrome://resources/cr_components/help_bubble/help_bubble_mixin_lit.js';
  import {assert, assertNotReached, assertNotReachedCase} from 'chrome://resources/js/assert.js';
@@ -24,18 +24,17 @@ index eb1c480ef3703..6884a33dcdbc2 100644
  import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
  import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
-@@ -29,25 +37,25 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+@@ -28,24 +36,24 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import {getCss} from './app.css.js';
  import {getHtml} from './app.html.js';
  import type {AppearanceElement} from './appearance.js';
 +import type {BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySite} from './browseokay_ntp_shared.js';
 +import {clearBrowseokayPendingAction, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayNtpState, getLayoutDims, mergeBoConfig, resetAllBrowseokayNtp, toWebUiImageUrl} from './browseokay_ntp_shared.js';
  import type {CategoriesElement} from './categories.js';
--import type {BackgroundCollection, ManagementNoticeState} from './customize_chrome.mojom-webui.js';
--import {ChromeWebStoreCategory, ChromeWebStoreCollection, CustomizeChromeSection, NewTabPageType} from './customize_chrome.mojom-webui.js';
-+import type {BackgroundCollection, ManagementNoticeState, Theme} from './customize_chrome.mojom-webui.js';
-+import {CustomizeChromeSection, NewTabPageType} from './customize_chrome.mojom-webui.js';
- import {CustomizeChromeApiProxy} from './customize_chrome_api_proxy.js';
+-import type {BackgroundCollection, BrowserProxy, ManagementNoticeState} from './customize_chrome.mojom-webui.js';
+-import {browserProxyFactory, ChromeWebStoreCategory, ChromeWebStoreCollection, CustomizeChromeSection, NewTabPageType} from './customize_chrome.mojom-webui.js';
++import type {BackgroundCollection, BrowserProxy, ManagementNoticeState, Theme} from './customize_chrome.mojom-webui.js';
++import {browserProxyFactory, CustomizeChromeSection, NewTabPageType} from './customize_chrome.mojom-webui.js';
  import type {ThemesElement} from './themes.js';
  
 -const SECTION_TO_SELECTOR = {
@@ -60,10 +59,10 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    CATEGORIES = 'categories',
    THEMES = 'themes',
    TOOLBAR = 'toolbar',
-@@ -93,6 +101,12 @@ export class AppElement extends AppElementBase {
+@@ -83,6 +91,12 @@ export class AppElement extends AppElementBase {
+       showEditTheme_: {type: Boolean},
        showFooter_: {type: Boolean},
        showFooterForManagedBrowser_: {type: Boolean},
-       toolbarCustomizationEnabled_: {type: Boolean},
 +      theme_: {type: Object},
 +      boState_: {type: Object},
 +      boConfig_: {type: Object},
@@ -73,11 +72,25 @@ index eb1c480ef3703..6884a33dcdbc2 100644
      };
    }
  
-@@ -120,8 +134,24 @@ export class AppElement extends AppElementBase {
-   protected accessor showFooterForManagedBrowser_: boolean = false;
-   protected accessor toolbarCustomizationEnabled_: boolean =
+@@ -90,8 +104,6 @@ export class AppElement extends AppElementBase {
+   protected readonly modulesEnabled_: boolean =
+       loadTimeData.getBoolean('modulesEnabled');
+   protected accessor selectedCollection_: BackgroundCollection|null = null;
+-  protected readonly extensionsCardEnabled_: boolean =
+-      loadTimeData.getBoolean('extensionsCardEnabled');
+   private accessor extensionPolicyEnabled_: boolean = false;
+   private readonly footerEnabled_: boolean =
+       loadTimeData.getBoolean('footerEnabled');
+@@ -100,12 +112,28 @@ export class AppElement extends AppElementBase {
+   private accessor newTabPageType_: NewTabPageType =
+       NewTabPageType.kFirstPartyWebUI;
+   protected accessor showEditTheme_: boolean = true;
+-  protected accessor showFooter_: boolean = false;
++  private accessor showFooter_: boolean = false;
+   private accessor showFooterForManagedBrowser_: boolean = false;
+   protected readonly toolbarCustomizationEnabled_: boolean =
        loadTimeData.getBoolean('toolbarCustomizationEnabled');
-+  protected accessor theme_: Theme|null = null;
++  private accessor theme_: Theme|null = null;
 +  protected accessor boState_: BrowseokayNtpState = {
 +    wallpaper: null,
 +    dim: 18,
@@ -95,10 +108,10 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    private listenerIds_: number[] = [];
 +  private boStateListener_: WebUiListener|null = null;
 +  private lastPendingNonce_: number = 0;
-   private apiProxy_: CustomizeChromeApiProxy =
-       CustomizeChromeApiProxy.getInstance();
+   private apiProxy_: BrowserProxy = browserProxyFactory.getInstance();
  
-@@ -137,32 +167,24 @@ export class AppElement extends AppElementBase {
+   override connectedCallback() {
+@@ -120,32 +148,24 @@ export class AppElement extends AppElementBase {
            this.onSetThemeEditable_.bind(this)),
        this.apiProxy_.callbackRouter.setFooterSettings.addListener(
            this.onSetFooterSettings_.bind(this)),
@@ -142,7 +155,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
      }, {once: true});
    }
  
-@@ -173,6 +195,10 @@ export class AppElement extends AppElementBase {
+@@ -156,6 +176,10 @@ export class AppElement extends AppElementBase {
        assert(this.apiProxy_.callbackRouter.removeListener(id));
      }
      this.listenerIds_ = [];
@@ -153,7 +166,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    }
  
    override willUpdate(changedProperties: PropertyValues<this>) {
-@@ -195,31 +221,55 @@ export class AppElement extends AppElementBase {
+@@ -177,31 +201,55 @@ export class AppElement extends AppElementBase {
          ['#appearanceElement', '#editThemeButton']);
    }
  
@@ -229,7 +242,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    private onAttachedTabStateUpdated_(newTabPageType: NewTabPageType) {
      if (this.newTabPageType_ === newTabPageType) {
        return;
-@@ -227,8 +277,6 @@ export class AppElement extends AppElementBase {
+@@ -209,8 +257,6 @@ export class AppElement extends AppElementBase {
  
      this.newTabPageType_ = newTabPageType;
  
@@ -238,7 +251,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
      if (!this.isSourceTabFirstPartyNtp_() &&
          !this.pageSupportedOnNonFirstPartyNtps()) {
        this.page_ = CustomizeChromePage.OVERVIEW;
-@@ -242,14 +290,10 @@ export class AppElement extends AppElementBase {
+@@ -224,14 +270,10 @@ export class AppElement extends AppElementBase {
    private onSetFooterSettings_(
        _: boolean, extensionPolicyEnabled: boolean,
        managementNoticeState: ManagementNoticeState) {
@@ -250,10 +263,10 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    }
  
 -
-   protected computeShowFooter_(): boolean {
+   private computeShowFooter_(): boolean {
      return this.footerEnabled_ &&
          ((this.extensionPolicyEnabled_ &&
-@@ -263,18 +307,23 @@ export class AppElement extends AppElementBase {
+@@ -245,18 +287,23 @@ export class AppElement extends AppElementBase {
  
    protected async onBackClick_() {
      switch (this.page_) {
@@ -279,7 +292,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
          break;
        case CustomizeChromePage.OVERVIEW:
          assertNotReached();
-@@ -283,6 +332,122 @@ export class AppElement extends AppElementBase {
+@@ -265,6 +312,122 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -402,7 +415,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    protected async onEditThemeClick_() {
      this.page_ = CustomizeChromePage.CATEGORIES;
      await this.updateComplete;
-@@ -302,7 +467,6 @@ export class AppElement extends AppElementBase {
+@@ -284,7 +447,6 @@ export class AppElement extends AppElementBase {
    protected async onLocalImageUpload_() {
      this.page_ = CustomizeChromePage.OVERVIEW;
      await this.updateComplete;
@@ -410,7 +423,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    }
  
    protected onWallpaperSearchClick_() {
-@@ -317,32 +481,6 @@ export class AppElement extends AppElementBase {
+@@ -299,32 +461,6 @@ export class AppElement extends AppElementBase {
      page.focusOnBackButton();
    }
  
@@ -443,7 +456,7 @@ index eb1c480ef3703..6884a33dcdbc2 100644
    protected onToolbarCustomizationButtonClick_() {
      this.openToolbarCustomizationPage();
      chrome.metricsPrivate.recordUserAction(
-@@ -358,7 +496,8 @@ export class AppElement extends AppElementBase {
+@@ -340,7 +476,8 @@ export class AppElement extends AppElementBase {
    }
  
    private pageSupportedOnNonFirstPartyNtps() {

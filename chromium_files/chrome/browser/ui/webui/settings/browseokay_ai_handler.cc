@@ -425,7 +425,7 @@ void BrowseokayAiHandler::HandleOpenBrowseokayAiUrl(
   if (content::WebContents* wc = web_ui()->GetWebContents()) {
     wc->OpenURL(
         content::OpenURLParams(target, content::Referrer(),
-                               WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                               WindowOpenDisposition::kNewForegroundTab,
                                ui::PAGE_TRANSITION_LINK, false),
         base::NullCallback());
   }

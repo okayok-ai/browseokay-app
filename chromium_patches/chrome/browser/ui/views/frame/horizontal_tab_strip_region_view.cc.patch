@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
-index ba82864fa392e..37006eb8943f4 100644
+index 7cf075810b7a7..43dce72f8ac2f 100644
 --- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
 @@ -4,11 +4,15 @@
@@ -18,7 +18,7 @@ index ba82864fa392e..37006eb8943f4 100644
  #include "chrome/browser/glic/public/glic_enabling.h"
  #include "chrome/browser/ui/actions/chrome_action_id.h"
  #include "chrome/browser/ui/browser_actions.h"
-@@ -75,6 +79,19 @@ inline constexpr int kTabStripRegionInternalPaddingMac = 12;
+@@ -77,6 +81,19 @@ inline constexpr int kTabStripRegionInternalPaddingMac = 12;
  
  namespace {
  
@@ -38,7 +38,7 @@ index ba82864fa392e..37006eb8943f4 100644
  class FrameGrabHandle : public views::View {
    METADATA_HEADER(FrameGrabHandle, views::View)
  
-@@ -258,6 +275,12 @@ HorizontalTabStripRegionViewOld::HorizontalTabStripRegionViewOld(
+@@ -248,6 +265,12 @@ HorizontalTabStripRegionViewOld::HorizontalTabStripRegionViewOld(
  #endif
    }
  
@@ -51,17 +51,14 @@ index ba82864fa392e..37006eb8943f4 100644
    reserved_grab_handle_space_ =
        AddChildView(std::make_unique<FrameGrabHandle>());
    reserved_grab_handle_space_->SetProperty(
-@@ -287,6 +310,9 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
+@@ -277,14 +300,26 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
    if (new_tab_button_) {
      RemoveChildViewT(std::exchange(new_tab_button_, nullptr));
    }
 +  if (space_overview_button_) {
 +    RemoveChildViewT(std::exchange(space_overview_button_, nullptr));
 +  }
-   if (unfocus_button_) {
-     RemoveChildViewT(std::exchange(unfocus_button_, nullptr));
-   }
-@@ -294,10 +320,19 @@ HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
+ }
  
  bool HorizontalTabStripRegionViewOld::IsPositionInWindowCaption(
      const gfx::Point& point) {
@@ -81,7 +78,7 @@ index ba82864fa392e..37006eb8943f4 100644
    if (combo_button_ && IsHitInView(combo_button_, point)) {
      return false;
    }
-@@ -356,6 +391,11 @@ views::View::Views HorizontalTabStripRegionViewOld::GetChildrenInZOrder() {
+@@ -339,6 +374,11 @@ views::View::Views HorizontalTabStripRegionViewOld::GetChildrenInZOrder() {
      children.emplace_back(reserved_grab_handle_space_.get());
    }
  
@@ -93,7 +90,7 @@ index ba82864fa392e..37006eb8943f4 100644
    return children;
  }
  
-@@ -402,6 +442,23 @@ void HorizontalTabStripRegionViewOld::Layout(PassKey) {
+@@ -378,6 +418,23 @@ void HorizontalTabStripRegionViewOld::Layout(PassKey) {
      // set the bounds.
      button_to_paint_to_layer->SetBoundsRect(button_new_bounds);
    }
@@ -117,7 +114,7 @@ index ba82864fa392e..37006eb8943f4 100644
  }
  
  bool HorizontalTabStripRegionViewOld::CanDrop(const OSExchangeData& data) {
-@@ -665,9 +722,10 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
+@@ -630,9 +687,10 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
  #endif
  
    // The new tab button overlaps the tabstrip. Render it to a layer and adjust
@@ -129,7 +126,7 @@ index ba82864fa392e..37006eb8943f4 100644
  
    if (button_to_paint_to_layer) {
      button_to_paint_to_layer->SetPaintToLayer();
-@@ -676,9 +734,20 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
+@@ -641,9 +699,20 @@ void HorizontalTabStripRegionViewOld::UpdateTabStripMargin() {
      // account for extra spacing.
      button_to_paint_to_layer->SetProperty(views::kViewIgnoredByLayoutKey, true);
  
@@ -153,8 +150,8 @@ index ba82864fa392e..37006eb8943f4 100644
    }
  
    // If the tab search button is before the tab strip, it also overlaps the
-@@ -805,6 +874,19 @@ HorizontalTabStripRegionViewNew::HorizontalTabStripRegionViewNew(
-                                  views::LayoutAlignment::kCenter);
+@@ -773,6 +842,19 @@ HorizontalTabStripRegionViewNew::HorizontalTabStripRegionViewNew(
+     new_tab_button_->SetProperty(views::kViewIgnoredByLayoutKey, true);
    }
  
 +  // Browseokay: Space Manager is pinned to the trailing edge.
@@ -173,7 +170,7 @@ index ba82864fa392e..37006eb8943f4 100644
    reserved_grab_handle_space_ =
        AddChildView(std::make_unique<FrameGrabHandle>());
    reserved_grab_handle_space_->SetProperty(
-@@ -833,13 +915,23 @@ HorizontalTabStripRegionViewNew::~HorizontalTabStripRegionViewNew() {
+@@ -801,13 +883,23 @@ HorizontalTabStripRegionViewNew::~HorizontalTabStripRegionViewNew() {
    if (new_tab_button_) {
      RemoveChildViewT(std::exchange(new_tab_button_, nullptr));
    }
@@ -197,7 +194,7 @@ index ba82864fa392e..37006eb8943f4 100644
    if (combo_button_ && IsHitInView(combo_button_, point)) {
      return false;
    }
-@@ -865,6 +957,9 @@ views::View::Views HorizontalTabStripRegionViewNew::GetChildrenInZOrder() {
+@@ -838,6 +930,9 @@ views::View::Views HorizontalTabStripRegionViewNew::GetChildrenInZOrder() {
    if (new_tab_button_) {
      children.emplace_back(new_tab_button_.get());
    }
@@ -207,9 +204,9 @@ index ba82864fa392e..37006eb8943f4 100644
    if (combo_button_) {
      children.emplace_back(combo_button_.get());
    }
-@@ -950,6 +1045,10 @@ gfx::Rect HorizontalTabStripRegionViewNew::GetTabStripDraggableBounds() const {
-   if (new_tab_button_ && new_tab_button_->GetVisible()) {
-     trailing_reserved_width += new_tab_button_->GetPreferredSize().width();
+@@ -935,6 +1030,10 @@ gfx::Rect HorizontalTabStripRegionViewNew::GetTabStripDraggableBounds() const {
+   if (new_tab_button_) {
+     trailing_reserved_width += GetNewTabButtonReservedWidth(new_tab_button_);
    }
 +  if (space_overview_button_ && space_overview_button_->GetVisible()) {
 +    trailing_reserved_width +=

@@ -499,7 +499,7 @@ SpaceCdpResult HandleSpaceCdpMessage(
       return result;
     }
     NavigateParams nav(space.browser(), GURL(*url), ui::PAGE_TRANSITION_TYPED);
-    nav.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    nav.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&nav);
     content::WebContents* contents = nav.navigated_or_inserted_contents;
     std::string new_id;

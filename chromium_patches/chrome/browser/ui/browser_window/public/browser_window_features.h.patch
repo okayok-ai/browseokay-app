@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/browser_window/public/browser_window_features.h b/chrome/browser/ui/browser_window/public/browser_window_features.h
-index 51a4352ef2907..ec81058962656 100644
+index 89012e564ddd0..6878aef84021c 100644
 --- a/chrome/browser/ui/browser_window/public/browser_window_features.h
 +++ b/chrome/browser/ui/browser_window/public/browser_window_features.h
-@@ -62,6 +62,7 @@ class BrowserWindowInterface;
+@@ -64,6 +64,7 @@ class BrowserWindowInterface;
  class BrowserWindowModalDialogDelegate;
  class BrowserWindowThemeObserver;
  class BrowserWindowZoomObserver;
@@ -10,7 +10,7 @@ index 51a4352ef2907..ec81058962656 100644
  class CallToActionLock;
  class ChromeLabsCoordinator;
  class ColorProviderBrowserHelper;
-@@ -324,6 +325,8 @@ class BrowserWindowFeatures {
+@@ -332,6 +333,8 @@ class BrowserWindowFeatures {
    std::unique_ptr<BookmarksServiceFeature> bookmarks_service_feature_;
    std::unique_ptr<BookmarksSidePanelCoordinator>
        bookmarks_side_panel_coordinator_;

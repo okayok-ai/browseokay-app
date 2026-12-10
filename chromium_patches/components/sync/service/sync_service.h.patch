@@ -1,8 +1,8 @@
 diff --git a/components/sync/service/sync_service.h b/components/sync/service/sync_service.h
-index d55f8835982ee..eaf50f3a0d7af 100644
+index 63dd5378d4795..8f843e3748bd2 100644
 --- a/components/sync/service/sync_service.h
 +++ b/components/sync/service/sync_service.h
-@@ -597,6 +597,10 @@ class SyncService : public KeyedService {
+@@ -609,6 +609,10 @@ class SyncService : public KeyedService {
    // OBSERVERS
    //////////////////////////////////////////////////////////////////////////////
  

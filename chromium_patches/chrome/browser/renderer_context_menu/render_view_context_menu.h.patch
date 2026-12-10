@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.h b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-index d45ba8e2ddcba..f981fe81989c0 100644
+index 0eb0f5d64c8ef..094a864cfc6ad 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-@@ -441,6 +441,8 @@ class RenderViewContextMenu
+@@ -450,6 +450,8 @@ class RenderViewContextMenu
    void ExecCopyLinkText();
    void ExecCopyImageAt();
    void ExecSearchLensForImage(int event_flags);

@@ -1,5 +1,5 @@
 diff --git a/components/sync/service/sync_service_impl.h b/components/sync/service/sync_service_impl.h
-index ba56598bb08e0..1d19db904c86e 100644
+index 6dceb3b320a2e..0cce41fb2c669 100644
 --- a/components/sync/service/sync_service_impl.h
 +++ b/components/sync/service/sync_service_impl.h
 @@ -104,6 +104,7 @@ class SyncServiceImpl : public SyncService,
@@ -10,9 +10,9 @@ index ba56598bb08e0..1d19db904c86e 100644
    };
  
    explicit SyncServiceImpl(InitParams init_params);
-@@ -148,6 +149,7 @@ class SyncServiceImpl : public SyncService,
-   void SetInvalidationsForSessionsEnabled(bool enabled) override;
+@@ -149,6 +150,7 @@ class SyncServiceImpl : public SyncService,
  #endif  // BUILDFLAG(IS_ANDROID)
+   void SetPasskeysLocked(bool passkeys_locked) override;
    void SendExplicitPassphraseToPlatformClient() override;
 +  void ResetSyncDataForCustomAuth() override;
    void AddObserver(SyncServiceObserver* observer) override;

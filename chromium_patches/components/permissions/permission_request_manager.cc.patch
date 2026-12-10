@@ -1,8 +1,8 @@
 diff --git a/components/permissions/permission_request_manager.cc b/components/permissions/permission_request_manager.cc
-index f331f4df78737..aabf6e2fb911b 100644
+index 79bae77cbbc17..9097f9a3e6e12 100644
 --- a/components/permissions/permission_request_manager.cc
 +++ b/components/permissions/permission_request_manager.cc
-@@ -1108,6 +1108,13 @@ void PermissionRequestManager::DequeueRequestIfNeeded() {
+@@ -1201,6 +1201,13 @@ void PermissionRequestManager::DequeueRequestIfNeeded() {
      }
    }
  

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 99db6a609baea..1fbf4f5ba6cd7 100644
+index 3e90c02af7d76..94ca705c172cf 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -35,6 +35,7 @@
+@@ -37,6 +37,7 @@
  #include "base/memory/raw_ptr.h"
  #include "base/memory/scoped_refptr.h"
  #include "base/memory/self_deleting.h"
@@ -10,7 +10,7 @@ index 99db6a609baea..1fbf4f5ba6cd7 100644
  #include "base/metrics/field_trial_params.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/no_destructor.h"
-@@ -70,6 +71,7 @@
+@@ -73,6 +74,7 @@
  #include "chrome/browser/browser_about_handler.h"
  #include "chrome/browser/browser_features.h"
  #include "chrome/browser/browser_process.h"
@@ -18,7 +18,7 @@ index 99db6a609baea..1fbf4f5ba6cd7 100644
  #include "chrome/browser/browsing_data/chrome_browsing_data_model_delegate.h"
  #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
  #include "chrome/browser/btm/btm_browser_signin_detector.h"
-@@ -7450,6 +7452,55 @@ bool ChromeContentBrowserClient::HandleExternalProtocol(
+@@ -7714,6 +7716,55 @@ bool ChromeContentBrowserClient::HandleExternalProtocol(
      mojo::PendingRemote<network::mojom::URLLoaderFactory>* out_factory) {
    CHECK(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
  
@@ -59,7 +59,7 @@ index 99db6a609baea..1fbf4f5ba6cd7 100644
 +                if (web_contents) {
 +                  content::OpenURLParams params(
 +                      GURL("chrome://settings/people"), content::Referrer(),
-+                      WindowOpenDisposition::CURRENT_TAB,
++                      WindowOpenDisposition::kCurrentTab,
 +                      ui::PAGE_TRANSITION_AUTO_TOPLEVEL, false);
 +                  web_contents->OpenURL(params,
 +                                        /*navigation_handle_callback=*/{});
@@ -71,6 +71,6 @@ index 99db6a609baea..1fbf4f5ba6cd7 100644
 +  }
 +#endif
 +
+   // Direct launch schemes (google-chrome:, chromium:) are not supported on
+   // Android.
  #if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || \
-     BUILDFLAG(IS_WIN)
-   // Handle the google-chrome:// scheme (and chromium://).

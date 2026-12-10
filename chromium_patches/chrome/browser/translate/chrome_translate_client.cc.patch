@@ -1,10 +1,10 @@
 diff --git a/chrome/browser/translate/chrome_translate_client.cc b/chrome/browser/translate/chrome_translate_client.cc
-index e25bbfa7bba4f..8564b24336f4c 100644
+index fe885216f9252..7cd5f080b62ce 100644
 --- a/chrome/browser/translate/chrome_translate_client.cc
 +++ b/chrome/browser/translate/chrome_translate_client.cc
-@@ -87,6 +87,11 @@
+@@ -83,6 +83,11 @@
+ #include "chrome/browser/ui/toasts/api/toast_id.h"
  #include "chrome/browser/ui/toasts/toast_controller.h"
- #include "chrome/browser/ui/toasts/toast_features.h"
  #include "chrome/browser/ui/views/translate/translate_bubble_controller.h"
 +#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 +#include "chrome/browser/browseokay/shell/local_shell.h"
@@ -14,7 +14,7 @@ index e25bbfa7bba4f..8564b24336f4c 100644
  #include "ui/base/l10n/l10n_util.h"
  #endif
  
-@@ -94,6 +99,59 @@ namespace {
+@@ -90,6 +95,59 @@ namespace {
  using metrics::TranslateEventProto;
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -111,10 +111,10 @@ index e25bbfa7bba4f..8564b24336f4c 100644
  }
  
  ChromeTranslateClient::~ChromeTranslateClient() {
-@@ -407,6 +495,23 @@ bool ChromeTranslateClient::ShowTranslateUI(
-   translate_manager_->GetActiveTranslateMetricsLogger()->LogUIChange(true);
+@@ -412,6 +500,24 @@ bool ChromeTranslateClient::ShowTranslateUI(
  #else
-   DCHECK(TranslateService::IsTranslateBubbleEnabled());
+   CHECK(TranslateService::IsTranslateBubbleEnabled(),
+         base::NotFatalUntil::M163);
 +  if (step == translate::TRANSLATE_STEP_TRANSLATE_ERROR &&
 +      (error_type == translate::TranslateErrors::BAD_ORIGIN ||
 +       error_type == translate::TranslateErrors::SCRIPT_LOAD_ERROR)) {
@@ -127,6 +127,7 @@ index e25bbfa7bba4f..8564b24336f4c 100644
 +              ? BrowseokayTranslateNoticeInfoBarDelegate::Kind::kAuthRequired
 +              : BrowseokayTranslateNoticeInfoBarDelegate::Kind::kCreditsExhausted;
 +      infobar_manager->AddInfoBar(CreateConfirmInfoBar(
++          ConfirmInfoBarCreationAllowlist::GetPassKeyForMigration(),
 +          std::make_unique<BrowseokayTranslateNoticeInfoBarDelegate>(kind,
 +                                                                     profile)));
 +    }

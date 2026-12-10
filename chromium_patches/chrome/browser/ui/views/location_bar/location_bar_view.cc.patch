@@ -1,15 +1,27 @@
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index bac174d0b227a..ad3ec85fe5035 100644
+index 0bf5b0e521edb..bc158f216438d 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-@@ -250,10 +250,10 @@ LocationBarView::LocationBarView(BrowserWindowInterface* browser,
+@@ -253,22 +253,10 @@ LocationBarView::LocationBarView(BrowserWindowInterface* browser,
              return false;
            }
  
--          // Show focus ring when the Omnibox is visibly focused and the popup
--          // is closed.
+-          // Show focus ring when the Omnibox is visibly focused and either the
+-          // popup is closed or it's the full WebUI popup, which keeps the
+-          // focused look (see `ShouldUsePopupOpenAppearance()`). Under the full
+-          // popup, the native ring only fills in until the popup's web content
+-          // completes its first paint, since the popup is see-through until
+-          // then. From then on the popup shows focus itself.
+-          const bool full_popup_completed_first_paint =
+-              v->is_full_webui_omnibox_ &&
+-              v->GetOmniboxController()->popup_state_manager()->popup_state() ==
+-                  OmniboxPopupState::kFull &&
+-              v->omnibox_popup_view_ && v->omnibox_popup_view_->popup_host() &&
+-              v->omnibox_popup_view_->popup_host()
+-                  ->CompletedFirstVisuallyNonEmptyPaint();
 -          return v->GetOmniboxController()->edit_model()->is_caret_visible() &&
--                 !v->GetOmniboxController()->IsPopupOpen();
+-                 !v->ShouldUsePopupOpenAppearance() &&
+-                 !full_popup_completed_first_paint;
 +          // Browseokay: keep the omnibox borderless like ego lite (no thick
 +          // Chromium blue focus ring around the location bar).
 +          (void)v;

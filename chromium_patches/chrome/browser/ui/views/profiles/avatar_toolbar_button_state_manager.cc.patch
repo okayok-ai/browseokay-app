@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
-index 4379260681a50..1d9491dcbcd0f 100644
+index d71c82ef0b84a..a8cd902fbc1ee 100644
 --- a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 +++ b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
-@@ -26,6 +26,7 @@
+@@ -25,6 +25,7 @@
  #include "base/timer/timer.h"
  #include "chrome/app/vector_icons/vector_icons.h"
  #include "chrome/browser/browser_process.h"
@@ -10,7 +10,7 @@ index 4379260681a50..1d9491dcbcd0f 100644
  #include "chrome/browser/enterprise/browser_management/management_service_factory.h"
  #include "chrome/browser/enterprise/util/managed_browser_utils.h"
  #include "chrome/browser/profiles/batch_upload/batch_upload_service_factory.h"
-@@ -147,6 +148,14 @@ std::pair<gfx::Image, AvatarIconType> GetProfileAvatarImage(
+@@ -149,6 +150,14 @@ std::pair<gfx::Image, AvatarIconType> GetProfileAvatarImage(
      Profile& profile,
      const ui::ColorProvider& color_provider,
      int preferred_size) {
@@ -25,7 +25,7 @@ index 4379260681a50..1d9491dcbcd0f 100644
    ProfileAttributesEntry* entry = GetProfileAttributesEntry(profile);
    if (!entry) {  // This can happen if the user deletes the current profile.
      return {ui::ResourceBundle::GetSharedInstance().GetImageNamed(
-@@ -2015,12 +2024,21 @@ class ManagementStateProvider : public StateProvider,
+@@ -2044,12 +2053,21 @@ class ManagementStateProvider : public StateProvider,
  #endif
  
  // Regular State, should always have the lowest priority.
@@ -50,7 +50,7 @@ index 4379260681a50..1d9491dcbcd0f 100644
  
    // StateProvider:
    bool IsActive() const override {
-@@ -2039,6 +2057,23 @@ class NormalStateProvider : public StateProvider {
+@@ -2068,6 +2086,23 @@ class NormalStateProvider : public StateProvider {
        const ui::ColorProvider& /*color_provider*/) const override {
      return std::nullopt;
    }
@@ -74,9 +74,9 @@ index 4379260681a50..1d9491dcbcd0f 100644
  };
  
  }  // namespace
-@@ -2391,8 +2426,10 @@ void AvatarToolbarButtonStateManager::CreateStatesAndListeners(
-   // Web app has limited toolbar space, thus always show kNormal state.
-   if (web_app::AppBrowserController::IsWebApp(browser)) {
+@@ -2430,8 +2465,10 @@ void AvatarToolbarButtonStateManager::CreateStatesAndListeners(
+   if (web_app::AppBrowserController::IsWebApp(browser) ||
+       !AvatarToolbarButtonInterface::CanShowForProfile(profile)) {
      // This state is always active.
 -    states_[ButtonState::kNormal] =
 -        std::make_unique<NormalStateProvider>(profile, /*state_observer=*/this);
@@ -87,7 +87,7 @@ index 4379260681a50..1d9491dcbcd0f 100644
      return;
    }
  
-@@ -2491,8 +2528,10 @@ void AvatarToolbarButtonStateManager::CreateStatesAndListeners(
+@@ -2541,8 +2578,10 @@ void AvatarToolbarButtonStateManager::CreateStatesAndListeners(
    }
  
    // This state is always active.

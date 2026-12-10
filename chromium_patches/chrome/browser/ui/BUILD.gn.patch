@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 8212601f1ce26..b482f6baee0ce 100644
+index 3dacee3a721f7..4c7f6f7a47f15 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
-@@ -673,6 +673,7 @@ if (!is_android) {
+@@ -675,6 +675,7 @@ if (!is_android) {
        "//chrome/app:command_ids",
        "//chrome/browser:browser_process",
        "//chrome/browser/actor/ui:actor_overlay",

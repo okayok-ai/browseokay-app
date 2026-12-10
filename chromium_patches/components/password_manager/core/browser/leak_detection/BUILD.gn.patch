@@ -1,8 +1,8 @@
 diff --git a/components/password_manager/core/browser/leak_detection/BUILD.gn b/components/password_manager/core/browser/leak_detection/BUILD.gn
-index 1fa55ce996f41..a43b7d0155530 100644
+index 78cac53d9d29a..773186b53bd55 100644
 --- a/components/password_manager/core/browser/leak_detection/BUILD.gn
 +++ b/components/password_manager/core/browser/leak_detection/BUILD.gn
-@@ -34,6 +34,8 @@ source_set("leak_detection") {
+@@ -35,6 +35,8 @@ source_set("leak_detection") {
    sources = [
      "encryption_utils.cc",
      "encryption_utils.h",

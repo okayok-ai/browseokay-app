@@ -1,8 +1,8 @@
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index cec69090c1de7..5b3f91f010a81 100644
+index c0914fd561e7d..38436f2991389 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -52,7 +52,28 @@
+@@ -36,7 +36,28 @@
  #define IDC_NEW_WINDOW                  34000
  #define IDC_NEW_INCOGNITO_WINDOW        34001
  #define IDC_NEW_ISOLATED_WINDOW         34002
@@ -31,10 +31,10 @@ index cec69090c1de7..5b3f91f010a81 100644
  #define IDC_NEW_TAB                     34014
  #define IDC_CLOSE_TAB                   34015
  #define IDC_SELECT_NEXT_TAB             34016
-@@ -412,6 +433,8 @@
- #define IDC_CONTENT_CONTEXT_ARCHIVE_GLIC 50233
- #define IDC_CONTENT_CONTEXT_GLIC    50234
+@@ -409,6 +430,8 @@
  #define IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION 50235
+ // Context menu item for Indigo (Try it on)
+ #define IDC_CONTENT_CONTEXT_INDIGO 50240
 +#define IDC_CONTENT_CONTEXT_BROWSEOKAY_SCAN_2FA_QR 50238
 +#define IDC_CONTENT_CONTEXT_BROWSEOKAY_FILL_2FA_CODE 50239
  // Context menu items in the bookmark bar

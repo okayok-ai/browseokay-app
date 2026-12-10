@@ -1,8 +1,8 @@
 diff --git a/components/translate/content/renderer/translate_agent.cc b/components/translate/content/renderer/translate_agent.cc
-index a5f6b536a899f..389b16b9b8840 100644
+index c4aa28e3198a9..0df0848d7b96e 100644
 --- a/components/translate/content/renderer/translate_agent.cc
 +++ b/components/translate/content/renderer/translate_agent.cc
-@@ -261,7 +261,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
+@@ -263,7 +263,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
          content_language, html_lang,
          translate::LanguageVerificationType::kNoPageContent);
    } else if (translate::IsTFLiteLanguageDetectionEnabled()) {
@@ -12,7 +12,7 @@ index a5f6b536a899f..389b16b9b8840 100644
      bool is_available = translate_language_detection_model_->IsAvailable();
      language =
          is_available
-@@ -269,11 +270,10 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
+@@ -271,11 +272,10 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
                    content_language, html_lang, contents,
                    &model_detected_language, &is_model_reliable,
                    model_reliability_score)
@@ -28,7 +28,7 @@ index a5f6b536a899f..389b16b9b8840 100644
      UMA_HISTOGRAM_BOOLEAN(
          "LanguageDetection.TFLiteModel.WasModelAvailableForDetection",
          is_available);
-@@ -282,7 +282,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
+@@ -284,7 +284,8 @@ void TranslateAgent::RunLanguageDetectionAndRegisterPage(
          !is_available &&
              language_detection_agent_->waiting_for_first_foreground());
      detection_model_version =
@@ -38,7 +38,7 @@ index a5f6b536a899f..389b16b9b8840 100644
      details.has_run_lang_detection = true;
    } else {
      // Use CLD3 and page contents to assist with language detection.
-@@ -389,7 +390,7 @@ void TranslateAgent::ExecuteScript(const std::string& script) {
+@@ -391,7 +392,7 @@ void TranslateAgent::ExecuteScript(const std::string& script) {
    if (!main_frame)
      return;
  
@@ -47,7 +47,7 @@ index a5f6b536a899f..389b16b9b8840 100644
    main_frame->ExecuteScriptInIsolatedWorld(
        world_id_, source, blink::BackForwardCacheAware::kAllow);
  }
-@@ -401,7 +402,7 @@ bool TranslateAgent::ExecuteScriptAndGetBoolResult(const std::string& script,
+@@ -403,7 +404,7 @@ bool TranslateAgent::ExecuteScriptAndGetBoolResult(const std::string& script,
      return fallback;
  
    v8::HandleScope handle_scope(main_frame->GetAgentGroupScheduler()->Isolate());
@@ -56,7 +56,7 @@ index a5f6b536a899f..389b16b9b8840 100644
    v8::Local<v8::Value> result =
        main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
            world_id_, source, blink::BackForwardCacheAware::kAllow);
-@@ -420,7 +421,7 @@ std::string TranslateAgent::ExecuteScriptAndGetStringResult(
+@@ -422,7 +423,7 @@ std::string TranslateAgent::ExecuteScriptAndGetStringResult(
  
    v8::Isolate* isolate = main_frame->GetAgentGroupScheduler()->Isolate();
    v8::HandleScope handle_scope(isolate);
@@ -65,7 +65,7 @@ index a5f6b536a899f..389b16b9b8840 100644
    v8::Local<v8::Value> result =
        main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
            world_id_, source, blink::BackForwardCacheAware::kAllow);
-@@ -446,7 +447,7 @@ double TranslateAgent::ExecuteScriptAndGetDoubleResult(
+@@ -448,7 +449,7 @@ double TranslateAgent::ExecuteScriptAndGetDoubleResult(
      return 0.0;
  
    v8::HandleScope handle_scope(main_frame->GetAgentGroupScheduler()->Isolate());
@@ -74,7 +74,7 @@ index a5f6b536a899f..389b16b9b8840 100644
    v8::Local<v8::Value> result =
        main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
            world_id_, source, blink::BackForwardCacheAware::kAllow);
-@@ -464,7 +465,7 @@ int64_t TranslateAgent::ExecuteScriptAndGetIntegerResult(
+@@ -466,7 +467,7 @@ int64_t TranslateAgent::ExecuteScriptAndGetIntegerResult(
      return 0;
  
    v8::HandleScope handle_scope(main_frame->GetAgentGroupScheduler()->Isolate());
@@ -83,7 +83,7 @@ index a5f6b536a899f..389b16b9b8840 100644
    v8::Local<v8::Value> result =
        main_frame->ExecuteScriptInIsolatedWorldAndReturnValue(
            world_id_, source, blink::BackForwardCacheAware::kAllow);
-@@ -526,6 +527,14 @@ void TranslateAgent::TranslateFrame(const std::string& translate_script,
+@@ -528,6 +529,14 @@ void TranslateAgent::TranslateFrame(const std::string& translate_script,
        return;
      }
      DCHECK(IsTranslateLibAvailable());

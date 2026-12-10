@@ -8,6 +8,7 @@
 
 #include "base/functional/bind.h"
 #include "base/location.h"
+#include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "google_apis/gaia/gaia_auth_util.h"
@@ -18,7 +19,7 @@ namespace {
 struct HookRegistry {
   BrowseokaySyncAuthProvider::ActiveAccountGetter account_getter;
   BrowseokaySyncAuthProvider::AccessTokenFetcher token_fetcher;
-  std::vector<BrowseokaySyncAuthProvider*> instances;
+  std::vector<raw_ptr<BrowseokaySyncAuthProvider>> instances;
 };
 
 HookRegistry& GetRegistry() {
@@ -46,7 +47,7 @@ void BrowseokaySyncAuthProvider::RegisterHooks(
 // static
 void BrowseokaySyncAuthProvider::NotifyAccountStateChanged(Profile* profile) {
   HookRegistry& reg = GetRegistry();
-  std::vector<BrowseokaySyncAuthProvider*> snapshot = reg.instances;
+  std::vector<raw_ptr<BrowseokaySyncAuthProvider>> snapshot = reg.instances;
   for (BrowseokaySyncAuthProvider* provider : snapshot) {
     if (!profile || provider->profile_ == profile) {
       provider->FireAccountStateChanged();

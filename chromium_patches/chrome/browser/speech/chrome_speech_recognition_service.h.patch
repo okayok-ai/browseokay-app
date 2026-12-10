@@ -1,17 +1,17 @@
 diff --git a/chrome/browser/speech/chrome_speech_recognition_service.h b/chrome/browser/speech/chrome_speech_recognition_service.h
-index 139efc10cb536..73e759c2b1b3b 100644
+index 67aa68c1e29ee..e1a62ee8a83f0 100644
 --- a/chrome/browser/speech/chrome_speech_recognition_service.h
 +++ b/chrome/browser/speech/chrome_speech_recognition_service.h
-@@ -113,6 +113,8 @@ class ChromeSpeechRecognitionService
-       media::mojom::SpeechRecognitionOptionsPtr options,
-       BindRecognizerCallback callback);
+@@ -126,6 +126,8 @@ class ChromeSpeechRecognitionService
+   std::optional<speech::SodaLanguagePackComponentConfig>
+   ResolveSodaLanguageConfig(const std::optional<std::string>& language) const;
  
 +  std::string GetSelectedCloudAsrModel() const;
 +
-   // Launches the speech recognition service in a sandboxed utility process.
-   void LaunchIfNotRunning();
- 
-@@ -135,6 +137,10 @@ class ChromeSpeechRecognitionService
+   // Launches the speech recognition service in a sandboxed utility process if
+   // it is not already running, validating SODA availability for `language` (or
+   // the profile's Live Caption language preference when `language` is unset).
+@@ -162,6 +164,10 @@ class ChromeSpeechRecognitionService
    std::unique_ptr<optimization_guide::ModelBrokerClient> model_broker_client_;
    mojo::UniqueReceiverSet<media::mojom::SpeechRecognitionRecognizer>
        on_device_recognizers_;

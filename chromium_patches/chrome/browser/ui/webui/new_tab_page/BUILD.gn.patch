@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui/new_tab_page/BUILD.gn b/chrome/browser/ui/webui/new_tab_page/BUILD.gn
-index 2de4e00261631..7fb77b3cee11a 100644
+index 9a63cb3dc1a8a..3e5ae25fff988 100644
 --- a/chrome/browser/ui/webui/new_tab_page/BUILD.gn
 +++ b/chrome/browser/ui/webui/new_tab_page/BUILD.gn
-@@ -187,8 +187,15 @@ source_set("impl") {
+@@ -178,8 +178,15 @@ source_set("core") {
    ]
  
    if (!is_android) {
@@ -16,5 +16,5 @@ index 2de4e00261631..7fb77b3cee11a 100644
        "//chrome/browser/ui:browser_window_header",
 +      "//chrome/browser/ui/customize_chrome",
        "//chrome/browser/ui/user_education",
-       "//chrome/browser/ui/views/new_tab_footer",
        "//chrome/browser/ui/views/side_panel",
+       "//chrome/browser/ui/views/side_panel/customize_chrome",

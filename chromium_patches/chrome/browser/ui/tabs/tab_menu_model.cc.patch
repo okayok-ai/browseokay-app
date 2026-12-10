@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/tabs/tab_menu_model.cc b/chrome/browser/ui/tabs/tab_menu_model.cc
-index eebdcb7ab32b4..b8b1012a0f974 100644
+index 7dcdbcfdbf5f0..b70b277aeaf7e 100644
 --- a/chrome/browser/ui/tabs/tab_menu_model.cc
 +++ b/chrome/browser/ui/tabs/tab_menu_model.cc
-@@ -497,6 +497,8 @@ void TabMenuModel::Build(int index) {
+@@ -509,6 +509,8 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
                ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
      }
    }

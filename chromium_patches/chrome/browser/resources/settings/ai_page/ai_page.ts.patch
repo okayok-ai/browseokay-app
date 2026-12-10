@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.ts b/chrome/browser/resources/settings/ai_page/ai_page.ts
-index 3d1d0e1ce1caa..1238baacdcc96 100644
+index 67a09c99d737b..1f692eb21ebf8 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.ts
 @@ -2,6 +2,7 @@
@@ -10,12 +10,21 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
  import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
  import '../controls/settings_toggle_button.js';
  import '../icons.html.js';
-@@ -16,9 +17,52 @@ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
- import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
+@@ -12,16 +13,69 @@ import '../internal/icons.html.js';
+ 
+ // </if>
+ 
++// <if expr="_google_chrome">
+ import {PrefService} from '/shared/settings/prefs2/pref_service.js';
++// </if>
  import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
++// <if expr="_google_chrome">
  import {assert, assertNotReached} from 'chrome://resources/js/assert.js';
++// </if>
 +import {sendWithPromise} from 'chrome://resources/js/cr.js';
++// <if expr="_google_chrome">
  import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
++// </if>
  import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  
 +interface BrowseokayAiPricing {
@@ -60,48 +69,68 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
 +  account?: BrowseokayAccountInfo;
 +}
 +
++// <if expr="_google_chrome">
  import type {SettingsToggleButtonElement} from '../controls/settings_toggle_button.js';
++// </if>
  import {loadTimeData} from '../i18n_setup.js';
++// <if expr="_google_chrome">
  import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
-@@ -63,6 +107,10 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
-       showGoogleSearchAiModeWorkspaceControl_: {type: Boolean},
-       showDictationControl_: {type: Boolean},
-       historySearchPref_: {type: Object},
+ import {AiPageInteractions, MetricsBrowserProxyImpl} from '../metrics_browser_proxy.js';
++// </if>
+ import {routes} from '../route.js';
+ import {Router} from '../router.js';
+ import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js';
+@@ -51,6 +105,16 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+     return getHtml.bind(this)();
+   }
+ 
++  static override get properties() {
++    return {
 +      aiState_: {type: Object},
 +      localActionBusy_: {type: Boolean},
 +      statusBanner_: {type: String},
 +      statusKind_: {type: String},
-       // <if expr="_google_chrome">
-       showOnDeviceAiSettings_: {type: Boolean},
-       onDeviceAiPref_: {type: Object},
-@@ -90,6 +138,10 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
++    };
++  }
++
++  // <if expr="_google_chrome">
+   protected readonly showComposeControl_: boolean =
+       loadTimeData.getBoolean('showComposeControl');
+   protected readonly showPasswordChangeControl_: boolean =
+@@ -67,22 +131,31 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
        loadTimeData.getBoolean('showGoogleSearchAiModeWorkspaceControl');
-   protected accessor showDictationControl_: boolean =
+   protected readonly showDictationControl_: boolean =
        loadTimeData.getBoolean('showDictationControl');
-+  protected accessor aiState_: BrowseokayAiState|null = null;
++  // </if>
++  private accessor aiState_: BrowseokayAiState|null = null;
 +  protected accessor localActionBusy_: boolean = false;
 +  protected accessor statusBanner_: string = '';
-+  protected accessor statusKind_: 'info'|'success'|'error' = 'info';
++  private accessor statusKind_: 'info'|'success'|'error' = 'info';
    // <if expr="_google_chrome">
-   protected accessor showOnDeviceAiSettings_: boolean =
-       loadTimeData.getBoolean('showOnDeviceAiSettings');
-@@ -102,6 +154,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+   protected readonly showOnDeviceAiAdvancedSettings_: boolean =
+       loadTimeData.getBoolean('showOnDeviceAiAdvancedSettings');
    // </if>
  
-   private shouldRecordMetrics_: boolean = true;
 +  private statusTimer_: number|null = null;
++  // <if expr="_google_chrome">
+   private shouldRecordMetrics_: boolean = true;
    private metricsBrowserProxy_: MetricsBrowserProxy =
        MetricsBrowserProxyImpl.getInstance();
-   // <if expr="_google_chrome">
-@@ -114,6 +167,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
-     this.mirrorPref(
-         SettingsAiPageFeaturePrefName.HISTORY_SEARCH, 'historySearchPref_');
+-  // <if expr="_google_chrome">
+   private onDeviceAiBrowserProxy_: OnDeviceAiBrowserProxy =
+       OnDeviceAiBrowserProxyImpl.getInstance();
+   // </if>
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    // <if expr="_google_chrome">
      this.maybeLogVisibilityMetrics_();
++    // </if>
 +    this.refreshBrowseokayAiState_();
      // <if expr="_google_chrome">
      const setOnDeviceAiPref = (onDeviceAiEnabled: OnDeviceAiEnabled) =>
          this.setOnDeviceAiPref_(onDeviceAiEnabled);
-@@ -122,6 +176,14 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -96,6 +169,15 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
      // </if>
    }
  
@@ -113,13 +142,54 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
 +    }
 +  }
 +
++  // <if expr="_google_chrome">
    private maybeLogVisibilityMetrics_() {
      // Only record metrics when the user first navigates to the main AI page.
      if (!this.shouldRecordMetrics_ ||
-@@ -389,6 +451,288 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+@@ -223,7 +305,6 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+     this.metricsBrowserProxy_.recordAction(action);
+   }
+ 
+-  // <if expr="_google_chrome">
+   protected getOnDeviceAiSectionTitle_(): string {
+     // When the subpage is available, the row inside the card is already
+     // labeled "On-device AI", so use a different title for the card itself.
+@@ -302,6 +383,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+     return map;
+   }
+ 
++  // <if expr="_google_chrome">
+   // SettingsViewMixinLit implementation.
+   override getAssociatedControlFor(childViewId: string): HTMLElement {
+     const ids = [
+@@ -310,9 +392,7 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+       'aiSuggestions',
+       'inlineCueMenu',
+       'skills',
+-      // <if expr="_google_chrome">
+       'onDeviceAi',
+-      // </if>
+     ];
+     assert(ids.includes(childViewId));
+ 
+@@ -338,12 +418,10 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
+         assert(this.showDictationControl_);
+         triggerId = 'dictationRow';
+         break;
+-      // <if expr="_google_chrome">
+       case 'onDeviceAi':
+         assert(this.showOnDeviceAiAdvancedSettings_);
+         triggerId = 'onDeviceAiRow';
+         break;
+-      // </if>
+       default:
+         assertNotReached();
+     }
+@@ -356,6 +434,289 @@ export class SettingsAiPageElement extends SettingsAiPageElementBase {
          `Failed to find associated control for child '${childViewId}'`);
      return control;
    }
++  // </if>
 +
 +  private setStatusBanner_(
 +      message: string, kind: 'info'|'success'|'error' = 'info',
@@ -138,7 +208,7 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
 +    }
 +  }
 +
-+  protected async refreshBrowseokayAiState_() {
++  private async refreshBrowseokayAiState_() {
 +    try {
 +      const state =
 +          await sendWithPromise<BrowseokayAiState>('getBrowseokayAiState');
@@ -196,7 +266,7 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
 +    return v;
 +  }
 +
-+  protected getDefaultModelFor_(capability: string): BrowseokayAiModel|undefined {
++  private getDefaultModelFor_(capability: string): BrowseokayAiModel|undefined {
 +    const models = this.getModelsFor_(capability);
 +    return models.find(m => m.default) || models[0];
 +  }
@@ -206,7 +276,7 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
 +    return def ? `默认推荐（${def.name}）` : '跟随服务端默认';
 +  }
 +
-+  protected getEffectiveModel_(capability: string): BrowseokayAiModel|undefined {
++  private getEffectiveModel_(capability: string): BrowseokayAiModel|undefined {
 +    const models = this.getModelsFor_(capability);
 +    if (models.length === 0) {
 +      return undefined;
@@ -233,7 +303,7 @@ index 3d1d0e1ce1caa..1238baacdcc96 100644
 +    return n.toFixed(2).replace(/\.?0+$/, '');
 +  }
 +
-+  protected formatModelPricing_(m: BrowseokayAiModel|undefined): string {
++  private formatModelPricing_(m: BrowseokayAiModel|undefined): string {
 +    if (!m) {
 +      return '';
 +    }

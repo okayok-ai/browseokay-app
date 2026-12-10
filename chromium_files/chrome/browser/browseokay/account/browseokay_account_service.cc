@@ -357,7 +357,7 @@ void BrowseokayAccountService::StartSignIn(Profile* profile) {
   NavigateParams params(
       target, GURL(IsChineseLocale() ? kSignInUrlZh : kSignInUrlEn),
       ui::PAGE_TRANSITION_LINK);
-  params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
 }
 
@@ -405,7 +405,7 @@ void BrowseokayAccountService::OpenAccountPage(Profile* profile,
     dest = is_zh ? kCreditsDashboardUrlZh : kCreditsDashboardUrlEn;
   }
   NavigateParams params(target, GURL(dest), ui::PAGE_TRANSITION_LINK);
-  params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
 }
 

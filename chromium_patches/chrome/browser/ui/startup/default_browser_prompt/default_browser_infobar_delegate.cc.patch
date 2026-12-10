@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc b/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc
-index b1166e1f74ba7..f667b43c14897 100644
+index 0fddabca6afc9..f08a71a7ac183 100644
 --- a/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc
 +++ b/chrome/browser/ui/startup/default_browser_prompt/default_browser_infobar_delegate.cc
 @@ -12,11 +12,13 @@
@@ -16,7 +16,7 @@ index b1166e1f74ba7..f667b43c14897 100644
  #include "ui/base/ui_base_features.h"
  
  // static
-@@ -50,6 +52,12 @@ const gfx::VectorIcon& DefaultBrowserInfoBarDelegate::GetVectorIcon() const {
+@@ -51,6 +53,12 @@ const gfx::VectorIcon& DefaultBrowserInfoBarDelegate::GetVectorIcon() const {
                       : vector_icons::kProductRefreshIcon;
  }
  

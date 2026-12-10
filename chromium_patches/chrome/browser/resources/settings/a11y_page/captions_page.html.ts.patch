@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/a11y_page/captions_page.html.ts b/chrome/browser/resources/settings/a11y_page/captions_page.html.ts
-index 430bd920bd271..ac07c4122a28d 100644
+index 94f857f9e7af7..92186b6df614e 100644
 --- a/chrome/browser/resources/settings/a11y_page/captions_page.html.ts
 +++ b/chrome/browser/resources/settings/a11y_page/captions_page.html.ts
-@@ -13,6 +13,12 @@ export function getHtml(this: SettingsCaptionsPageElement) {
+@@ -12,6 +12,12 @@ export function getHtml(this: SettingsCaptionsPageElement) {
      route-path="${this.routePath}">
    ${this.enableLiveCaption_ ? html`
      <settings-live-caption></settings-live-caption>

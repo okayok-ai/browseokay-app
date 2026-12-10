@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/sync/sync_service_factory.cc b/chrome/browser/sync/sync_service_factory.cc
-index 64323bef78dd3..1b28db8401865 100644
+index 467e8e56491c0..b0e9563efd043 100644
 --- a/chrome/browser/sync/sync_service_factory.cc
 +++ b/chrome/browser/sync/sync_service_factory.cc
 @@ -20,6 +20,7 @@
@@ -10,7 +10,7 @@ index 64323bef78dd3..1b28db8401865 100644
  #include "chrome/browser/collaboration/collaboration_service_factory.h"
  #include "chrome/browser/consent_auditor/consent_auditor_factory.h"
  #include "chrome/browser/data_sharing/data_sharing_service_factory.h"
-@@ -463,6 +464,9 @@ std::unique_ptr<KeyedService> BuildSyncService(
+@@ -458,6 +459,9 @@ std::unique_ptr<KeyedService> BuildSyncService(
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
  
    if (!local_sync_backend_enabled) {

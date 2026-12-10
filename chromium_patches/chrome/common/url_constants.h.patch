@@ -1,5 +1,5 @@
 diff --git a/chrome/common/url_constants.h b/chrome/common/url_constants.h
-index 1bbf3afad91dd..b8d9950c92156 100644
+index e4b80d928de18..981309c839d26 100644
 --- a/chrome/common/url_constants.h
 +++ b/chrome/common/url_constants.h
 @@ -102,11 +102,11 @@ inline constexpr char kChromeHelpViaMenuURL[] =

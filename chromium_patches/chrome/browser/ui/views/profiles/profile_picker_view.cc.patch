@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/profiles/profile_picker_view.cc b/chrome/browser/ui/views/profiles/profile_picker_view.cc
-index bce0ed42f9f90..97b0c224cc842 100644
+index ab59a4fc89f67..68be75b39600f 100644
 --- a/chrome/browser/ui/views/profiles/profile_picker_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_picker_view.cc
-@@ -815,11 +815,12 @@ std::u16string ProfilePickerView::GetAccessibleWindowTitle() const {
+@@ -860,11 +860,12 @@ std::u16string ProfilePickerView::GetAccessibleWindowTitle() const {
  
  gfx::Size ProfilePickerView::CalculatePreferredSize(
      const views::SizeBounds& available_size) const {

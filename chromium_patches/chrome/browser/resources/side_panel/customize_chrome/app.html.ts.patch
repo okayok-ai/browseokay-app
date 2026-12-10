@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-index 04234d43e289f..eef3096338cb5 100644
+index 68773b8a56d47..b7cf116fb6d9e 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-@@ -12,92 +12,143 @@ export function getHtml(this: AppElement) {
+@@ -12,84 +12,143 @@ export function getHtml(this: AppElement) {
      class="sp-scroller sp-scroller-top-of-page sp-scroller-bottom-of-page"
      selected="${this.page_}" attr-for-selected="page-name">
    <div page-name="overview" id="overviewPage">
@@ -17,94 +17,62 @@ index 04234d43e289f..eef3096338cb5 100644
 -    </div>
 -    <hr class="sp-cards-separator">
 -    ${this.toolbarCustomizationEnabled_ ? html`
--    <cr-button id="toolbarButton" class="section sp-card"
--        @click="${this.onToolbarCustomizationButtonClick_}">
--      <sp-heading hide-back-button id="toolbar-customization-heading">
--        <h2 slot="heading" id="toolbar-customization-inner-heading"
--            aria-label="$i18n{toolbarButtonA11yLabel}">
--          $i18n{toolbarHeader}
--        </h2>
--      </sp-heading>
--      <cr-icon icon="cr:chevron-right" slot="suffix-icon"></cr-icon>
--    </cr-button>
--    ` : ''}
--    ${this.ntpNextFeaturesEnabled_ && this.ntpNextDisablementEnabled_
--      && this.aimPolicyEnabled_ && this.isSourceTabFirstPartyNtp_() ? html`
--      <hr class="sp-cards-separator">
--      <div id="tools" class="section sp-card">
--        <sp-heading hide-back-button>
--          <h2 slot="heading">$i18n{toolsHeader}</h2>
+-      <cr-button id="toolbarButton" class="section sp-card"
+-          @click="${this.onToolbarCustomizationButtonClick_}">
+-        <sp-heading hide-back-button id="toolbar-customization-heading">
+-          <h2 slot="heading" id="toolbar-customization-inner-heading"
+-              aria-label="$i18n{toolbarButtonA11yLabel}">
+-            $i18n{toolbarHeader}
+-          </h2>
 -        </sp-heading>
--        <customize-chrome-tools></customize-chrome-tools>
+-        <cr-icon icon="cr:chevron-right" slot="suffix-icon"></cr-icon>
+-      </cr-button>
+-    ` : ''}
 +    <button type="button" id="appearanceCard" class="section sp-card bo-nav-card"
 +        @click="${this.onAppearanceClick_}">
 +      <div class="bo-nav-left">
 +        <span class="bo-nav-swatch"
 +            style="background:${this.getAppearanceDotColor_()}"></span>
 +        <span class="bo-nav-title">外观</span>
-       </div>
--    ` : ''}
--     ${this.isSourceTabFirstPartyNtp_() ? html`<hr class="sp-cards-separator">
--    <div id="shortcuts" class="section sp-card">
--      <sp-heading hide-back-button>
--        <h2 slot="heading">$i18n{shortcutsHeader}</h2>
--      </sp-heading>
--      <customize-chrome-shortcuts></customize-chrome-shortcuts>
--    </div>`: ''}
--    ${(this.modulesEnabled_ && this.isSourceTabFirstPartyNtp_()) ? html`
--      <hr class="sp-cards-separator">
--      <div id="modules" class="section sp-card">
--        <sp-heading hide-back-button>
--          <h2 slot="heading">$i18n{cardsHeader}</h2>
--        </sp-heading>
--        <customize-chrome-cards></customize-chrome-cards>
++      </div>
 +      <div class="bo-nav-right">
 +        <span class="bo-nav-summary">${this.getAppearanceSummary_()}</span>
 +        <cr-icon icon="cr:chevron-right"></cr-icon>
-       </div>
--    ` : ''}
--    ${this.extensionsCardEnabled_ ? html`
++      </div>
 +    </button>
 +
-+    ${this.isSourceTabFirstPartyNtp_() ? html`
+     ${this.isSourceTabFirstPartyNtp_() ? html`
        <hr class="sp-cards-separator">
--      <div id="extensions" class="section sp-card">
+-      <div id="shortcuts" class="section sp-card">
 -        <sp-heading hide-back-button>
--          <h2 slot="heading">$i18n{extensionsHeader}</h2>
+-          <h2 slot="heading">$i18n{shortcutsHeader}</h2>
 -        </sp-heading>
--        <div class="description" @click="${this.onChromeWebStoreLinkClick_}">
--          $i18nRaw{customizeWithChromeWebstoreLabel}
+-        <customize-chrome-shortcuts></customize-chrome-shortcuts>
+-      </div>
+-    ` : ''}
+-    ${(this.modulesEnabled_ && this.isSourceTabFirstPartyNtp_()) ? html`
 +      <button type="button" id="wallpaperCard" class="section sp-card bo-nav-card"
 +          @click="${this.onWallpaperClick_}">
 +        <div class="bo-nav-left">
 +          <span class="bo-nav-thumb ${this.boState_.wallpaper ? '' : 'empty'}"
 +              style="${this.getWallpaperThumbStyle_()}"></span>
 +          <span class="bo-nav-title">壁纸</span>
-         </div>
--        <div id="buttonContainer">
--          <cr-chip id="couponsButton" chip-role="link"
--            @click="${this.onCouponsButtonClick_}">
--            <div class="cr-icon"></div>
--            $i18n{webstoreShoppingCategoryLabel}
--          </cr-chip>
--          <cr-chip id="writingButton" chip-role="link"
--            @click="${this.onWritingButtonClick_}">
--            <div class="cr-icon"></div>
--            $i18n{webstoreWritingHelpCollectionLabel}
--          </cr-chip>
--          <cr-chip id="productivityButton" chip-role="link"
--            @click="${this.onProductivityButtonClick_}">
--            <div class="cr-icon"></div>
--            $i18n{webstoreProductivityCategoryLabel}
--          </cr-chip>
++        </div>
 +        <div class="bo-nav-right">
 +          <span class="bo-nav-summary">${this.getWallpaperSummary_()}</span>
 +          <cr-icon icon="cr:chevron-right"></cr-icon>
-         </div>
--      </div>
++        </div>
 +      </button>
 +
-+      <hr class="sp-cards-separator">
+       <hr class="sp-cards-separator">
+-      <div id="modules" class="section sp-card">
+-        <sp-heading hide-back-button>
+-          <h2 slot="heading">$i18n{cardsHeader}</h2>
+-        </sp-heading>
+-        <customize-chrome-cards></customize-chrome-cards>
+-      </div>
+-    ` : ''}
+-    ${this.extensionsCardEnabled_ ? html`
 +      <button type="button" id="iconsCard" class="section sp-card bo-nav-card"
 +          @click="${this.onIconsClick_}">
 +        <div class="bo-nav-left">
@@ -118,16 +86,39 @@ index 04234d43e289f..eef3096338cb5 100644
 +        </div>
 +      </button>
 +
-+      <hr class="sp-cards-separator">
+       <hr class="sp-cards-separator">
+-      <div id="extensions" class="section sp-card">
+-        <sp-heading hide-back-button>
+-          <h2 slot="heading">$i18n{extensionsHeader}</h2>
+-        </sp-heading>
+-        <div class="description" @click="${this.onChromeWebStoreLinkClick_}">
+-          $i18nRaw{customizeWithChromeWebstoreLabel}
 +      <button type="button" id="layoutCard" class="section sp-card bo-nav-card"
 +          @click="${this.onLayoutClick_}">
 +        <div class="bo-nav-left">
 +          <span class="bo-nav-title">布局</span>
-+        </div>
+         </div>
+-        <div id="buttonContainer">
+-          <cr-chip id="couponsButton" chip-role="link"
+-              @click="${this.onCouponsButtonClick_}">
+-            <div class="cr-icon"></div>
+-            $i18n{webstoreShoppingCategoryLabel}
+-          </cr-chip>
+-          <cr-chip id="writingButton" chip-role="link"
+-              @click="${this.onWritingButtonClick_}">
+-            <div class="cr-icon"></div>
+-            $i18n{webstoreWritingHelpCollectionLabel}
+-          </cr-chip>
+-          <cr-chip id="productivityButton" chip-role="link"
+-              @click="${this.onProductivityButtonClick_}">
+-            <div class="cr-icon"></div>
+-            $i18n{webstoreProductivityCategoryLabel}
+-          </cr-chip>
 +        <div class="bo-nav-right">
 +          <span class="bo-nav-summary">${this.getLayoutSummary_()}</span>
 +          <cr-icon icon="cr:chevron-right"></cr-icon>
-+        </div>
+         </div>
+-      </div>
 +      </button>
 +
 +      <hr class="sp-cards-separator">
@@ -168,9 +159,8 @@ index 04234d43e289f..eef3096338cb5 100644
 +        <button type="button" class="bo-reset-btn"
 +            @click="${this.onResetAllClick_}">还原全部默认设置</button>
        </div>
--    `: ''}
-+    ` : ''}
-+  </div>
+     ` : ''}
+   </div>
 +
 +  <div page-name="appearance" id="appearancePage">
 +    <div class="section sp-card">
@@ -184,7 +174,7 @@ index 04234d43e289f..eef3096338cb5 100644
 +          id="appearanceElement">
 +      </customize-chrome-appearance>
 +    </div>
-   </div>
++  </div>
 +
 +  ${this.isSourceTabFirstPartyNtp_() ? html`
 +    <browseokay-wallpaper-page page-name="wallpaper" id="wallpaperPage"

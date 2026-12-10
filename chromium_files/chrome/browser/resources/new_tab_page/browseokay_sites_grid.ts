@@ -51,10 +51,10 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   accessor hasWallpaper: boolean = false;
   accessor isDark: boolean = false;
 
-  protected accessor currentPage_: number = 0;
+  private accessor currentPage_: number = 0;
   protected accessor editMode_: boolean = false;
   protected accessor editingIndex_: number = -1;
-  protected accessor failedUrls_: string[] = [];
+  private accessor failedUrls_: string[] = [];
 
   exitEditMode() {
     this.editMode_ = false;

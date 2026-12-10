@@ -1,8 +1,8 @@
 diff --git a/chrome/services/speech/BUILD.gn b/chrome/services/speech/BUILD.gn
-index 3539ee5c2b161..7e1922f9d994e 100644
+index e226cc8a064c7..66d9ef2495ba7 100644
 --- a/chrome/services/speech/BUILD.gn
 +++ b/chrome/services/speech/BUILD.gn
-@@ -31,6 +31,7 @@ source_set("lib") {
+@@ -29,6 +29,7 @@ source_set("lib") {
  
    deps = [
      "//base",

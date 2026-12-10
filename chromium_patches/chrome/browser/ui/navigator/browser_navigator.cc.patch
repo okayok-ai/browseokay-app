@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
-index 1e98a3d7cba4e..62ca09ccf019e 100644
+index a0b70b956954e..9c5710ec80411 100644
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator.cc
 @@ -4,6 +4,8 @@
@@ -11,7 +11,7 @@ index 1e98a3d7cba4e..62ca09ccf019e 100644
  #include <algorithm>
  #include <memory>
  #include <optional>
-@@ -1144,6 +1146,9 @@ base::WeakPtr<content::NavigationHandle> ShowTabModalPopup(
+@@ -1328,6 +1330,9 @@ base::WeakPtr<content::NavigationHandle> ShowTabModalPopup(
  }  // namespace internal
  
  base::WeakPtr<content::NavigationHandle> Navigate(NavigateParams* params) {

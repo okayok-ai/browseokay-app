@@ -1,8 +1,8 @@
 diff --git a/chrome/services/speech/speech_recognition_service_impl.cc b/chrome/services/speech/speech_recognition_service_impl.cc
-index ab95dd22e5a27..be2f56edf2fb9 100644
+index b4779e9e6962b..a421a374c90b9 100644
 --- a/chrome/services/speech/speech_recognition_service_impl.cc
 +++ b/chrome/services/speech/speech_recognition_service_impl.cc
-@@ -10,6 +10,7 @@
+@@ -12,6 +12,7 @@
  #include "base/files/file_path.h"
  #include "base/files/file_util.h"
  #include "base/memory/weak_ptr.h"
@@ -10,16 +10,7 @@ index ab95dd22e5a27..be2f56edf2fb9 100644
  #include "chrome/services/speech/audio_source_fetcher_impl.h"
  #include "chrome/services/speech/soda_speech_recognizer_impl.h"
  #include "chrome/services/speech/speech_recognition_recognizer_impl.h"
-@@ -79,6 +80,8 @@ void SpeechRecognitionServiceImpl::BindRecognizer(
-                        std::move(options))) {
-     std::move(callback).Run(
-         SpeechRecognitionRecognizerImpl::IsMultichannelSupported());
-+  } else {
-+    std::move(callback).Run(/*is_multichannel_supported=*/false);
-   }
- }
- 
-@@ -129,6 +132,7 @@ void SpeechRecognitionServiceImpl::BindAudioSourceFetcher(
+@@ -134,6 +135,7 @@ void SpeechRecognitionServiceImpl::BindAudioSourceFetcher(
    // Destroy the speech recognition service if the SODA files haven't been
    // downloaded yet.
    if (!FilePathsExist()) {
@@ -27,9 +18,9 @@ index ab95dd22e5a27..be2f56edf2fb9 100644
      speech_recognition_contexts_.Clear();
      receiver_.reset();
      return;
-@@ -165,12 +169,24 @@ bool SpeechRecognitionServiceImpl::FilePathsExist() {
-   if (!base::PathExists(binary_path_))
+@@ -171,6 +173,17 @@ bool SpeechRecognitionServiceImpl::FilePathsExist() {
      return false;
+   }
  
 +#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
 +  for (const auto& config : config_paths_) {
@@ -43,8 +34,9 @@ index ab95dd22e5a27..be2f56edf2fb9 100644
 +  return false;
 +#else
    for (const auto& config : config_paths_) {
-     if (!base::PathExists(config.second))
+     if (!base::PathExists(config.second)) {
        return false;
+@@ -178,6 +191,7 @@ bool SpeechRecognitionServiceImpl::FilePathsExist() {
    }
  
    return true;
@@ -52,3 +44,16 @@ index ab95dd22e5a27..be2f56edf2fb9 100644
  }
  
  bool SpeechRecognitionServiceImpl::CreateRecognizer(
+@@ -211,10 +225,12 @@ bool SpeechRecognitionServiceImpl::CreateRecognizer(
+   const std::string resolved_language =
+       language_config.has_value() ? std::string(language_config->language_name)
+                                   : language;
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   if (!config_paths_.contains(language) &&
+       !config_paths_.contains(resolved_language)) {
+     return false;
+   }
++#endif
+ 
+   SpeechRecognitionRecognizerImpl::Create(
+       std::move(receiver), std::move(client), std::move(options), binary_path_,

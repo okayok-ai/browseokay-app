@@ -1,9 +1,9 @@
 diff --git a/components/search/ntp_features.cc b/components/search/ntp_features.cc
-index 8d1904e34bd0b..c42edfd616a32 100644
+index b128e35454de1..04e6abe11e824 100644
 --- a/components/search/ntp_features.cc
 +++ b/components/search/ntp_features.cc
-@@ -92,7 +92,7 @@ BASE_FEATURE(kNtpChromeCartModule,
- #endif
+@@ -108,7 +108,7 @@ const base::FeatureParam<bool> kNtpComponentExtensionUseComponentUpdater{
+     &kNtpComponentExtension, "use_component_updater", true};
  
  // If enabled, customization of Chrome will be promoted on the NTP.
 -BASE_FEATURE(kNtpCustomizeChromeAutoOpen, base::FEATURE_ENABLED_BY_DEFAULT);

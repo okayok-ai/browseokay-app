@@ -1,8 +1,8 @@
 diff --git a/components/translate/content/browser/content_translate_driver.cc b/components/translate/content/browser/content_translate_driver.cc
-index b824193e93cdd..56e6c940c2bb2 100644
+index c1985819806ac..842810c8e3f5a 100644
 --- a/components/translate/content/browser/content_translate_driver.cc
 +++ b/components/translate/content/browser/content_translate_driver.cc
-@@ -18,13 +18,16 @@
+@@ -18,14 +18,17 @@
  #include "base/feature_list.h"
  #include "base/functional/bind.h"
  #include "base/i18n/tag_converters.h"
@@ -15,11 +15,12 @@ index b824193e93cdd..56e6c940c2bb2 100644
  #include "base/strings/utf_string_conversions.h"
  #include "base/supports_user_data.h"
  #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
 +#include "base/values.h"
  #include "components/google/core/common/google_util.h"
  #include "components/language/core/browser/url_language_histogram.h"
  #include "components/translate/content/browser/content_record_page_language.h"
-@@ -208,11 +211,54 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
+@@ -209,12 +212,55 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
                                             std::string_view translate_script,
                                             std::string_view source_lang,
                                             std::string_view target_lang) {
@@ -59,6 +60,7 @@ index b824193e93cdd..56e6c940c2bb2 100644
    if (agents.empty()) {
      return;
    }
+   PageAgents& page_agents = translate_agents_[page_seq_no];
  
 +  std::string token_json =
 +      base::WriteJson(base::Value(token)).value_or("\"\"");
@@ -74,7 +76,7 @@ index b824193e93cdd..56e6c940c2bb2 100644
    // Use a BarrierCallback to aggregate results from all agents and call
    // OnAllPagesTranslated once all agents have finished translating.
    auto barrier_callback = base::BarrierCallback<TranslationResult>(
-@@ -238,16 +284,16 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
+@@ -244,16 +290,16 @@ void ContentTranslateDriver::TranslatePage(int page_seq_no,
  
      // TODO(b/527985575): Migrate TranslateFrame to use LanguageTag.
      agent->TranslateFrame(

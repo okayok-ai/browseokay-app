@@ -1,0 +1,19 @@
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index a51a5ea89f17f..cd98581cde2a9 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -41,6 +41,14 @@ export function getHtml(this: SettingsMenuElement) {
+       <span class="menu-label">$i18n{autofillPageTitle}</span>
+       <cr-ripple></cr-ripple>
+     </a>
++    <a role="menuitem" id="authenticator" href="/authenticator"
++        class="cr-nav-menu-item menu-item"
++        ?hidden="${
++            this.shouldHideMenuItem_(this.pageVisibility_?.yourSavedInfo)}">
++      <cr-icon icon="settings20:passkey"></cr-icon>
++      <span class="menu-label">2FA 验证器</span>
++      <cr-ripple></cr-ripple>
++    </a>
+     <a role="menuitem" id="privacy" href="/privacy"
+         ?hidden="${this.shouldHideMenuItem_(this.pageVisibility_?.privacy)}"
+         class="cr-nav-menu-item menu-item">

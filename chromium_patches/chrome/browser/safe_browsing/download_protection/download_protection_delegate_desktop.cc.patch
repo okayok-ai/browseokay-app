@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc b/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc
-index e174a588b38f6..02cd350bfb0f0 100644
+index 39a3694263737..81aae97909c62 100644
 --- a/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc
 +++ b/chrome/browser/safe_browsing/download_protection/download_protection_delegate_desktop.cc
 @@ -4,7 +4,6 @@

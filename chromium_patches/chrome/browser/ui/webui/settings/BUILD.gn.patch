@@ -1,24 +1,24 @@
 diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
-index 452af06a8aaf0..7fa86fa7e771e 100644
+index f0596c82d3aa7..baeaf5a1a1a31 100644
 --- a/chrome/browser/ui/webui/settings/BUILD.gn
 +++ b/chrome/browser/ui/webui/settings/BUILD.gn
-@@ -14,6 +14,7 @@ source_set("settings") {
+@@ -27,6 +27,7 @@ source_set("settings") {
      "accessibility_main_handler.h",
      "appearance_handler.h",
      "browser_lifetime_handler.h",
 +    "browseokay_ai_handler.h",
      "captions_handler.h",
      "custom_home_pages_table_model.h",
-     "dictation_handler.h",
-@@ -142,6 +143,7 @@ source_set("impl") {
+     "device_tab_visibility_handler.h",
+@@ -161,6 +162,7 @@ source_set("impl") {
      "accessibility_main_handler.cc",
      "appearance_handler.cc",
      "browser_lifetime_handler.cc",
 +    "browseokay_ai_handler.cc",
      "captions_handler.cc",
      "custom_home_pages_table_model.cc",
-     "dictation_handler.cc",
-@@ -199,6 +201,7 @@ source_set("impl") {
+     "device_tab_visibility_handler.cc",
+@@ -220,6 +222,7 @@ source_set("impl") {
      "//chrome/browser/autofill",
      "//chrome/browser/background/glic",
      "//chrome/browser/bluetooth",
@@ -26,7 +26,7 @@ index 452af06a8aaf0..7fa86fa7e771e 100644
      "//chrome/browser/browsing_data",
      "//chrome/browser/browsing_data:constants",
      "//chrome/browser/compose",
-@@ -320,6 +323,9 @@ source_set("impl") {
+@@ -353,6 +356,9 @@ source_set("impl") {
      "//components/signin/public/base",
      "//components/site_engagement/content",
      "//components/skills:features",
@@ -34,5 +34,5 @@ index 452af06a8aaf0..7fa86fa7e771e 100644
 +    "//components/soda:constants",
 +    "//services/network/public/cpp",
      "//components/strings:components_strings",
+     "//components/sync/base:features",
      "//components/sync/protocol",
-     "//components/sync/service",

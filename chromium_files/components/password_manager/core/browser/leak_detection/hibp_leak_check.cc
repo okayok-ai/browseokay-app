@@ -206,7 +206,7 @@ void HibpBulkLeakCheck::CheckCredentials(
     }
     std::string prefix;
     std::string suffix;
-    SplitSha1Hex(c.password(), &prefix, &suffix);
+    SplitSha1Hex(c.password().value(), &prefix, &suffix);
     pending_queue_.emplace_back(std::move(c), std::move(prefix),
                                 std::move(suffix));
   }

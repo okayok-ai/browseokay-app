@@ -50,7 +50,7 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
   protected accessor iconText_: string = '';
   protected accessor iconFontSize_: number = 22;
   protected accessor solidColor_: string = SOLID_ICON_COLORS[5]!;
-  protected accessor customIconUrl_: string = '';
+  private accessor customIconUrl_: string = '';
   protected accessor faviconFailed_: boolean = false;
 
   override willUpdate(changedProperties: PropertyValues<this>) {

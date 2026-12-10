@@ -1,17 +1,17 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 604a0f07389ea..c20b34993fdca 100644
+index 258ea052a78d9..af14253f28d86 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
-@@ -3808,7 +3808,7 @@
+@@ -2688,7 +2688,7 @@
+ <translation id="385939467708172187">使用安全系数高的密码</translation>
  <translation id="3859869403161297890">在此处发送关于共享标签页分组的反馈</translation>
  <translation id="386009056910366930">管理标签页分组“<ph name="GROUP_NAME" />”</translation>
- <translation id="3861852898230054539">目前使用的是 Google 账号密码。您可以设置一个 <ph name="DEVICE_TYPE" /> 密码，使登录更便捷。</translation>
 -<translation id="3861977424605124250">在 Chrome 启动时显示</translation>
 +<translation id="3861977424605124250">在 Browseokay 启动时显示</translation>
  <translation id="3863215163880213672">导入并绑定到<ph name="CERT_GROUP" /></translation>
  <translation id="3864481028928394786">您访问过这些网站，它们请求设为快捷字词。您可以选择启用它们。</translation>
- <translation id="3865414814144988605">分辨率</translation>
-@@ -10839,4 +10839,61 @@
+ <translation id="3866142613641074814">您有存在风险的密码</translation>
+@@ -7562,4 +7562,60 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
  <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
@@ -48,7 +48,6 @@ index 604a0f07389ea..c20b34993fdca 100644
 +<translation id="1064118299335006946">探索空间</translation>
 +<translation id="5879645323993159180">查看你的空间，并一键创建新空间</translation>
 +<translation id="3606576676698987006">点击此按钮打开你的工作区</translation>
-+<translation id="611445235536308485">未命名任务</translation>
 +<translation id="3326655241685890930">空间</translation>
 +<translation id="1412751268121427143">本机 agent 已连接</translation>
 +<translation id="972683789489654661">断开本机 agent</translation>

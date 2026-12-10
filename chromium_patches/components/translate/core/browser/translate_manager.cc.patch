@@ -1,8 +1,8 @@
 diff --git a/components/translate/core/browser/translate_manager.cc b/components/translate/core/browser/translate_manager.cc
-index e4eb491c4dbc2..f5301e9e28608 100644
+index f47d3997ad164..a559dbfb78501 100644
 --- a/components/translate/core/browser/translate_manager.cc
 +++ b/components/translate/core/browser/translate_manager.cc
-@@ -750,7 +750,7 @@ LanguageState* TranslateManager::GetLanguageState() {
+@@ -818,7 +818,7 @@ LanguageState* TranslateManager::GetLanguageState() {
    return &language_state_;
  }
  

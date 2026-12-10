@@ -40,11 +40,11 @@ export function getHtml(this: BrowseokayLayoutPageElement) {
 <section class="bo-card">
   <div class="bo-group-title">网格排列</div>
   <div class="layout-chip-grid">
-    ${LAYOUT_PRESETS.map(p => html`
+    ${LAYOUT_PRESETS.map(item => html`
       <button type="button"
-          class="layout-chip ${this.config.layoutId === p.id ? 'active' : ''}"
-          data-id="${p.id}" @click="${this.onPresetClick_}">
-        ${p.label}
+          class="layout-chip ${this.config.layoutId === item.id ? 'active' : ''}"
+          data-id="${item.id}" @click="${this.onPresetClick_}">
+        ${item.label}
       </button>
     `)}
   </div>

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui/help/version_updater_mac.mm b/chrome/browser/ui/webui/help/version_updater_mac.mm
-index 57648956faf50..8fe3ac79a3039 100644
+index 57648956faf50..25bf9010f2c38 100644
 --- a/chrome/browser/ui/webui/help/version_updater_mac.mm
 +++ b/chrome/browser/ui/webui/help/version_updater_mac.mm
-@@ -4,112 +4,53 @@
+@@ -4,112 +4,54 @@
  
  #include "chrome/browser/ui/webui/help/version_updater.h"
  
@@ -19,7 +19,6 @@ index 57648956faf50..8fe3ac79a3039 100644
 -#include "base/functional/callback_helpers.h"
 -#include "base/logging.h"
 -#include "base/mac/authorization_util.h"
-+#include "base/i18n/rtl.h"
  #include "base/memory/ptr_util.h"
 -#include "base/memory/scoped_refptr.h"
 -#include "base/strings/stringprintf.h"
@@ -35,6 +34,7 @@ index 57648956faf50..8fe3ac79a3039 100644
 -#include "chrome/updater/updater_scope.h"
 -#include "ui/base/l10n/l10n_util.h"
 -#include "ui/base/l10n/l10n_util_mac.h"
++#include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseokay/update/update_check.h"
  
  namespace {
@@ -120,7 +120,8 @@ index 57648956faf50..8fe3ac79a3039 100644
 -      }
 +    case browseokay::UpdateCheckState::kFailed: {
 +      const bool is_zh =
-+          base::i18n::GetConfiguredLocale().starts_with("zh");
++          g_browser_process &&
++          g_browser_process->GetApplicationLocale().starts_with("zh");
 +      callback.Run(
 +          VersionUpdater::FAILED, 0, false, false, std::string(), 0,
 +          is_zh ? u"无法自动完成更新，请检查网络或前往官网下载最新版。"
@@ -143,7 +144,7 @@ index 57648956faf50..8fe3ac79a3039 100644
  class VersionUpdaterMac : public VersionUpdater {
   public:
    VersionUpdaterMac() = default;
-@@ -120,13 +61,11 @@ void UpdateStatus(VersionUpdater::StatusCallback status_callback,
+@@ -120,13 +62,11 @@ void UpdateStatus(VersionUpdater::StatusCallback status_callback,
    // VersionUpdater implementation.
    void CheckForUpdate(StatusCallback status_callback,
                        PromoteCallback promote_callback) override {

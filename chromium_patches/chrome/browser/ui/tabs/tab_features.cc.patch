@@ -1,0 +1,34 @@
+diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
+index bc809130c3fc2..7c11ba55184ee 100644
+--- a/chrome/browser/ui/tabs/tab_features.cc
++++ b/chrome/browser/ui/tabs/tab_features.cc
+@@ -23,6 +23,8 @@
+ #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+ #include "chrome/browser/breadcrumbs/breadcrumb_manager_tab_helper.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseokay/totp/totp_autofill_helper.h"
++#include "chrome/browser/browseokay/ui/webstore_banner_helper.h"
+ #include "chrome/browser/chained_back_navigation_tracker.h"
+ #include "chrome/browser/commerce/in_stock_notification/in_stock_notification_manager.h"
+ #include "chrome/browser/commerce/shopping_service_factory.h"
+@@ -441,6 +443,10 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+   zoom::ZoomController::CreateForWebContents(tab.GetContents());
+ 
+   infobars::ContentInfoBarManager::CreateForWebContents(tab.GetContents());
++  browseokay::totp::BrowseokayTotpTabHelper::CreateForWebContents(
++      tab.GetContents());
++  browseokay::BrowseokayWebStoreBannerHelper::CreateForWebContents(
++      tab.GetContents());
+ 
+   autofill::AutofillClientProvider& autofill_client_provider =
+       autofill::AutofillClientProviderFactory::GetForProfile(profile);
+@@ -1541,6 +1547,9 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+   zoom::ZoomController::CreateForWebContents(new_contents);
+ 
+   infobars::ContentInfoBarManager::CreateForWebContents(new_contents);
++  browseokay::totp::BrowseokayTotpTabHelper::CreateForWebContents(new_contents);
++  browseokay::BrowseokayWebStoreBannerHelper::CreateForWebContents(
++      new_contents);
+ 
+   autofill::AutofillClientProvider& autofill_client_provider =
+       autofill::AutofillClientProviderFactory::GetForProfile(profile);

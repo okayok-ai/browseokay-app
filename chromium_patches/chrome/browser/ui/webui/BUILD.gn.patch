@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
-index d0de7fba7c2b4..4933b8d4cd718 100644
+index 18acd1f5e577f..f287dba794eb6 100644
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
-@@ -53,6 +53,7 @@ source_set("configs") {
+@@ -50,6 +50,7 @@ source_set("configs") {
      ":signin_internals_ui",
      ":webui",
      "//chrome/browser/actor/ui:actor_overlay",

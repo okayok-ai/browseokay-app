@@ -1,11 +1,11 @@
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
-index a02dba974b039..e10f88ab51559 100644
+index b4d5832b2a8d2..3d3a43e00888a 100644
 --- a/chrome/browser/resources/BUILD.gn
 +++ b/chrome/browser/resources/BUILD.gn
-@@ -64,6 +64,7 @@ group("resources") {
+@@ -68,6 +68,7 @@ group("resources") {
+       "actor_overlay:resources",
        "app_service_internals:resources",
        "autofill_ml_internals:resources",
-       "bookmarks:resources",
 +      "browseokay_spaces:resources",
        "certificate_manager:resources",
        "content_settings:resources",

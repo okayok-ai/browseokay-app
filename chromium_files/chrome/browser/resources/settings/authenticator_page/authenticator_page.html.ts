@@ -86,28 +86,28 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
       </div>
     ` : ''}
 
-    ${(this.totpState_?.entries ?? []).map(entry => html`
+    ${(this.totpState_?.entries ?? []).map(item => html`
       <div class="settings-box bo-totp-row bo-totp-entry-row">
         <div class="bo-totp-avatar" aria-hidden="true">
-          ${this.getEntryInitial_(entry)}
+          ${this.getEntryInitial_(item)}
         </div>
         <div class="start bo-totp-row-info bo-totp-entry-info">
-          <div class="bo-totp-entry-title">${this.getEntryTitle_(entry)}</div>
+          <div class="bo-totp-entry-title">${this.getEntryTitle_(item)}</div>
           <div class="bo-totp-entry-sub"
-              title="${this.getEntrySubtitle_(entry)}">
-            ${this.getEntrySubtitle_(entry)}
+              title="${this.getEntrySubtitle_(item)}">
+            ${this.getEntrySubtitle_(item)}
           </div>
         </div>
         <div class="bo-totp-entry-right">
           <div class="bo-totp-code-group">
             <button
-                class="bo-totp-code-btn ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                class="bo-totp-code-btn ${this.isCountdownLow_(item) ? 'is-low' : ''}"
                 type="button"
-                data-id="${entry.id}"
-                data-code="${entry.code}"
+                data-id="${item.id}"
+                data-code="${item.code}"
                 title="点击复制验证码"
                 @click="${this.onCopyTotpCodeClick_}">
-              ${this.formatTotpCode_(entry.code)}
+              ${this.formatTotpCode_(item.code)}
             </button>
             <div class="bo-totp-timer-group">
               <svg class="bo-totp-ring-svg" viewBox="0 0 20 20"
@@ -115,28 +115,28 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
                 <circle class="bo-totp-ring-track" cx="10" cy="10" r="7.5">
                 </circle>
                 <circle
-                    class="bo-totp-ring-arc ${this.isCountdownLow_(entry) ? 'is-low' : ''}"
+                    class="bo-totp-ring-arc ${this.isCountdownLow_(item) ? 'is-low' : ''}"
                     cx="10" cy="10" r="7.5"
                     stroke-dasharray="47.12"
-                    stroke-dashoffset="${this.getRingDashOffset_(entry)}">
+                    stroke-dashoffset="${this.getRingDashOffset_(item)}">
                 </circle>
               </svg>
               <span
-                  class="bo-totp-timer-sec ${this.isCountdownLow_(entry) ? 'is-low' : ''}">
-                ${entry.remainingSeconds}s
+                  class="bo-totp-timer-sec ${this.isCountdownLow_(item) ? 'is-low' : ''}">
+                ${item.remainingSeconds}s
               </span>
             </div>
           </div>
           <div class="bo-totp-icon-actions">
             <button
-                class="bo-totp-icon-btn ${this.copiedEntryId_ === entry.id ? 'is-copied' : ''}"
+                class="bo-totp-icon-btn ${this.copiedEntryId_ === item.id ? 'is-copied' : ''}"
                 type="button"
-                data-id="${entry.id}"
-                data-code="${entry.code}"
-                title="${this.copiedEntryId_ === entry.id ? '已复制' : '复制验证码'}"
+                data-id="${item.id}"
+                data-code="${item.code}"
+                title="${this.copiedEntryId_ === item.id ? '已复制' : '复制验证码'}"
                 aria-label="复制验证码"
                 @click="${this.onCopyTotpCodeClick_}">
-              ${this.copiedEntryId_ === entry.id ? html`
+              ${this.copiedEntryId_ === item.id ? html`
                 <svg viewBox="0 0 20 20" width="18" height="18"
                     fill="none" stroke="currentColor" stroke-width="1.8"
                     stroke-linecap="round" stroke-linejoin="round"
@@ -156,7 +156,7 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
             <button
                 class="bo-totp-icon-btn is-danger"
                 type="button"
-                data-id="${entry.id}"
+                data-id="${item.id}"
                 title="删除"
                 aria-label="删除"
                 ?disabled="${this.totpBusy_}"

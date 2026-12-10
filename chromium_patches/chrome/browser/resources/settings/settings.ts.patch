@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/settings.ts b/chrome/browser/resources/settings/settings.ts
-index 9c917126cce2f..763efb26a671d 100644
+index 82c0cef5af0d1..80f4ad0aa1e52 100644
 --- a/chrome/browser/resources/settings/settings.ts
 +++ b/chrome/browser/resources/settings/settings.ts
-@@ -72,6 +72,7 @@ export type {AppearanceBrowserProxy} from './appearance_page/appearance_browser_
+@@ -66,6 +66,7 @@ export type {AppearanceBrowserProxy} from './appearance_page/appearance_browser_
  export {SettingsAppearancePageElement, SystemTheme} from './appearance_page/appearance_page.js';
  export {SettingsAppearancePageIndexElement} from './appearance_page/appearance_page_index.js';
  export {HomeUrlInputElement} from './appearance_page/home_url_input.js';

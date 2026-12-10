@@ -11,7 +11,7 @@ import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_layout_page.html.js';
 import type {BrowseokayNtpConfig, IconDensity, ShortcutMode} from './browseokay_ntp_shared.js';
 import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
-import {CustomizeChromeApiProxy} from './customize_chrome_api_proxy.js';
+import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 import {TileType} from './tile_type.mojom-webui.js';
 
 export class BrowseokayLayoutPageElement extends CrLitElement {
@@ -53,7 +53,7 @@ export class BrowseokayLayoutPageElement extends CrLitElement {
     const checked = (e.target as CrToggleElement).checked;
     this.savePatch_({showShortcuts: checked});
     if (this.config.shortcutMode === 'top') {
-      CustomizeChromeApiProxy.getInstance().handler.setMostVisitedSettings(
+      browserProxyFactory.getInstance().handler.setMostVisitedSettings(
           [TileType.kTopSites], checked, checked);
     }
   }
@@ -63,7 +63,7 @@ export class BrowseokayLayoutPageElement extends CrLitElement {
         (e.currentTarget as HTMLElement).dataset['mode'] as ShortcutMode;
     this.savePatch_({shortcutMode: mode});
     if (mode === 'top') {
-      CustomizeChromeApiProxy.getInstance().handler.setMostVisitedSettings(
+      browserProxyFactory.getInstance().handler.setMostVisitedSettings(
           [TileType.kTopSites], this.config.showShortcuts,
           this.config.showShortcuts);
     }

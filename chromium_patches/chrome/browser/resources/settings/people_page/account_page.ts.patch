@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/people_page/account_page.ts b/chrome/browser/resources/settings/people_page/account_page.ts
-index 76ce8c7080535..6e2387a519b9d 100644
+index b75462ad4ad1d..86665f3aad0a8 100644
 --- a/chrome/browser/resources/settings/people_page/account_page.ts
 +++ b/chrome/browser/resources/settings/people_page/account_page.ts
 @@ -5,26 +5,35 @@
@@ -26,8 +26,8 @@ index 76ce8c7080535..6e2387a519b9d 100644
  import '../settings_page/settings_subpage.js';
  
  import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
- import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 +<if expr="is_chromeos">
+ import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
  import type {SyncBrowserProxy, SyncPrefs, SyncStatus} from '/shared/settings/people_page/sync_browser_proxy.js';
  import {SignedInState, SyncBrowserProxyImpl} from '/shared/settings/people_page/sync_browser_proxy.js';
 -import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
@@ -53,7 +53,7 @@ index 76ce8c7080535..6e2387a519b9d 100644
  
  const SettingsAccountPageElementBase =
      SettingsViewMixinLit(WebUiListenerMixinLit(I18nMixinLit(CrLitElement)));
-@@ -52,28 +65,79 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -52,23 +65,79 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
  
    static override get properties() {
      return {
@@ -67,15 +67,10 @@ index 76ce8c7080535..6e2387a519b9d 100644
 -       * The current sync preferences, supplied by SyncBrowserProxy.
 -       */
        syncPrefs: {type: Object},
--
-       isEeaChoiceCountry_: {type: Boolean},
--
+ 
        personalizationCollapseExpanded_: {type: Boolean},
--
        existingPassphraseLabel_: {type: String},
--
        dataEncrypted_: {type: Boolean},
--
 +</if>
        encryptionExpanded_: {type: Boolean},
 +<if expr="not is_chromeos">
@@ -145,12 +140,14 @@ index 76ce8c7080535..6e2387a519b9d 100644
    private syncBrowserProxy_: SyncBrowserProxy =
        SyncBrowserProxyImpl.getInstance();
    protected accessor syncStatus_: SyncStatus|null = null;
-@@ -83,12 +147,41 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
-       loadTimeData.getBoolean('isEeaChoiceCountry');
+@@ -78,25 +147,55 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+       loadTimeData.getBoolean('mayShowLinkedGoogleServicesSetting');
    protected accessor personalizationCollapseExpanded_: boolean = false;
-   protected accessor dataEncrypted_: boolean = false;
+   private accessor dataEncrypted_: boolean = false;
 -  protected accessor encryptionExpanded_: boolean = false;
    protected accessor existingPassphraseLabel_: string = '';
+   protected readonly enableDeviceTabVisibilitySettings_: boolean =
+       loadTimeData.getBoolean('enableDeviceTabVisibilitySettings');
 +</if>
  
    override connectedCallback() {
@@ -185,29 +182,27 @@ index 76ce8c7080535..6e2387a519b9d 100644
 +</if>
 +
 +<if expr="is_chromeos">
-     assert(loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos'));
- 
      this.syncBrowserProxy_.getSyncStatus().then(
-@@ -97,11 +190,12 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+         this.onSyncStatusChanged_.bind(this));
+     this.addWebUiListener(
          'sync-status-changed', this.onSyncStatusChanged_.bind(this));
      this.addWebUiListener(
          'sync-prefs-changed', this.onSyncPrefsChanged_.bind(this));
 +</if>
    }
  
++<if expr="is_chromeos">
    override willUpdate(changedProperties: PropertyValues<this>) {
      super.willUpdate(changedProperties);
 -
-+<if expr="is_chromeos">
      if (changedProperties.has('syncPrefs')) {
        const wasDataEncrypted = this.dataEncrypted_;
        this.dataEncrypted_ = this.computeDataEncrypted_();
-@@ -110,8 +204,178 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
-         this.expandEncryptionIfNeeded_();
+@@ -106,7 +205,177 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
        }
      }
+   }
 +</if>
-+  }
 +
 +  protected onEncryptionExpandedChanged_(e: CustomEvent<{value: boolean}>) {
 +    this.encryptionExpanded_ = e.detail.value;
@@ -262,7 +257,7 @@ index 76ce8c7080535..6e2387a519b9d 100644
 +    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
 +        'profile');
 +  }
-+
+ 
 +  protected onBrowseokayCreditsClick_() {
 +    ImportDataBrowserProxyImpl.getInstance().openBrowseokayAccountUrl(
 +        'credits');
@@ -374,14 +369,14 @@ index 76ce8c7080535..6e2387a519b9d 100644
 +      return '已连接原生加密同步服务，实时同步中';
 +    }
 +    return '尚未同步，点击右侧按钮立即同步';
-   }
++  }
 +</if>
- 
++
 +<if expr="is_chromeos">
    private onSyncStatusChanged_(syncStatus: SyncStatus) {
      this.syncStatus_ = syncStatus;
  
-@@ -119,15 +383,11 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -114,15 +383,11 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
        return;
      }
  
@@ -397,7 +392,7 @@ index 76ce8c7080535..6e2387a519b9d 100644
    private onSyncPrefsChanged_(syncPrefs: SyncPrefs) {
      this.syncPrefs = syncPrefs;
    }
-@@ -142,10 +402,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -137,10 +402,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
      this.personalizationCollapseExpanded_ = e.detail.value;
    }
  
@@ -408,7 +403,7 @@ index 76ce8c7080535..6e2387a519b9d 100644
    protected onActivityControlsClick_() {
      this.syncBrowserProxy_.openActivityControlsUrl();
      OpenWindowProxyImpl.getInstance().openUrl(
-@@ -164,8 +420,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -159,8 +420,6 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
  
    protected onResetSyncClick_(event: Event) {
      if ((event.target as HTMLElement).tagName === 'A') {
@@ -417,8 +412,8 @@ index 76ce8c7080535..6e2387a519b9d 100644
        event.stopPropagation();
      }
    }
-@@ -175,12 +429,10 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
-         loadTimeData.getString('googleAccountUrl'));
+@@ -175,12 +434,10 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+     Router.getInstance().navigateTo(routes.DEVICE_TAB_VISIBILITY);
    }
  
 -  // <if expr="is_chromeos">
@@ -430,11 +425,11 @@ index 76ce8c7080535..6e2387a519b9d 100644
  
    private computeExistingPassphraseLabel_(): string {
      if (!this.syncPrefs || !this.syncPrefs.encryptAllData) {
-@@ -208,6 +460,7 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
+@@ -208,6 +465,7 @@ export class SettingsAccountPageElement extends SettingsAccountPageElementBase {
      return this.syncStatus_ &&
          this.syncStatus_.signedInState === SignedInState.SIGNED_IN;
    }
 +</if>
  
    // SettingsViewMixin implementation.
-   override focusBackButton() {
+   override getFocusConfig() {

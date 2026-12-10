@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/accessibility/soda_installer_impl.cc b/chrome/browser/accessibility/soda_installer_impl.cc
-index 4a7690ada0f37..8a9c10ea4ee2a 100644
+index ed80baf21ed4d..be3ea1fa77903 100644
 --- a/chrome/browser/accessibility/soda_installer_impl.cc
 +++ b/chrome/browser/accessibility/soda_installer_impl.cc
 @@ -5,6 +5,7 @@
@@ -290,7 +290,7 @@ index 4a7690ada0f37..8a9c10ea4ee2a 100644
  }
  
  void SodaInstallerImpl::UninstallLanguage(std::string_view language,
-@@ -274,4 +481,205 @@ void SodaInstallerImpl::UpdateAndNotifyOnSodaProgress(
+@@ -275,4 +482,205 @@ void SodaInstallerImpl::UpdateAndNotifyOnSodaProgress(
    NotifyOnSodaProgress(language_code, progress);
  }
  

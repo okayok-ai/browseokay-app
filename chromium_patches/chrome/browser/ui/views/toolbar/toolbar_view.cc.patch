@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 4c5c285eac75c..f04434a6206a8 100644
+index 6c8c3d3fb1d2f..e87a21a09184e 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -23,6 +23,8 @@
@@ -11,7 +11,7 @@ index 4c5c285eac75c..f04434a6206a8 100644
  #include "chrome/browser/command_updater.h"
  #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble.h"
  #include "chrome/browser/glic/browser_ui/activity_list_bubble/glic_activity_list_bubble_controller.h"
-@@ -572,6 +574,9 @@ void ToolbarView::Init() {
+@@ -564,6 +566,9 @@ void ToolbarView::Init() {
      media_button_ = AddChildView(std::move(media_button));
    }
  
@@ -19,9 +19,9 @@ index 4c5c285eac75c..f04434a6206a8 100644
 +  AddChildView(browseokay::totp::CreateTotpToolbarButton(browser_));
 +
    if (glic::GlicEnabling::IsProfileEligible(browser_view_->GetProfile())) {
-     if (base::FeatureList::IsEnabled(features::kAiOverlayDialog) &&
-         ttc::AiOverlayDialogController::From(browser_)) {
-@@ -624,6 +629,9 @@ void ToolbarView::Init() {
+     if (ttc::AiOverlayDialogController::IsEnabledForProfile(
+             browser_view_->GetProfile()) &&
+@@ -617,6 +622,9 @@ void ToolbarView::Init() {
      overflow_button_->SetVisible(false);
    }
  

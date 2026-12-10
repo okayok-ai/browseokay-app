@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index 6a0d7d37eb1f4..e34cdd1c66ab0 100644
+index 9598e87ed0caa..0cd76e4fb87bd 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
-@@ -501,6 +501,7 @@
+@@ -335,6 +335,7 @@
    E(kActionSidePanelShowAboutThisSite) \
    E(kActionSidePanelShowAssistant) \
    E(kActionSidePanelShowBookmarks, IDC_SHOW_BOOKMARK_SIDE_PANEL) \
@@ -10,23 +10,32 @@ index 6a0d7d37eb1f4..e34cdd1c66ab0 100644
    E(kActionSidePanelShowComments, IDC_SHOW_COMMENTS_SIDE_PANEL) \
    E(kActionSidePanelShowCustomizeChrome, IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL) \
    E(kActionSidePanelShowCustomizeChromeFooter) \
-@@ -580,7 +581,19 @@
-   E(kActionRecentTabsSubmenu, IDC_RECENT_TABS_MENU)                       \
+@@ -420,7 +421,28 @@
    E(kActionDeveloperSubmenu, IDC_DEVELOPER_MENU)                               \
    E(kActionExtensionsSubmenu, IDC_EXTENSIONS_SUBMENU)                          \
--  E(kActionSkillsSubmenu, IDC_SKILLS_MENU)
-+  E(kActionSkillsSubmenu, IDC_SKILLS_MENU)                                     \
-+  E(kActionNewBrowseokaySpace, IDC_NEW_BROWSEOKAY_SPACE)              \
-+  E(kActionBrowseokaySpaceManager, IDC_BROWSEOKAY_SPACE_MANAGER)    \
-+  E(kActionBrowseokayCycleSpace, IDC_BROWSEOKAY_CYCLE_SPACE)        \
-+  E(kActionBrowseokayNextSpace, IDC_BROWSEOKAY_NEXT_SPACE)          \
-+  E(kActionBrowseokayPrevSpace, IDC_BROWSEOKAY_PREV_SPACE)          \
-+  E(kActionBrowseokayNameSpace, IDC_BROWSEOKAY_NAME_SPACE)          \
-+  E(kActionBrowseokayCloseAllSpaces, IDC_BROWSEOKAY_CLOSE_ALL_SPACES) \
+   E(kActionSkillsAndExtensionsSubmenu, IDC_SKILLS_AND_EXTENSIONS_MENU)         \
+-  E(kActionContextualTasksSubmenu, IDC_CONTEXTUAL_TASKS_MENU)
++  E(kActionContextualTasksSubmenu, IDC_CONTEXTUAL_TASKS_MENU)                  \
++  E(kActionNewBrowseokaySpace, IDC_NEW_BROWSEOKAY_SPACE)                       \
++  E(kActionBrowseokaySpaceManager, IDC_BROWSEOKAY_SPACE_MANAGER)               \
++  E(kActionBrowseokayCycleSpace, IDC_BROWSEOKAY_CYCLE_SPACE)                   \
++  E(kActionBrowseokayNextSpace, IDC_BROWSEOKAY_NEXT_SPACE)                     \
++  E(kActionBrowseokayPrevSpace, IDC_BROWSEOKAY_PREV_SPACE)                     \
++  E(kActionBrowseokaySelectSpace0, IDC_BROWSEOKAY_SELECT_SPACE_0)              \
++  E(kActionBrowseokaySelectSpace1, IDC_BROWSEOKAY_SELECT_SPACE_1)              \
++  E(kActionBrowseokaySelectSpace2, IDC_BROWSEOKAY_SELECT_SPACE_2)              \
++  E(kActionBrowseokaySelectSpace3, IDC_BROWSEOKAY_SELECT_SPACE_3)              \
++  E(kActionBrowseokaySelectSpace4, IDC_BROWSEOKAY_SELECT_SPACE_4)              \
++  E(kActionBrowseokaySelectSpace5, IDC_BROWSEOKAY_SELECT_SPACE_5)              \
++  E(kActionBrowseokaySelectSpace6, IDC_BROWSEOKAY_SELECT_SPACE_6)              \
++  E(kActionBrowseokaySelectSpace7, IDC_BROWSEOKAY_SELECT_SPACE_7)              \
++  E(kActionBrowseokaySelectSpace8, IDC_BROWSEOKAY_SELECT_SPACE_8)              \
++  E(kActionBrowseokayNameSpace, IDC_BROWSEOKAY_NAME_SPACE)                     \
++  E(kActionBrowseokayCloseAllSpaces, IDC_BROWSEOKAY_CLOSE_ALL_SPACES)          \
 +  E(kActionBrowseokayCloseAllTaskSpaces, IDC_BROWSEOKAY_CLOSE_ALL_TASK_SPACES) \
-+  E(kActionBrowseokayToggleAgentSprite, IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE) \
-+  E(kActionBrowseokayToggleAsk, IDC_BROWSEOKAY_TOGGLE_ASK)          \
-+  E(kActionBrowseokayLibrary, IDC_BROWSEOKAY_LIBRARY)               \
++  E(kActionBrowseokayToggleAgentSprite, IDC_BROWSEOKAY_TOGGLE_AGENT_SPRITE)    \
++  E(kActionBrowseokayToggleAsk, IDC_BROWSEOKAY_TOGGLE_ASK)                     \
++  E(kActionBrowseokayLibrary, IDC_BROWSEOKAY_LIBRARY)                          \
 +  E(kActionBrowseokaySignOut, IDC_BROWSEOKAY_SIGN_OUT)
  
  #define CHROME_ACTION_IDS \

@@ -1,8 +1,8 @@
 diff --git a/chrome/services/speech/speech_recognition_recognizer_impl.cc b/chrome/services/speech/speech_recognition_recognizer_impl.cc
-index 965e618623c73..6606221abf148 100644
+index 87a25d16b502a..96ce7e0fdd4a6 100644
 --- a/chrome/services/speech/speech_recognition_recognizer_impl.cc
 +++ b/chrome/services/speech/speech_recognition_recognizer_impl.cc
-@@ -25,8 +25,10 @@
+@@ -24,8 +24,10 @@
  #include "base/task/task_traits.h"
  #include "base/task/thread_pool.h"
  #include "base/time/time.h"
@@ -13,7 +13,7 @@ index 965e618623c73..6606221abf148 100644
  #include "chrome/services/speech/soda/soda_client_impl.h"
  #include "chrome/services/speech/speech_timestamp_estimator.h"
  #include "components/soda/constants.h"
-@@ -380,7 +382,11 @@ void SpeechRecognitionRecognizerImpl::CreateSodaClient(
+@@ -452,7 +454,11 @@ void SpeechRecognitionRecognizerImpl::CreateSodaClient(
      const base::FilePath& binary_path) {
    CHECK(base::PathExists(binary_path));
    CHECK(!soda_client_);
@@ -25,10 +25,10 @@ index 965e618623c73..6606221abf148 100644
    if (!soda_client_->BinaryLoadedSuccessfully()) {
      OnSpeechRecognitionError();
    }
-@@ -499,7 +505,9 @@ void SpeechRecognitionRecognizerImpl::OnSpeechRecognitionError() {
- }
+@@ -577,7 +583,9 @@ void SpeechRecognitionRecognizerImpl::MarkDone() {
+     return;
+   }
  
- void SpeechRecognitionRecognizerImpl::MarkDone() {
 -  soda_client_->MarkDone();
 +  if (soda_client_) {
 +    soda_client_->MarkDone();
@@ -36,7 +36,7 @@ index 965e618623c73..6606221abf148 100644
  }
  
  void SpeechRecognitionRecognizerImpl::UpdateRecognitionContext(
-@@ -658,6 +666,14 @@ void SpeechRecognitionRecognizerImpl::ResetSoda() {
+@@ -734,6 +742,14 @@ void SpeechRecognitionRecognizerImpl::ResetSoda() {
                          ? language_config.value().language_name
                          : primary_language_name_]
            .AsUTF8Unsafe();

@@ -1,27 +1,14 @@
 diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
-index 257eee5f0e7f7..18f2a6b1741bf 100644
+index 6fc01d20aa44c..35b2eab9faff8 100644
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
-@@ -158,8 +158,13 @@ function createRoutes(): SettingsRoutes {
-   if (visibility.people !== false) {
-     r.PEOPLE = r.BASIC.createSection(
-         '/people', 'people', loadTimeData.getString('peoplePageTitle'));
-+    // <if expr="not is_chromeos">
-+    r.ACCOUNT = r.PEOPLE.createChild('/account');
-+    // </if>
-     if (loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos')) {
-+      // <if expr="is_chromeos">
-       r.ACCOUNT = r.PEOPLE.createChild('/account');
-+      // </if>
-       r.GOOGLE_SERVICES = r.PEOPLE.createChild('/googleServices');
-     }
-     // <if expr="not is_chromeos">
-@@ -237,6 +242,8 @@ function createRoutes(): SettingsRoutes {
+@@ -347,6 +347,9 @@ function createRoutes(): SettingsRoutes {
      // <if expr="is_win or is_macosx">
      r.PASSKEYS = r.AUTOFILL.createChild('/passkeys');
      // </if>
 +    r.AUTHENTICATOR = r.BASIC.createSection(
-+        '/authenticator', 'authenticator', '2FA 验证器');
++        '/authenticator', 'authenticator', '2FA 验证器',
++        'settings20:passkey');
    }
  
    if (visibility.privacy !== false) {

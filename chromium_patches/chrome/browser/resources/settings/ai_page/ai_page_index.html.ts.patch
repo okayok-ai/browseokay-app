@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts b/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts
-index bd6c4bd023d6a..64b73903b9bd3 100644
+index 9cf467c908a24..26076eccf15e1 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page_index.html.ts
-@@ -10,7 +10,9 @@ export function getHtml(this: SettingsAiPageIndexElement) {
+@@ -12,7 +12,9 @@ export function getHtml(this: SettingsAiPageIndexElement) {
    return html`<!--_html_template_start_-->
  <cr-view-manager id="viewManager" class="cr-centered-card-container"
      ?show-all="${this.shouldShowAll}">

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/tabs/tab_strip_model_delegate.h b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
-index a79a1d351138f..2a213d63532db 100644
+index 13191e05299f4..73efe414096d4 100644
 --- a/chrome/browser/ui/tabs/tab_strip_model_delegate.h
 +++ b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
-@@ -127,6 +127,9 @@ class TabStripModelDelegate {
+@@ -131,6 +131,9 @@ class TabStripModelDelegate {
    // new window.
    virtual void MoveTabsToNewWindow(const std::vector<int>& indices) = 0;
  

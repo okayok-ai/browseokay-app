@@ -1,6 +1,6 @@
 // Copyright 2026 Okayok AI
 
-import {html} from '//resources/lit/v3_0/lit.rollup.js';
+import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokaySitesGridElement} from './browseokay_sites_grid.js';
 
@@ -9,14 +9,14 @@ export function getHtml(this: BrowseokaySitesGridElement) {
 <div class="bo-sites-stage" @wheel="${this.onStageWheel_}">
   <div class="bo-sites-grid ${this.editMode_ ? 'edit-mode' : ''}"
       style="${this.getGridStyle_()}">
-    ${this.getRenderedCells_().map(cell => html`
-      <div class="bo-tile ${this.editMode_ && this.editingIndex_ === cell.globalIdx ? 'editing-active' : ''}"
-          role="button" tabindex="0" title="${cell.site.title}"
-          data-index="${cell.globalIdx}"
+    ${this.getRenderedCells_().map(item => html`
+      <div class="bo-tile ${this.editMode_ && this.editingIndex_ === item.globalIdx ? 'editing-active' : ''}"
+          role="button" tabindex="0" title="${item.site.title}"
+          data-index="${item.globalIdx}"
           @click="${this.onTileClick_}"
           @contextmenu="${this.onTileContextmenu_}">
         <button type="button" class="bo-edit-remove" aria-label="删除网站"
-            data-index="${cell.globalIdx}"
+            data-index="${item.globalIdx}"
             @click="${this.onRemoveBtnClick_}">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
@@ -24,30 +24,30 @@ export function getHtml(this: BrowseokaySitesGridElement) {
             <line x1="6" y1="6" x2="18" y2="18"></line>
           </svg>
         </button>
-        <div class="bo-icon ${cell.extraClass}" style="${cell.inlineStyle}">
-          ${cell.mode === 'custom' && cell.customIconSrc ? html`
-            <img class="bo-custom-img" src="${cell.customIconSrc}"
-                alt="${cell.site.title}">
+        <div class="bo-icon ${item.extraClass}" style="${item.inlineStyle}">
+          ${item.mode === 'custom' && item.customIconSrc ? html`
+            <img class="bo-custom-img" src="${item.customIconSrc}"
+                alt="${item.site.title}">
           ` : html`
-            ${cell.mode === 'solid' ? html`
+            ${item.mode === 'solid' ? html`
               <span class="bo-solid-text"
-                  style="font-size:${cell.site.iconFontSize || 20}px;">
-                ${cell.glyph}
+                  style="font-size:${item.site.iconFontSize || 20}px;">
+                ${item.glyph}
               </span>
             ` : html`
-              ${cell.mode === 'mono' ? html`
-                <span class="bo-mono-text">${cell.glyph.slice(0, 1)}</span>
+              ${item.mode === 'mono' ? html`
+                <span class="bo-mono-text">${item.glyph.slice(0, 1)}</span>
               ` : html`
-                ${cell.preset ? html`
-                  <span class="bo-svg-wrap">${cell.preset.renderSvg()}</span>
+                ${item.preset ? html`
+                  <span class="bo-svg-wrap">${item.preset.renderSvg()}</span>
                 ` : html`
-                  ${cell.showFavicon ? html`
-                    <img class="bo-favicon-img" src="${cell.favUrl}"
-                        alt="${cell.site.title}"
-                        data-url="${cell.site.url}"
+                  ${item.showFavicon ? html`
+                    <img class="bo-favicon-img" src="${item.favUrl}"
+                        alt="${item.site.title}"
+                        data-url="${item.site.url}"
                         @error="${this.onFaviconImgError_}">
                   ` : html`
-                    <span class="bo-mono-text">${cell.glyph.slice(0, 1)}</span>
+                    <span class="bo-mono-text">${item.glyph.slice(0, 1)}</span>
                   `}
                 `}
               `}
@@ -55,7 +55,7 @@ export function getHtml(this: BrowseokaySitesGridElement) {
           `}
         </div>
         ${!this.config.hideIconLabel ? html`
-          <div class="bo-label">${cell.site.title}</div>
+          <div class="bo-label">${item.site.title}</div>
         ` : ''}
       </div>
     `)}
@@ -79,11 +79,11 @@ export function getHtml(this: BrowseokaySitesGridElement) {
 
   ${this.getGridInfo_().totalPages > 1 ? html`
     <div class="bo-pagination">
-      ${this.getPageIndices_().map(p => html`
+      ${this.getPageIndices_().map(item => html`
         <button type="button"
-            class="bo-page-dot ${p === this.getGridInfo_().safePage ? 'active' : ''}"
-            aria-label="第 ${p + 1} 页"
-            data-page="${p}"
+            class="bo-page-dot ${item === this.getGridInfo_().safePage ? 'active' : ''}"
+            aria-label="第 ${item + 1} 页"
+            data-page="${item}"
             @click="${this.onPageDotClick_}"></button>
       `)}
     </div>

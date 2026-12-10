@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn b/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn
-index 2f124ade30d89..17cce7fa6d84d 100644
+index a52a5d4f04e37..954abefacaf45 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn
 +++ b/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn
 @@ -20,6 +20,17 @@ build_webui("build") {
@@ -20,7 +20,7 @@ index 2f124ade30d89..17cce7fa6d84d 100644
      "button_label.html.ts",
      "button_label.ts",
      "cards.html.ts",
-@@ -58,6 +69,7 @@ build_webui("build") {
+@@ -53,6 +64,7 @@ build_webui("build") {
    css_files = [
      "app.css",
      "appearance.css",

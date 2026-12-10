@@ -1,5 +1,5 @@
 diff --git a/components/sync/service/sync_service_impl.cc b/components/sync/service/sync_service_impl.cc
-index d37ce22f7d962..a2a04371ebf27 100644
+index 4db1910e955e9..c26410ea6778f 100644
 --- a/components/sync/service/sync_service_impl.cc
 +++ b/components/sync/service/sync_service_impl.cc
 @@ -204,7 +204,7 @@ void MaybeClearAccountKeyedPreferences(
@@ -39,7 +39,7 @@ index d37ce22f7d962..a2a04371ebf27 100644
    CHECK(os_crypt_async_);
  
    // If Sync is disabled via command line flag, then SyncServiceImpl
-@@ -431,9 +434,11 @@ void SyncServiceImpl::Initialize(DataTypeController::TypeVector controllers) {
+@@ -429,9 +432,11 @@ void SyncServiceImpl::Initialize(DataTypeController::TypeVector controllers) {
        std::make_unique<LocalDataMigrationItemQueue>(this,
                                                      data_type_manager_.get());
  
@@ -54,7 +54,7 @@ index d37ce22f7d962..a2a04371ebf27 100644
  }
  
  void SyncServiceImpl::StartSyncingWithServer() {
-@@ -1208,7 +1213,7 @@ void SyncServiceImpl::OnActionableProtocolError(
+@@ -1201,7 +1206,7 @@ void SyncServiceImpl::OnActionableProtocolError(
        // TODO(crbug.com/40066949): Simplify once kSync becomes unreachable or is
        // deleted from the codebase. See ConsentLevel::kSync documentation for
        // details.
@@ -63,7 +63,7 @@ index d37ce22f7d962..a2a04371ebf27 100644
            identity_manager_->HasPrimaryAccount(signin::ConsentLevel::kSync)) {
          signin::PrimaryAccountMutator* account_mutator =
              identity_manager_->GetPrimaryAccountMutator();
-@@ -2253,6 +2258,15 @@ void SyncServiceImpl::SendExplicitPassphraseToPlatformClient() {
+@@ -2292,6 +2297,15 @@ void SyncServiceImpl::SendExplicitPassphraseToPlatformClient() {
        weak_factory_.GetWeakPtr()));
  }
  

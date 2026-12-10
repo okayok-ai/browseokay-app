@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/ai_page/ai_page.html.ts b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
-index 26ea2c60e8c18..3ab1897bbccc8 100644
+index 04973e71a324b..043de4c5bac2e 100644
 --- a/chrome/browser/resources/settings/ai_page/ai_page.html.ts
 +++ b/chrome/browser/resources/settings/ai_page/ai_page.html.ts
 @@ -11,6 +11,161 @@ export function getHtml(this: SettingsAiPageElement) {
@@ -44,10 +44,10 @@ index 26ea2c60e8c18..3ab1897bbccc8 100644
 +      <select id="asrModelSelect" class="md-select bo-ai-select"
 +          aria-label="语音识别"
 +          @change="${this.onAsrModelChange_}">
-+        ${this.getModelsFor_('asr').map(m => html`
-+          <option value="${m.id}"
-+              ?selected="${m.id === this.getSelectedModel_('asr')}">
-+            ${this.formatModelOption_(m)}
++        ${this.getModelsFor_('asr').map(item => html`
++          <option value="${item.id}"
++              ?selected="${item.id === this.getSelectedModel_('asr')}">
++            ${this.formatModelOption_(item)}
 +          </option>
 +        `)}
 +      </select>
@@ -77,10 +77,10 @@ index 26ea2c60e8c18..3ab1897bbccc8 100644
 +        <option value="" ?selected="${this.getSelectedModel_('translate') === ''}">
 +          ${this.getDefaultOptionLabel_('translate')}
 +        </option>
-+        ${this.getModelsFor_('translate').map(m => html`
-+          <option value="${m.id}"
-+              ?selected="${m.id === this.getSelectedModel_('translate')}">
-+            ${this.formatModelOption_(m)}
++        ${this.getModelsFor_('translate').map(item => html`
++          <option value="${item.id}"
++              ?selected="${item.id === this.getSelectedModel_('translate')}">
++            ${this.formatModelOption_(item)}
 +          </option>
 +        `)}
 +      </select>
@@ -110,10 +110,10 @@ index 26ea2c60e8c18..3ab1897bbccc8 100644
 +        <option value="" ?selected="${this.getSelectedModel_('chat') === ''}">
 +          ${this.getDefaultOptionLabel_('chat')}
 +        </option>
-+        ${this.getModelsFor_('chat').map(m => html`
-+          <option value="${m.id}"
-+              ?selected="${m.id === this.getSelectedModel_('chat')}">
-+            ${this.formatModelOption_(m)}
++        ${this.getModelsFor_('chat').map(item => html`
++          <option value="${item.id}"
++              ?selected="${item.id === this.getSelectedModel_('chat')}">
++            ${this.formatModelOption_(item)}
 +          </option>
 +        `)}
 +      </select>
@@ -144,10 +144,10 @@ index 26ea2c60e8c18..3ab1897bbccc8 100644
 +          <option value="" ?selected="${this.getSelectedModel_('vision') === ''}">
 +            ${this.getDefaultOptionLabel_('vision')}
 +          </option>
-+          ${this.getModelsFor_('vision').map(m => html`
-+            <option value="${m.id}"
-+                ?selected="${m.id === this.getSelectedModel_('vision')}">
-+              ${this.formatModelOption_(m)}
++          ${this.getModelsFor_('vision').map(item => html`
++            <option value="${item.id}"
++                ?selected="${item.id === this.getSelectedModel_('vision')}">
++              ${this.formatModelOption_(item)}
 +            </option>
 +          `)}
 +        </select>
@@ -164,7 +164,7 @@ index 26ea2c60e8c18..3ab1897bbccc8 100644
      <cr-link-row id="passwordChangeRowV2" class="hr"
          ?hidden="${!this.showPasswordChangeControl_}"
          start-icon="cr20:password-manager"
-@@ -80,8 +235,50 @@ export function getHtml(this: SettingsAiPageElement) {
+@@ -66,8 +221,50 @@ export function getHtml(this: SettingsAiPageElement) {
          sub-label="$i18n{googleSearchAiModeWorkspaceSublabel}"
          @click="${this.onGoogleSearchAiModeWorkspaceRowClick_}" external>
      </cr-link-row>
@@ -213,5 +213,5 @@ index 26ea2c60e8c18..3ab1897bbccc8 100644
 +</settings-section>
 +
  <if expr="_google_chrome">
-   <settings-section page-title="$i18n{onDeviceAiEnabledLabel}"
-       show-send-feedback-button
+ <settings-section page-title="${this.getOnDeviceAiSectionTitle_()}"
+     show-send-feedback-button

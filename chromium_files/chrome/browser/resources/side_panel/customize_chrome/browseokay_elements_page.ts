@@ -11,7 +11,7 @@ import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_elements_page.html.js';
 import type {BrowseokayNtpConfig, HeaderMode} from './browseokay_ntp_shared.js';
 import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
-import {CustomizeChromeApiProxy} from './customize_chrome_api_proxy.js';
+import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
 export class BrowseokayElementsPageElement extends CrLitElement {
   static get is() {
@@ -63,7 +63,7 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     const checked = (e.target as CrToggleElement).checked;
     this.savePatch_({showCards: checked});
     if (this.modulesEnabled) {
-      CustomizeChromeApiProxy.getInstance().handler.setModulesVisible(checked);
+      browserProxyFactory.getInstance().handler.setModulesVisible(checked);
     }
   }
 

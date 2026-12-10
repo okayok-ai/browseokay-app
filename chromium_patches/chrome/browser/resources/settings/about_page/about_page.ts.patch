@@ -1,18 +1,8 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index aaaf8c6e7e535..a50e0c8e69b73 100644
+index 528bbe93162a1..5e233464e0b0a 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
-@@ -22,9 +22,7 @@ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_
- import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
- import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
- import {assert} from 'chrome://resources/js/assert.js';
--// <if expr="_google_chrome">
- import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
--// </if>
- import {sanitizeInnerHtml} from 'chrome://resources/js/parse_html_subset.js';
- import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
- import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
-@@ -43,10 +41,8 @@ import type {PromoteUpdaterStatus} from './about_page_browser_proxy.js';
+@@ -44,10 +44,8 @@ import type {PromoteUpdaterStatus} from './about_page_browser_proxy.js';
  // </if>
  // clang-format on
  
@@ -24,19 +14,3 @@ index aaaf8c6e7e535..a50e0c8e69b73 100644
  
  export interface SettingsAboutPageElement {
    $: {
-@@ -336,7 +332,6 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
-         });
-   }
- 
--  // <if expr="_google_chrome">
-   protected onReportIssueClick_() {
-     this.aboutBrowserProxy_.openFeedbackDialog();
-   }
-@@ -344,7 +339,6 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
-   protected onPrivacyPolicyClick_() {
-     OpenWindowProxyImpl.getInstance().openUrl(ABOUT_PAGE_PRIVACY_POLICY_URL);
-   }
--  // </if>
- 
-   // <if expr="not is_chromeos">
-   protected shouldShowIcons_(): boolean {

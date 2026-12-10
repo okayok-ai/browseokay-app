@@ -1,18 +1,19 @@
 diff --git a/chrome/browser/resources/settings/people_page/account_page.html.ts b/chrome/browser/resources/settings/people_page/account_page.html.ts
-index 5891f293cdc27..214f54cf5f885 100644
+index ea092cded266a..cc392c222f3a4 100644
 --- a/chrome/browser/resources/settings/people_page/account_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/account_page.html.ts
-@@ -4,7 +4,9 @@
+@@ -3,7 +3,10 @@
+ // found in the LICENSE file.
  
  import {html} from '//resources/lit/v3_0/lit.rollup.js';
- 
++
 +<if expr="is_chromeos">
  import {ChromeSigninAccessPoint} from '/shared/settings/people_page/sync_browser_proxy.js';
 +</if>
  
  import type {SettingsAccountPageElement} from './account_page.js';
  
-@@ -13,6 +15,321 @@ export function getHtml(this: SettingsAccountPageElement) {
+@@ -12,6 +15,321 @@ export function getHtml(this: SettingsAccountPageElement) {
  <settings-subpage page-title="$i18n{accountPageTitle}"
      route-path="${this.routePath}">
  
@@ -334,26 +335,21 @@ index 5891f293cdc27..214f54cf5f885 100644
    ${this.shouldShowPageContents_() ? html`
      <!-- Account card -->
      <settings-sync-account-control embedded-in-subpage
-@@ -46,13 +363,11 @@ export function getHtml(this: SettingsAccountPageElement) {
+@@ -45,13 +363,11 @@ export function getHtml(this: SettingsAccountPageElement) {
              ?hidden="${!!this.syncStatus_?.hasError}" external>
          </cr-link-row>
  
--        <if expr="is_chromeos">
--          <!-- Manage accounts on this device -->
--          <cr-link-row id="manage-device-accounts" class="hr"
--              label="$i18n{manageDeviceAccounts}"
--              @click="${this.onManageDeviceAccountsClick_}" external>
--          </cr-link-row>
--        </if>
-+        <!-- Manage accounts on this device -->
-+        <cr-link-row id="manage-device-accounts" class="hr"
-+            label="$i18n{manageDeviceAccounts}"
-+            @click="${this.onManageDeviceAccountsClick_}" external>
-+        </cr-link-row>
+-<if expr="is_chromeos">
+         <!-- Manage accounts on this device -->
+         <cr-link-row id="manage-device-accounts" class="hr"
+             label="$i18n{manageDeviceAccounts}"
+             @click="${this.onManageDeviceAccountsClick_}" external>
+         </cr-link-row>
+-</if>
  
          <!-- Control how browsing history is used -->
-         ${!this.isEeaChoiceCountry_ ? html`
-@@ -118,6 +433,7 @@ export function getHtml(this: SettingsAccountPageElement) {
+         ${!this.mayShowLinkedGoogleServicesSetting_ ? html`
+@@ -121,6 +437,7 @@ export function getHtml(this: SettingsAccountPageElement) {
        </div>
      </div>
    ` : ''}

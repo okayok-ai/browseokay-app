@@ -1,16 +1,16 @@
 diff --git a/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc b/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
-index 4cd81e4086330..b58662ea4495a 100644
+index ef5ea4fe00240..40bd3b49f3286 100644
 --- a/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
 +++ b/chrome/browser/speech/chrome_speech_recognition_manager_delegate.cc
-@@ -22,6 +22,7 @@
+@@ -25,6 +25,7 @@
  #include "content/public/browser/speech_recognition_session_context.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/buildflags/buildflags.h"
 +#include "google_apis/google_api_keys.h"
  #include "media/mojo/mojom/speech_recognition_error.mojom.h"
  #include "media/mojo/mojom/speech_recognition_result.mojom.h"
- 
-@@ -254,6 +255,23 @@ void ChromeSpeechRecognitionManagerDelegate::CheckRenderFrameType(
+ #include "url/origin.h"
+@@ -463,6 +464,23 @@ void ChromeSpeechRecognitionManagerDelegate::CheckRenderFrameType(
    check_permission = true;
  #endif
  

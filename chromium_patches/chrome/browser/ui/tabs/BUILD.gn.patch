@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
+index 858b0716678bf..b881812b6cfc4 100644
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -564,6 +564,7 @@ if (!is_android) {
+       "//chrome/browser/banners",
+       "//chrome/browser/bookmarks",
+       "//chrome/browser/breadcrumbs",
++      "//chrome/browser/browseokay",
+       "//chrome/browser/collaboration/messaging",
+       "//chrome/browser/commerce",
+       "//chrome/browser/commerce/in_stock_notification",

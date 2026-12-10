@@ -1,144 +1,141 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.html.ts b/chrome/browser/resources/settings/people_page/people_page.html.ts
-index b3303085acf69..ea52c31466e7b 100644
+index 961e35de5dd46..d7e94bf692286 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.html.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
-@@ -14,39 +14,65 @@ export function getHtml(this: SettingsPeoplePageElement) {
-       <div>
+@@ -3,7 +3,6 @@
+ // found in the LICENSE file.
+ 
+ import {html} from '//resources/lit/v3_0/lit.rollup.js';
+-import {ChromeSigninAccessPoint} from '/shared/settings/people_page/sync_browser_proxy.js';
+ 
+ import type {SettingsPeoplePageElement} from './people_page.js';
+ 
+@@ -13,35 +12,61 @@ export function getHtml(this: SettingsPeoplePageElement) {
+   <div>
  
  <if expr="not is_chromeos">
--        ${this.shouldShowSyncAccountControl_() ? html`
--          <settings-sync-account-control
--              .syncStatus="${this.syncStatus!}"
--              promo-label-with-account="$i18n{peopleSignInPrompt}"
--              promo-label-with-no-account="$i18n{peopleSignInPrompt}"
--              promo-secondary-label-with-account=
--                  "$i18n{peopleSignInPromptSecondaryWithAccount}"
--              promo-secondary-label-with-no-account=
--                  "$i18n{peopleSignInPromptSecondaryWithNoAccount}"
--              .accessPoint="${ChromeSigninAccessPoint.SETTINGS}">
--          </settings-sync-account-control>
--        ` : ''}
+-    ${this.shouldShowSyncAccountControl_() ? html`
+-      <settings-sync-account-control .syncStatus="${this.syncStatus!}"
+-          promo-label-with-account="$i18n{peopleSignInPrompt}"
+-          promo-label-with-no-account="$i18n{peopleSignInPrompt}"
+-          promo-secondary-label-with-account="$i18n{peopleSignInPromptSecondaryWithAccount}"
+-          promo-secondary-label-with-no-account="$i18n{peopleSignInPromptSecondaryWithNoAccount}"
+-          .accessPoint="${ChromeSigninAccessPoint.SETTINGS}">
+-      </settings-sync-account-control>
+-    ` : ''}
 -
--        ${this.shouldLinkToProfileRow_() ? html`
--          <div id="profile-row" class="cr-row first two-line"
--              ?actionable="${this.isProfileActionable_}"
--              @click="${this.onProfileClick_}">
--            ${this.syncStatus ? html`
--              <div id="profile-icon"
--                  style="background-image: ${this.getIconImageSet_(
--                      this.profileIconUrl_)}">
--              </div>
--              <div class="flex cr-row-gap cr-padded-text text-elide">
--                <span id="profile-name">${this.profileName_}</span>
-+        ${this.browseokayAccount_.signedIn ? html`
-+          <cr-link-row id="account-subpage-row" class="cr-row first"
-+              @click="${this.onBrowseokayAccountRowClick_}"
-+              .label="${this.browseokayAccount_.name ||
-+                  this.browseokayAccount_.email}"
-+              .subLabel="${this.browseokayAccount_.email}"
-+              role-description="$i18n{subpageArrowRoleDescription}"
-+              button-aria-description="$i18n{accountPageTitle}">
-+            <div id="profile-icon" class="browseokay-avatar-slot">
-+              ${this.getBrowseokayAvatarSrc_() && !this.avatarLoadFailed_ ?
-+                  html`
-+                <img class="browseokay-avatar-img"
-+                    src="${this.getBrowseokayAvatarSrc_()}" alt=""
-+                    @error="${this.onBrowseokayAvatarError_}">
-+              ` : html`
-+                <span>${this.getBrowseokayInitial_()}</span>
-+              `}
-+            </div>
-+          </cr-link-row>
-+        ` : html`
-+          <div id="browseokay-account-card"
-+              class="cr-row first two-line browseokay-account-row">
-+            <div class="browseokay-brand-mark" aria-hidden="true">
-+              <svg viewBox="0 0 512 512" width="40" height="40" aria-hidden="true">
-+                <rect width="512" height="512" rx="112" fill="#0B0C10"></rect>
-+                <path fill="#F5F5F0" fill-rule="evenodd" d="M192.0 394.9L232.7 393.3L239.8 379.3L251.0 360.7L275.9 325.3L291.4 306.6L309.1 288.9L323.4 279.0L320.6 293.0L320.6 300.4L322.5 308.5L326.2 315.3L332.7 322.5L338.3 326.2L347.0 329.9L357.6 331.8L367.5 331.8L386.8 328.7L405.4 320.6L419.1 310.7L431.2 296.7L429.7 294.5L428.4 294.5L417.2 307.0L404.2 316.9L399.2 319.4L389.9 321.9L382.4 321.2L378.7 319.4L374.7 315.3L371.0 306.0L370.3 299.2L371.6 290.5L374.7 281.8L380.3 271.2L387.7 260.7L396.4 250.7L378.1 251.0L354.5 253.5L345.8 256.0L338.3 260.3L327.1 272.2L318.4 276.5L304.8 287.1L283.3 309.1L256.3 344.2L256.6 342.1L260.3 336.5L313.8 258.2L313.5 257.2L305.4 257.2L260.0 258.5L258.5 259.4L182.7 393.0L182.4 395.2L191.7 395.2Z M217.5 406.7L235.2 405.1L258.8 400.2L272.5 395.2L283.7 389.6L295.5 381.5L308.2 368.8L313.8 360.7L317.5 352.6L321.2 335.8L320.6 316.6L316.3 307.3L315.0 297.3L312.9 293.9L310.4 295.1L293.3 312.9L271.5 340.2L257.9 360.1L245.4 380.6L238.0 395.5L235.2 398.3L220.9 398.9L209.7 401.4L176.8 400.8L175.8 395.5L176.5 394.3L176.5 255.1L209.1 254.8L218.4 256.6L224.0 258.5L231.5 262.8L240.5 271.2L243.3 275.3L254.1 256.3L237.7 252.9L227.7 252.3L225.2 251.7L224.9 250.1L245.1 246.1L261.3 240.5L280.5 229.9L295.1 216.5L300.1 209.7L303.2 203.5L306.3 190.4L305.7 172.4L302.0 160.0L294.5 148.2L279.9 134.8L263.1 126.1L252.0 122.4L237.7 119.3L212.2 116.8L172.4 118.1L80.8 118.4L80.2 123.3L81.1 124.3L81.7 123.7L117.4 124.0L117.4 399.8L81.1 400.2L80.2 401.1L80.2 405.4L81.1 406.4L217.2 407.0Z M194.8 249.2L176.5 248.9L176.8 123.7L204.7 123.0L216.5 125.5L224.6 129.2L233.0 136.4L236.1 140.7L241.7 153.8L244.2 166.2L245.4 180.5L244.8 207.2L243.0 218.4L238.6 229.0L232.1 237.4L220.3 244.8L209.1 247.9L195.1 248.9Z"></path>
-+              </svg>
-+            </div>
-+            <div class="flex cr-row-gap cr-padded-text">
-+              <div class="browseokay-account-name">登录 Browseokay</div>
-+              <div class="browseokay-account-sub">
-+                ${this.browseokayAccount_.busy ?
-+                    '正在完成登录认证…' :
-+                    this.browseokayAccount_.error ||
-+                        '同步书签、历史记录、设置与扩展程序'}
-               </div>
--              <cr-icon-button class="subpage-arrow"
--                  aria-label="$i18n{editPerson}"
--                  aria-describedby="profile-name"
--                  aria-roledescription="$i18n{subpageArrowRoleDescription}">
--              </cr-icon-button>
--            ` : ''}
-+            </div>
-+            <cr-button class="action-button"
-+                ?disabled="${this.browseokayAccount_.busy}"
-+                @click="${this.onBrowseokaySignInClick_}">
-+              登录
-+            </cr-button>
+-    ${this.shouldLinkToProfileRow_() ? html`
+-      <div id="profile-row" class="cr-row first two-line"
+-          ?actionable="${this.isProfileActionable_}"
+-          @click="${this.onProfileClick_}">
+-        ${this.syncStatus ? html`
+-          <div id="profile-icon"
+-              style="background-image: ${
+-                  this.getIconImageSet_(this.profileIconUrl_)}">
+-          </div>
+-          <div class="flex cr-row-gap cr-padded-text text-elide">
+-            <span id="profile-name">${this.profileName_}</span>
++    ${this.browseokayAccount_.signedIn ? html`
++      <cr-link-row id="account-subpage-row" class="cr-row first"
++          @click="${this.onBrowseokayAccountRowClick_}"
++          .label="${this.browseokayAccount_.name ||
++              this.browseokayAccount_.email}"
++          .subLabel="${this.browseokayAccount_.email}"
++          role-description="$i18n{subpageArrowRoleDescription}"
++          button-aria-description="$i18n{accountPageTitle}">
++        <div id="profile-icon" class="browseokay-avatar-slot">
++          ${this.getBrowseokayAvatarSrc_() && !this.avatarLoadFailed_ ? html`
++            <img class="browseokay-avatar-img"
++                src="${this.getBrowseokayAvatarSrc_()}" alt=""
++                @error="${this.onBrowseokayAvatarError_}">
++          ` : html`
++            <span>${this.getBrowseokayInitial_()}</span>
++          `}
++        </div>
++      </cr-link-row>
++    ` : html`
++      <div id="browseokay-account-card"
++          class="cr-row first two-line browseokay-account-row">
++        <div class="browseokay-brand-mark" aria-hidden="true">
++          <svg viewBox="0 0 512 512" width="40" height="40" aria-hidden="true">
++            <rect width="512" height="512" rx="112" fill="#0B0C10"></rect>
++            <path fill="#F5F5F0" fill-rule="evenodd" d="M192.0 394.9L232.7 393.3L239.8 379.3L251.0 360.7L275.9 325.3L291.4 306.6L309.1 288.9L323.4 279.0L320.6 293.0L320.6 300.4L322.5 308.5L326.2 315.3L332.7 322.5L338.3 326.2L347.0 329.9L357.6 331.8L367.5 331.8L386.8 328.7L405.4 320.6L419.1 310.7L431.2 296.7L429.7 294.5L428.4 294.5L417.2 307.0L404.2 316.9L399.2 319.4L389.9 321.9L382.4 321.2L378.7 319.4L374.7 315.3L371.0 306.0L370.3 299.2L371.6 290.5L374.7 281.8L380.3 271.2L387.7 260.7L396.4 250.7L378.1 251.0L354.5 253.5L345.8 256.0L338.3 260.3L327.1 272.2L318.4 276.5L304.8 287.1L283.3 309.1L256.3 344.2L256.6 342.1L260.3 336.5L313.8 258.2L313.5 257.2L305.4 257.2L260.0 258.5L258.5 259.4L182.7 393.0L182.4 395.2L191.7 395.2Z M217.5 406.7L235.2 405.1L258.8 400.2L272.5 395.2L283.7 389.6L295.5 381.5L308.2 368.8L313.8 360.7L317.5 352.6L321.2 335.8L320.6 316.6L316.3 307.3L315.0 297.3L312.9 293.9L310.4 295.1L293.3 312.9L271.5 340.2L257.9 360.1L245.4 380.6L238.0 395.5L235.2 398.3L220.9 398.9L209.7 401.4L176.8 400.8L175.8 395.5L176.5 394.3L176.5 255.1L209.1 254.8L218.4 256.6L224.0 258.5L231.5 262.8L240.5 271.2L243.3 275.3L254.1 256.3L237.7 252.9L227.7 252.3L225.2 251.7L224.9 250.1L245.1 246.1L261.3 240.5L280.5 229.9L295.1 216.5L300.1 209.7L303.2 203.5L306.3 190.4L305.7 172.4L302.0 160.0L294.5 148.2L279.9 134.8L263.1 126.1L252.0 122.4L237.7 119.3L212.2 116.8L172.4 118.1L80.8 118.4L80.2 123.3L81.1 124.3L81.7 123.7L117.4 124.0L117.4 399.8L81.1 400.2L80.2 401.1L80.2 405.4L81.1 406.4L217.2 407.0Z M194.8 249.2L176.5 248.9L176.8 123.7L204.7 123.0L216.5 125.5L224.6 129.2L233.0 136.4L236.1 140.7L241.7 153.8L244.2 166.2L245.4 180.5L244.8 207.2L243.0 218.4L238.6 229.0L232.1 237.4L220.3 244.8L209.1 247.9L195.1 248.9Z"></path>
++          </svg>
++        </div>
++        <div class="flex cr-row-gap cr-padded-text">
++          <div class="browseokay-account-name">登录 Browseokay</div>
++          <div class="browseokay-account-sub">
++            ${this.browseokayAccount_.busy ?
++                '正在完成登录认证…' :
++                this.browseokayAccount_.error ||
++                    '同步书签、历史记录、设置与扩展程序'}
            </div>
+-          <cr-icon-button class="subpage-arrow" aria-label="$i18n{editPerson}"
+-              aria-describedby="profile-name"
+-              aria-roledescription="$i18n{subpageArrowRoleDescription}">
+-          </cr-icon-button>
 -        ` : ''}
-+        `}
++        </div>
++        <cr-button class="action-button"
++            ?disabled="${this.browseokayAccount_.busy}"
++            @click="${this.onBrowseokaySignInClick_}">
++          登录
++        </cr-button>
+       </div>
+-    ` : ''}
++    `}
 +
-+        <cr-link-row id="edit-profile"
-+            label="$i18n{profileNameAndPicture}"
-+            @click="${this.onProfileClick_}">
-+        </cr-link-row>
++    <cr-link-row id="edit-profile" label="$i18n{profileNameAndPicture}"
++        @click="${this.onProfileClick_}">
++    </cr-link-row>
 +
-+        <cr-link-row id="importDataDialogTrigger"
-+            label="$i18n{importTitle}"
-+            @click="${this.onImportDataClick_}">
-+        </cr-link-row>
++    <cr-link-row id="importDataDialogTrigger" label="$i18n{importTitle}"
++        @click="${this.onImportDataClick_}">
++    </cr-link-row>
 +
-+        <cr-link-row id="exportDataTrigger"
-+            label="$i18n{exportDataTitle}"
-+            @click="${this.onExportDataClick_}">
-+        </cr-link-row>
++    <cr-link-row id="exportDataTrigger" label="$i18n{exportDataTitle}"
++        @click="${this.onExportDataClick_}">
++    </cr-link-row>
  </if>
  
  <if expr="is_chromeos">
-@@ -74,7 +100,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
-             ` : ''}
-           </div>
+@@ -68,7 +93,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
          ` : ''}
+       </div>
+     ` : ''}
 -</if>
  
-         <!-- Shared Elements -->
-         <cr-link-row id="account-subpage-row" class="cr-row first"
-@@ -104,34 +129,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
-             role-description="$i18n{subpageArrowRoleDescription}"
-             ?hidden="${!this.shouldHideSyncSetupLinkRow_()}">
-         </cr-link-row>
+     <!-- Shared Elements -->
+     <cr-link-row id="account-subpage-row" class="cr-row first"
+@@ -95,31 +119,6 @@ export function getHtml(this: SettingsPeoplePageElement) {
+         role-description="$i18n{subpageArrowRoleDescription}"
+         ?hidden="${this.isSyncing_()}">
+     </cr-link-row>
 -
 -<if expr="not is_chromeos">
--        ${this.signinAllowed_ ? html`
--          <cr-link-row id="manage-google-account"
--              label="$i18n{manageGoogleAccount}"
--              ?hidden="${!this.shouldShowGoogleAccount_}"
--              @click="${this.onGoogleAccountClick_}" external>
--          </cr-link-row>
+-    ${this.signinAllowed_ ? html`
+-      <cr-link-row id="manage-google-account" label="$i18n{manageGoogleAccount}"
+-          ?hidden="${!this.shouldShowGoogleAccount_}"
+-          @click="${this.onGoogleAccountClick_}" external>
+-      </cr-link-row>
 -
--          <cr-link-row id="edit-profile"
--              label="$i18n{profileNameAndPicture}"
--              @click="${this.onProfileClick_}">
--          </cr-link-row>
--        ` : ''}
+-      <cr-link-row id="edit-profile" label="$i18n{profileNameAndPicture}"
+-          @click="${this.onProfileClick_}">
+-      </cr-link-row>
+-    ` : ''}
 -
--        <cr-link-row id="importDataDialogTrigger"
--            label="$i18n{importTitle}"
--            @click="${this.onImportDataClick_}">
--        </cr-link-row>
+-    <cr-link-row id="importDataDialogTrigger" label="$i18n{importTitle}"
+-        @click="${this.onImportDataClick_}">
+-    </cr-link-row>
 -
--        ${this.isDasherlessProfile_ ? html`
--          <div id="sync-not-allowed" class="cr-row continuation">
--            <cr-icon id="info-icon" icon="cr:info"></cr-icon>
--            <div id="sync-not-allowed-text" class="flex cr-padded-text">
--              $i18n{syncUnavailableForNonGoogleAccount}
--            </div>
--          </div>
--        ` : ''}
+-    ${this.isDasherlessProfile_ ? html`
+-      <div id="sync-not-allowed" class="cr-row continuation">
+-        <cr-icon id="info-icon" icon="cr:info"></cr-icon>
+-        <div id="sync-not-allowed-text" class="flex cr-padded-text">
+-          $i18n{syncUnavailableForNonGoogleAccount}
+-        </div>
+-      </div>
+-    ` : ''}
  </if>
  
-       </div>
+   </div>

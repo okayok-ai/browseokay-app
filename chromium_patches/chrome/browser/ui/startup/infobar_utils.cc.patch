@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/startup/infobar_utils.cc b/chrome/browser/ui/startup/infobar_utils.cc
-index 598e361a29886..b7214f52917c3 100644
+index 94d977bdfcc44..f86dcb953e0ce 100644
 --- a/chrome/browser/ui/startup/infobar_utils.cc
 +++ b/chrome/browser/ui/startup/infobar_utils.cc
 @@ -253,7 +253,8 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,

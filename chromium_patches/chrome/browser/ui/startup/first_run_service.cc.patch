@@ -1,10 +1,10 @@
 diff --git a/chrome/browser/ui/startup/first_run_service.cc b/chrome/browser/ui/startup/first_run_service.cc
-index 7e1709c6744f6..08765edb08a23 100644
+index 0ab672afcd6f8..f46b181fb1f05 100644
 --- a/chrome/browser/ui/startup/first_run_service.cc
 +++ b/chrome/browser/ui/startup/first_run_service.cc
-@@ -96,35 +96,10 @@ void FirstRunService::TryMarkFirstRunAlreadyFinished(
-     base::OnceClosure callback) {
-   DCHECK(ShouldOpenFirstRun());  // Caller should check.
+@@ -99,35 +99,10 @@ void FirstRunService::TryMarkFirstRunAlreadyFinished(
+   CHECK(ShouldOpenFirstRun(),
+         base::NotFatalUntil::M162);  // Caller should check.
  
 -  // The method has multiple exit points, this ensures `callback` gets called.
 +  // Browseokay always shows its unified first-run welcome onboarding regardless

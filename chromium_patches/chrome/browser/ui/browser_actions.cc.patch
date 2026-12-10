@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 61c244e9dba8a..0bc09d3011859 100644
+index 120fdf2b9c85c..088d49ba42a18 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
-@@ -20,8 +20,13 @@
- #include "base/notreached.h"
+@@ -23,8 +23,13 @@
+ #include "base/time/time.h"
  #include "base/types/to_address.h"
  #include "build/branding_buildflags.h"
 +#include "base/files/file_util.h"
@@ -16,10 +16,10 @@ index 61c244e9dba8a..0bc09d3011859 100644
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
  #include "chrome/browser/contextual_cueing/contextual_cueing_controller.h"
  #include "chrome/browser/contextual_cueing/features.h"
-@@ -438,6 +443,14 @@ void BrowserActions::InitializeSidePanelActions() {
-                                                         : kReadingListOldIcon,
-                       kActionSidePanelShowReadingList, bwi, true)
-           .Build());
+@@ -527,6 +532,14 @@ void BrowserActions::InitializeSidePanelActions() {
+                         kActionSidePanelShowTabsFromOtherDevices, bwi, true)
+             .Build());
+   }
 +  root_action_item_->AddChild(
 +      SidePanelAction(SidePanelEntryId::kBrowseokayAi, IDS_READ_LATER_TITLE,
 +                      IDS_READ_LATER_TITLE, vector_icons::kChatSparkIcon,
@@ -31,18 +31,57 @@ index 61c244e9dba8a..0bc09d3011859 100644
    root_action_item_->AddChild(
        SidePanelAction(SidePanelEntryId::kAboutThisSite,
                        IDS_PAGE_INFO_ABOUT_THIS_PAGE_TITLE,
-@@ -452,7 +465,9 @@ void BrowserActions::InitializeSidePanelActions() {
+@@ -541,9 +554,11 @@ void BrowserActions::InitializeSidePanelActions() {
                        features::IsRoundedIconsEnabled()
                            ? kEditIcon
                            : vector_icons::kEditChromeRefreshOldIcon,
 -                      kActionSidePanelShowCustomizeChrome, bwi, false)
 +                      kActionSidePanelShowCustomizeChrome, bwi, true)
+           .AddSynonyms(GetSynonymsForAction(
+               IDS_ACTION_SYNONYMS_SIDE_PANEL_CUSTOMIZE_CHROME))
 +          .SetText(u"自定义 Browseokay")
 +          .SetTooltipText(u"自定义 Browseokay")
            .Build());
    root_action_item_->AddChild(
        SidePanelAction(SidePanelEntryId::kShoppingInsights,
-@@ -2246,6 +2261,161 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -1038,6 +1053,12 @@ void BrowserActions::InitializePageActionIconActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  browseokay::SpaceService::GetInstance()
++                      ->DispatchOverviewCommand(bwi, "focusSearch", 0);
++                  return;
++                }
+                 chrome::Find(bwi);
+               },
+               bwi))
+@@ -1405,6 +1426,10 @@ void BrowserActions::InitializeChromeMenuActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 const NewTabTypes new_tab_type =
+                     context.GetProperty(chrome::kActionInvocationSourceKey) ==
+                             chrome::ActionInvocationSource::kViewButton
+@@ -2422,6 +2447,12 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  browseokay::SpaceService::GetInstance()
++                      ->DispatchOverviewCommand(bwi, "newSpace", 0);
++                  return;
++                }
+                 chrome::NewWindow(bwi, GetInvocationEventTime(context));
+               },
+               bwi))
+@@ -2435,6 +2466,186 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
                ui::kColorIcon))
            .SetAccelerator(GetAcceleratorForCommandId(IDC_NEW_WINDOW))
            .Build());
@@ -117,6 +156,31 @@ index 61c244e9dba8a..0bc09d3011859 100644
 +          .SetAccelerator(GetAcceleratorForCommandId(IDC_BROWSEOKAY_PREV_SPACE))
 +          .SetText(l10n_util::GetStringUTF16(IDS_BROWSEOKAY_PREV_SPACE))
 +          .Build());
++  for (int i = 0; i < 9; ++i) {
++    root_action_item_->AddChild(
++        actions::ActionItem::Builder(
++            base::BindRepeating(
++                [](BrowserWindowInterface* bwi, int space_index,
++                   actions::ActionItem* item,
++                   actions::ActionInvocationContext context) {
++                  if (browseokay::SpaceService::GetInstance()
++                          ->IsSpacesManagerOpen(bwi)) {
++                    browseokay::SpaceService::GetInstance()
++                        ->DispatchOverviewCommand(bwi, "selectIndex",
++                                                  space_index);
++                  } else {
++                    browseokay::SpaceService::GetInstance()->SelectSpaceByIndex(
++                        bwi, space_index);
++                  }
++                },
++                bwi, i))
++            .SetActionId(
++                static_cast<actions::ActionId>(kActionBrowseokaySelectSpace0 + i))
++            .SetEnabled(true)
++            .SetAccelerator(
++                GetAcceleratorForCommandId(IDC_BROWSEOKAY_SELECT_SPACE_0 + i))
++            .Build());
++  }
 +  root_action_item_->AddChild(
 +      actions::ActionItem::Builder(
 +          base::BindRepeating(
@@ -204,3 +268,225 @@ index 61c244e9dba8a..0bc09d3011859 100644
    root_action_item_->AddChild(
        actions::ActionItem::Builder(
            base::BindRepeating(
+@@ -3224,6 +3435,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 base::RecordAction(base::UserMetricsAction("CloseTabByKey"));
+                 chrome::CloseTab(bwi);
+               },
+@@ -3295,115 +3510,39 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           .SetActionId(kActionCycleToPrevTab)
+           .Build());
+ 
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 0);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab0)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 1);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab1)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 2);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab2)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 3);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab3)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 4);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab4)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 5);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab5)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 6);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab6)
+-          .Build());
+-
+-  root_action_item_->AddChild(
+-      actions::ActionItem::Builder(
+-          base::BindRepeating(
+-              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+-                 actions::ActionInvocationContext context) {
+-                base::RecordAction(
+-                    base::UserMetricsAction("Accel_SelectNumberedTab"));
+-                chrome::SelectNumberedTab(bwi, 7);
+-              },
+-              bwi))
+-          .SetActionId(kActionSelectTab7)
+-          .Build());
++  for (int i = 0; i < 8; ++i) {
++    root_action_item_->AddChild(
++        actions::ActionItem::Builder(
++            base::BindRepeating(
++                [](BrowserWindowInterface* bwi, int index,
++                   actions::ActionItem* item,
++                   actions::ActionInvocationContext context) {
++                  if (browseokay::SpaceService::GetInstance()
++                          ->IsSpacesManagerOpen(bwi)) {
++                    browseokay::SpaceService::GetInstance()
++                        ->DispatchOverviewCommand(bwi, "selectIndex", index);
++                    return;
++                  }
++                  base::RecordAction(
++                      base::UserMetricsAction("Accel_SelectNumberedTab"));
++                  chrome::SelectNumberedTab(bwi, index);
++                },
++                bwi, i))
++            .SetActionId(static_cast<actions::ActionId>(kActionSelectTab0 + i))
++            .Build());
++  }
+ 
+   root_action_item_->AddChild(
+       actions::ActionItem::Builder(
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  browseokay::SpaceService::GetInstance()
++                      ->DispatchOverviewCommand(bwi, "selectIndex", 8);
++                  return;
++                }
+                 base::RecordAction(
+                     base::UserMetricsAction("Accel_SelectNumberedTab"));
+                 chrome::SelectLastTab(bwi);
+@@ -3428,6 +3567,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 chrome::RestoreTab(bwi);
+               },
+               bwi))
+@@ -3547,6 +3690,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 chrome::NewTabToRight(bwi);
+               },
+               bwi))
+@@ -3750,6 +3897,12 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  browseokay::SpaceService::GetInstance()
++                      ->DispatchOverviewCommand(bwi, "focusSearch", 0);
++                  return;
++                }
+                 if (!BrowserWindow::FromBrowser(bwi)->IsLocationBarVisible()) {
+                   return;
+                 }
+@@ -5514,6 +5667,10 @@ void BrowserActions::InitializeNavigationActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 ui::mojom::WindowOpenDisposition disposition =
+                     context.GetProperty(chrome::kDispositionKey);
+                 chrome::Reload(bwi, disposition);
+@@ -5538,6 +5695,10 @@ void BrowserActions::InitializeNavigationActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 ui::mojom::WindowOpenDisposition disposition =
+                     context.GetProperty(chrome::kDispositionKey);
+                 chrome::ClearCache(bwi);
+@@ -5552,6 +5713,10 @@ void BrowserActions::InitializeNavigationActions() {
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
++                if (browseokay::SpaceService::GetInstance()->IsSpacesManagerOpen(
++                        bwi)) {
++                  return;
++                }
+                 ui::mojom::WindowOpenDisposition disposition =
+                     context.GetProperty(chrome::kDispositionKey);
+                 chrome::ReloadBypassingCache(bwi, disposition);

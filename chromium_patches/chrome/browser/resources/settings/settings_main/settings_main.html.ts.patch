@@ -1,0 +1,19 @@
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index 59322d516c9b9..8ec07514d7c22 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -62,6 +62,14 @@ ${this.showResetProfileBanner_ ? html`
+     </div>
+   ` : ''}
+ 
++  ${this.showPage_(this.pageVisibility_?.yourSavedInfo) ? html`
++    <div slot="view" id="authenticator">
++      ${this.renderPlugin_(this.routes_.AUTHENTICATOR) ? html`
++        <settings-authenticator-page></settings-authenticator-page>
++      ` : ''}
++    </div>
++  ` : ''}
++
+   ${this.showPage_(this.pageVisibility_?.performance) ? html`
+     <div slot="view" id="performance">
+       ${this.renderPlugin_(this.routes_.PERFORMANCE) ? html`

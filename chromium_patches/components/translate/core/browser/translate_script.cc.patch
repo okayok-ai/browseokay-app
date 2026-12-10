@@ -1,5 +1,5 @@
 diff --git a/components/translate/core/browser/translate_script.cc b/components/translate/core/browser/translate_script.cc
-index db76c7938f708..6688270efbc34 100644
+index 29fd9dc73338a..9511df2c2850d 100644
 --- a/components/translate/core/browser/translate_script.cc
 +++ b/components/translate/core/browser/translate_script.cc
 @@ -93,43 +93,37 @@ void TranslateScript::Request(RequestCallback callback,

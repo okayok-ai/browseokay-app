@@ -1,8 +1,8 @@
 diff --git a/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc b/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
-index d40f18125f768..14692c82bed78 100644
+index cda7a09ace3b3..a2566e4a2832b 100644
 --- a/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
 +++ b/components/safe_browsing/core/browser/db/sb_protocol_manager_util.cc
-@@ -39,8 +39,8 @@ namespace safe_browsing {
+@@ -40,8 +40,8 @@ namespace safe_browsing {
  const char* g_sbv4_url_prefix_for_testing = nullptr;
  const char* g_sbv5_url_prefix_for_testing = nullptr;
  

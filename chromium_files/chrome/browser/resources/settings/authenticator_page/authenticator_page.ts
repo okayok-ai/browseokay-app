@@ -141,7 +141,7 @@ export class SettingsAuthenticatorPageElement extends
   protected accessor totpSecretInput_: string = '';
   protected accessor totpDomainInput_: string = '';
   protected accessor totpStatusBanner_: string = '';
-  protected accessor totpStatusKind_: 'info'|'success'|'error' = 'info';
+  private accessor totpStatusKind_: 'info'|'success'|'error' = 'info';
   protected accessor totpBusy_: boolean = false;
   protected accessor exportedUris_: string = '';
   protected accessor copiedEntryId_: string = '';
@@ -344,12 +344,6 @@ export class SettingsAuthenticatorPageElement extends
       return 'is-error';
     }
     return '';
-  }
-
-  protected getCountdownPercent_(entry: BrowseokayTotpEntry): number {
-    const period = entry.period > 0 ? entry.period : 30;
-    const pct = Math.round((entry.remainingSeconds / period) * 100);
-    return Math.max(0, Math.min(100, pct));
   }
 
   protected isCountdownLow_(entry: BrowseokayTotpEntry): boolean {

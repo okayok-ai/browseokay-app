@@ -1,5 +1,5 @@
 diff --git a/components/sync/service/sync_auth_manager.h b/components/sync/service/sync_auth_manager.h
-index 7233e047cff63..6909d7738802d 100644
+index 5cef411ee2b33..55a9db98767ba 100644
 --- a/components/sync/service/sync_auth_manager.h
 +++ b/components/sync/service/sync_auth_manager.h
 @@ -10,6 +10,7 @@

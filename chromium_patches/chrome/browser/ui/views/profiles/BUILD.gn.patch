@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index 56dbd77d05f2d..c44f1fc8b1970 100644
+index d438a8477d74d..8fc51eb228de2 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
-@@ -280,6 +280,7 @@ if (toolkit_views) {
+@@ -274,6 +274,7 @@ if (toolkit_views) {
        ":profile_menu_coordinator",
        "//chrome/app/vector_icons",
        "//chrome/browser:browser_process",
@@ -10,7 +10,7 @@ index 56dbd77d05f2d..c44f1fc8b1970 100644
        "//chrome/browser/enterprise",
        "//chrome/browser/profiles:profile",
        "//chrome/browser/profiles/batch_upload",
-@@ -418,6 +419,7 @@ if (is_win || is_mac || is_linux) {
+@@ -427,6 +428,7 @@ if (is_win || is_mac || is_linux) {
        "//chrome/app:generated_resources",
        "//chrome/app/vector_icons",
        "//chrome/browser:browser_process",
@@ -18,7 +18,7 @@ index 56dbd77d05f2d..c44f1fc8b1970 100644
        "//chrome/browser/enterprise",
        "//chrome/browser/profiles",
        "//chrome/browser/profiles:profile",
-@@ -1281,6 +1283,7 @@ if (enable_dice_support) {
+@@ -1300,6 +1302,7 @@ if (enable_dice_support) {
        "//chrome/app:generated_resources",
        "//chrome/browser:browser_process",
        "//chrome/browser:global_features",

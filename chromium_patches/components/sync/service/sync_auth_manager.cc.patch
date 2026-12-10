@@ -1,5 +1,5 @@
 diff --git a/components/sync/service/sync_auth_manager.cc b/components/sync/service/sync_auth_manager.cc
-index 931356eac5f6a..551d762b97220 100644
+index 801ac90d770bb..f2ca6fb59d040 100644
 --- a/components/sync/service/sync_auth_manager.cc
 +++ b/components/sync/service/sync_auth_manager.cc
 @@ -101,6 +101,15 @@ void SyncAuthManager::ActiveAccount::StartDeterminingAccountType() {
@@ -82,7 +82,7 @@ index 931356eac5f6a..551d762b97220 100644
    // The result of DetermineAccountToUse() is influenced by refresh tokens being
    // loaded due to how IdentityManager::ComputeUnconsentedPrimaryAccountInfo()
    // is implemented, which requires a refresh token.
-@@ -270,7 +301,7 @@ void SyncAuthManager::ConnectionOpened() {
+@@ -273,7 +304,7 @@ void SyncAuthManager::ConnectionOpened() {
    // At this point, we must not already have an access token or an attempt to
    // get one.
    DCHECK(access_token_info_.token.empty());
@@ -90,8 +90,8 @@ index 931356eac5f6a..551d762b97220 100644
 +  DCHECK(!ongoing_access_token_fetch_ && !custom_access_token_fetch_in_flight_);
    DCHECK(!request_access_token_retry_timer_.IsRunning());
  
-   RequestAccessToken();
-@@ -303,7 +334,7 @@ void SyncAuthManager::ConnectionStatusChanged(ConnectionStatus status) {
+   RequestAccessTokenNow();
+@@ -306,7 +337,7 @@ void SyncAuthManager::ConnectionStatusChanged(ConnectionStatus status) {
        // error until GAIA succeeds at sending a new token, and we won't request
        // a new token unless sync reports a token failure. But to be safe, don't
        // schedule request if this happens.
@@ -100,7 +100,7 @@ index 931356eac5f6a..551d762b97220 100644
          // A request is already in flight; nothing further needs to be done at
          // this point.
          DCHECK(access_token_info_.token.empty());
-@@ -347,9 +378,11 @@ void SyncAuthManager::InvalidateAccessToken() {
+@@ -350,9 +381,11 @@ void SyncAuthManager::InvalidateAccessToken() {
      return;
    }
  
@@ -115,7 +115,7 @@ index 931356eac5f6a..551d762b97220 100644
  
    access_token_info_ = signin::AccessTokenInfo();
    delegate_->SyncAuthCredentialsChanged();
-@@ -359,13 +392,14 @@ void SyncAuthManager::ClearAccessTokenAndRequest() {
+@@ -362,13 +395,14 @@ void SyncAuthManager::ClearAccessTokenAndRequest() {
    access_token_info_ = signin::AccessTokenInfo();
    request_access_token_retry_timer_.Stop();
    ongoing_access_token_fetch_.reset();
@@ -131,9 +131,9 @@ index 931356eac5f6a..551d762b97220 100644
    DCHECK(!request_access_token_retry_timer_.IsRunning());
  
    request_access_token_retry_timer_.Start(
-@@ -438,12 +472,13 @@ void SyncAuthManager::OnRefreshTokenUpdatedForAccount(
+@@ -441,12 +475,13 @@ void SyncAuthManager::OnRefreshTokenUpdatedForAccount(
      if (connection_open_) {
-       RequestAccessToken();
+       RequestAccessTokenNow();
      }
 +  // If we already have an access token or previously failed to retrieve one
 +  // (and hence the retry timer is running), then request a fresh access token
@@ -146,10 +146,10 @@ index 931356eac5f6a..551d762b97220 100644
 -    DCHECK(!ongoing_access_token_fetch_);
 +    DCHECK(!ongoing_access_token_fetch_ &&
 +           !custom_access_token_fetch_in_flight_);
-     RequestAccessToken();
+     RequestAccessTokenNow();
    }
  }
-@@ -502,10 +537,17 @@ void SyncAuthManager::ResetRequestAccessTokenBackoffForTest() {
+@@ -505,10 +540,17 @@ void SyncAuthManager::ResetRequestAccessTokenBackoffForTest() {
    request_access_token_backoff_.Reset();
  }
  
@@ -168,7 +168,7 @@ index 931356eac5f6a..551d762b97220 100644
  
    if (sync_account_.Get().account_info.account_id !=
        new_account.account_info.account_id) {
-@@ -556,7 +598,7 @@ void SyncAuthManager::RequestAccessToken() {
+@@ -559,7 +601,7 @@ void SyncAuthManager::RequestAccessTokenNow() {
    DCHECK(connection_open_);
  
    // Only one active request at a time.
@@ -177,7 +177,7 @@ index 931356eac5f6a..551d762b97220 100644
      DCHECK(access_token_info_.token.empty());
      DCHECK(!request_access_token_retry_timer_.IsRunning());
      return;
-@@ -575,6 +617,13 @@ void SyncAuthManager::RequestAccessToken() {
+@@ -578,6 +620,13 @@ void SyncAuthManager::RequestAccessTokenNow() {
    // Finally, kick off a new access token fetch.
    partial_token_status_.token_request_time = base::Time::Now();
    partial_token_status_.token_response_time = base::Time();
@@ -191,7 +191,7 @@ index 931356eac5f6a..551d762b97220 100644
    ongoing_access_token_fetch_ =
        identity_manager_->CreateAccessTokenFetcherForAccount(
            sync_account_.Get().account_info.account_id,
-@@ -584,6 +633,29 @@ void SyncAuthManager::RequestAccessToken() {
+@@ -587,6 +636,29 @@ void SyncAuthManager::RequestAccessTokenNow() {
            signin::AccessTokenFetcher::Mode::kWaitUntilRefreshTokenAvailable);
  }
  

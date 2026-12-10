@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/people_page/people_page.css b/chrome/browser/resources/settings/people_page/people_page.css
-index e59d758179f52..e0515e53c6257 100644
+index a6f564dcae6f5..532b2f4591c88 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.css
 +++ b/chrome/browser/resources/settings/people_page/people_page.css
 @@ -75,6 +75,60 @@ settings-sync-account-control[showing-promo]::part(title) {

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/BUILD.gn b/chrome/browser/resources/settings/BUILD.gn
-index 87bd8ada8bf83..34898915fb8bc 100644
+index f5de261917172..eec0ca3cfb628 100644
 --- a/chrome/browser/resources/settings/BUILD.gn
 +++ b/chrome/browser/resources/settings/BUILD.gn
-@@ -213,6 +213,8 @@ build_webui("build") {
+@@ -168,6 +168,8 @@ build_webui("build") {
      "appearance_page/appearance_browser_proxy.ts",
      "appearance_page/appearance_fonts_page.html.ts",
      "appearance_page/appearance_fonts_page.ts",
@@ -11,11 +11,11 @@ index 87bd8ada8bf83..34898915fb8bc 100644
      "appearance_page/appearance_page.html.ts",
      "appearance_page/appearance_page.ts",
      "appearance_page/appearance_page_index.html.ts",
-@@ -581,6 +583,7 @@ build_webui("build") {
+@@ -654,6 +656,7 @@ build_webui("build") {
      "appearance_page/appearance_page.css",
      "appearance_page/appearance_page_index.css",
      "appearance_page/home_url_input.css",
 +    "authenticator_page/authenticator_page.css",
-     "autofill_page/autofill_shared.css",
-     "autofill_page/autofill_shared_lit.css",
-     "autofill_page/contact_info/address_edit_dialog.css",
+     "autofill_page/account_card.css",
+     "autofill_page/autofill_ai_add_or_edit_dialog.css",
+     "autofill_page/autofill_ai_entries_list.css",

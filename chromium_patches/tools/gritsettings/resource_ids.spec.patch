@@ -1,8 +1,8 @@
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index c21e1893e6789..e027036c3b86b 100644
+index babc605a472a3..e1ceec475ed51 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
-@@ -260,6 +260,10 @@
+@@ -257,6 +257,10 @@
      "META": {"sizes": {"includes": [10],}},
      "includes": [2920],
    },

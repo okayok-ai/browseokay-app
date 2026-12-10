@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.h b/chrome/browser/ui/browser_tab_strip_model_delegate.h
-index 832846506c0fc..81797bc3bfbe7 100644
+index e304d2d65d6ae..450d8bc77692c 100644
 --- a/chrome/browser/ui/browser_tab_strip_model_delegate.h
 +++ b/chrome/browser/ui/browser_tab_strip_model_delegate.h
-@@ -58,6 +58,7 @@ class BrowserTabStripModelDelegate : public TabStripModelDelegate {
-                             int browser_index) override;
+@@ -60,6 +60,7 @@ class BrowserTabStripModelDelegate : public TabStripModelDelegate {
+       std::optional<tab_groups::TabGroupId> group) override;
    bool CanMoveTabsToWindow(const std::vector<int>& indices) override;
    void MoveTabsToNewWindow(const std::vector<int>& indices) override;
 +  void MoveTabsToNewSpace(const std::vector<int>& indices) override;

@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-index 6099eb1dff924..61a4aabc6cc97 100644
+index 728f1ed50165c..7a628cf209923 100644
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -14,6 +14,8 @@
- #include "chrome/browser/accessibility/tree_fixing/pref_names.h"
+@@ -13,6 +13,8 @@
+ #include "build/chromeos_buildflags.h"
  #include "chrome/browser/autofill/generated_find_and_fill_with_gemini_pref.h"
  #include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseokay/browseokay_agent_service.h"
@@ -11,7 +11,7 @@ index 6099eb1dff924..61a4aabc6cc97 100644
  #include "chrome/browser/browser_process_platform_part.h"
  #include "chrome/browser/content_settings/generated_cookie_prefs.h"
  #include "chrome/browser/content_settings/generated_javascript_optimizer_pref.h"
-@@ -275,6 +277,18 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+@@ -268,6 +270,18 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[bookmarks::prefs::kShowBookmarkBar] =
        settings_api::PrefType::kBoolean;

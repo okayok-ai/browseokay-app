@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
-index 17bdc414f865e..61fbdcc82dfb7 100644
+index d13bb1f08edd5..d236b33e6cfa3 100644
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -4,6 +4,8 @@
@@ -11,7 +11,7 @@ index 17bdc414f865e..61fbdcc82dfb7 100644
  #include <algorithm>
  #include <memory>
  #include <optional>
-@@ -852,6 +854,9 @@ void ChromeDownloadManagerDelegate::ReturnNextId(
+@@ -880,6 +882,9 @@ void ChromeDownloadManagerDelegate::ReturnNextId(
  bool ChromeDownloadManagerDelegate::DetermineDownloadTarget(
      DownloadItem* download,
      download::DownloadTargetCallback* callback) {
@@ -21,7 +21,7 @@ index 17bdc414f865e..61fbdcc82dfb7 100644
    if (download->GetTargetFilePath().empty() &&
        download->GetMimeType() == pdf::kPDFMimeType &&
        !download->HasUserGesture()) {
-@@ -1154,6 +1159,9 @@ bool ChromeDownloadManagerDelegate::ShouldCompleteDownload(
+@@ -1209,6 +1214,9 @@ bool ChromeDownloadManagerDelegate::ShouldCompleteDownload(
  bool ChromeDownloadManagerDelegate::ShouldOpenDownload(
      DownloadItem* item,
      content::DownloadOpenDelayedCallback callback) {

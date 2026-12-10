@@ -1,8 +1,8 @@
 diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.css b/ui/webui/resources/cr_components/most_visited/most_visited.css
-index 58d500ad1e683..97885801aa7ac 100644
+index ea6c19b5e9b59..1f35ca4201717 100644
 --- a/ui/webui/resources/cr_components/most_visited/most_visited.css
 +++ b/ui/webui/resources/cr_components/most_visited/most_visited.css
-@@ -125,7 +125,7 @@
+@@ -129,7 +129,7 @@
    -webkit-app-region: no-drag;
    -webkit-tap-highlight-color: transparent;
    align-items: center;
@@ -11,7 +11,7 @@ index 58d500ad1e683..97885801aa7ac 100644
    box-sizing: border-box;
    cursor: pointer;
    display: flex;
-@@ -143,7 +143,7 @@
+@@ -147,7 +147,7 @@
  }
  
  .tile a {
@@ -20,7 +20,7 @@ index 58d500ad1e683..97885801aa7ac 100644
    display: inline-block;
    height: 100%;
    outline: none;
-@@ -202,7 +202,9 @@
+@@ -258,7 +258,9 @@
  .tile-icon {
    align-items: center;
    background-color: var(--tile-background-color);

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
-index 5e8bf7705c1b2..41c440a2ca4b1 100644
+index 9cff104454b65..66fcd7bc82f2b 100644
 --- a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
 +++ b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
-@@ -88,13 +88,17 @@ SkPath HorizontalTabStyleViews::GetPath(TabStyle::PathType path_type,
+@@ -87,13 +87,17 @@ SkPath HorizontalTabStyleViews::GetPath(TabStyle::PathType path_type,
                                     tab_style()->GetSeparatorSize().width()) *
                                    scale;
  

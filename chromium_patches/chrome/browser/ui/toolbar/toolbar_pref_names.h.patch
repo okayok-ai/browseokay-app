@@ -1,10 +1,10 @@
 diff --git a/chrome/browser/ui/toolbar/toolbar_pref_names.h b/chrome/browser/ui/toolbar/toolbar_pref_names.h
-index 184c252c24f86..653c1e6df5f1e 100644
+index 022afcfd2ef11..86ca5e5060687 100644
 --- a/chrome/browser/ui/toolbar/toolbar_pref_names.h
 +++ b/chrome/browser/ui/toolbar/toolbar_pref_names.h
-@@ -34,6 +34,11 @@ inline constexpr char kPinnedCastMigrationComplete[] =
- inline constexpr char kTtcAutoPinnedMigration[] =
-     "toolbar.ttc_auto_pinned_migration";
+@@ -39,6 +39,11 @@ inline constexpr char kTtcAutoPinnedMigration[] =
+ inline constexpr char kGlicSmartSelectionAutoPinnedMigration[] =
+     "toolbar.glic_smart_selection_auto_pinned_migration";
  
 +// Indicates whether the Browseokay Customize Chrome toolbar button has been
 +// auto-pinned for existing profiles.

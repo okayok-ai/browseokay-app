@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 6a53aac93576b..209065f67003f 100644
+index 5948689e73c2d..f00e9265146ad 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -2094,6 +2094,16 @@ void AppMenuModel::Build() {
+@@ -2207,6 +2207,16 @@ void AppMenuModel::Build() {
    AddItemWithStringIdAndVectorIcon(
        this, IDC_NEW_WINDOW, IDS_NEW_WINDOW,
        features::IsRoundedIconsEnabled() ? kNewWindowIcon : kNewWindowOldIcon);
@@ -19,7 +19,7 @@ index 6a53aac93576b..209065f67003f 100644
  
    // This menu item is not visible in Guest Mode. If incognito mode is not
    // available, it will be shown in disabled state. (crbug.com/40703208)
-@@ -2458,11 +2468,9 @@ bool AppMenuModel::AddDefaultBrowserMenuItems() {
+@@ -2655,11 +2665,9 @@ bool AppMenuModel::AddDefaultBrowserMenuItems() {
      AddItemWithIcon(
          IDC_SET_BROWSER_AS_DEFAULT,
          l10n_util::GetStringUTF16(IDS_SET_BROWSER_AS_DEFAULT_MENU_ITEM),

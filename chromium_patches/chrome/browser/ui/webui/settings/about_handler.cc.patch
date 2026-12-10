@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/about_handler.cc b/chrome/browser/ui/webui/settings/about_handler.cc
-index 2352aa8beeab4..e3c42bd6d9429 100644
+index 2f0eca6dc98a1..27b132077d3ff 100644
 --- a/chrome/browser/ui/webui/settings/about_handler.cc
 +++ b/chrome/browser/ui/webui/settings/about_handler.cc
 @@ -28,6 +28,9 @@
@@ -15,7 +15,7 @@ index 2352aa8beeab4..e3c42bd6d9429 100644
 @@ -512,19 +515,34 @@ void AboutHandler::PromoteUpdater(const base::ListValue& args) {
  
  void AboutHandler::HandleOpenFeedbackDialog(const base::ListValue& args) {
-   DCHECK(args.empty());
+   CHECK(args.empty(), base::NotFatalUntil::M162);
 -  BrowserWindowInterface* browser =
 -      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
 -          web_ui()->GetWebContents());
@@ -30,13 +30,13 @@ index 2352aa8beeab4..e3c42bd6d9429 100644
 +#endif
 +  web_ui()->GetWebContents()->OpenURL(
 +      content::OpenURLParams(GURL(url), content::Referrer(),
-+                             WindowOpenDisposition::NEW_FOREGROUND_TAB,
++                             WindowOpenDisposition::kNewForegroundTab,
 +                             ui::PAGE_TRANSITION_LINK, false),
 +      /*navigation_handle_callback=*/{});
  }
  
  void AboutHandler::HandleOpenHelpPage(const base::ListValue& args) {
-   DCHECK(args.empty());
+   CHECK(args.empty(), base::NotFatalUntil::M162);
 -  BrowserWindowInterface* browser =
 -      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
 -          web_ui()->GetWebContents());
@@ -50,7 +50,7 @@ index 2352aa8beeab4..e3c42bd6d9429 100644
 +#endif
 +  web_ui()->GetWebContents()->OpenURL(
 +      content::OpenURLParams(GURL(url), content::Referrer(),
-+                             WindowOpenDisposition::NEW_FOREGROUND_TAB,
++                             WindowOpenDisposition::kNewForegroundTab,
 +                             ui::PAGE_TRANSITION_LINK, false),
 +      /*navigation_handle_callback=*/{});
  }

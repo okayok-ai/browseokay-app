@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/system_page/system_page.html.ts b/chrome/browser/resources/settings/system_page/system_page.html.ts
-index 55d344cd54754..de3aa2d7221b0 100644
+index 60c746efc0e69..f14e86b9a21d1 100644
 --- a/chrome/browser/resources/settings/system_page/system_page.html.ts
 +++ b/chrome/browser/resources/settings/system_page/system_page.html.ts
-@@ -137,6 +137,40 @@ export function getHtml(this: SettingsSystemPageElement) {
+@@ -141,5 +141,39 @@ export function getHtml(this: SettingsSystemPageElement) {
      </relaunch-confirmation-dialog>
    ` : ''}
  </settings-section>
@@ -41,5 +41,4 @@ index 55d344cd54754..de3aa2d7221b0 100644
 +  </settings-toggle-button>
 +</settings-section>
  <!--_html_template_end_-->`;
-   // clang-format on
  }

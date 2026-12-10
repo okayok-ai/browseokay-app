@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/infobars/confirm_infobar_creation_allowlist.h b/chrome/browser/infobars/confirm_infobar_creation_allowlist.h
+index 045ea12b40bae..41c92f5a3a868 100644
+--- a/chrome/browser/infobars/confirm_infobar_creation_allowlist.h
++++ b/chrome/browser/infobars/confirm_infobar_creation_allowlist.h
+@@ -73,6 +73,7 @@ class ConfirmInfoBarCreationAllowlist {
+ 
+   // Burndown List (Remaining Legacy Desktop Delegates):
+   friend class AutomationInfoBarDelegate;
++  friend class ChromeTranslateClient;
+   friend class CollectedCookiesInfoBarDelegate;
+   friend class DefaultBrowserInfoBarDelegate;
+   friend class GoogleApiKeysInfoBarDelegate;

@@ -1,8 +1,8 @@
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index 4d72289fef527..a90f4ca694b24 100644
+index abee8d241a993..21bb62f865690 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -16054,6 +16054,186 @@ Please help our engineers fix this problem. Tell us what happened right before y
+@@ -14671,6 +14671,186 @@ Please help our engineers fix this problem. Tell us what happened right before y
          <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
            New Window
          </message>

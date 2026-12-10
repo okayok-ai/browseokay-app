@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/a11y_page/captions_page.ts b/chrome/browser/resources/settings/a11y_page/captions_page.ts
-index 560ed874c3eb3..eadc8aae44c59 100644
+index 2267f83200f80..e3ff47da6ec89 100644
 --- a/chrome/browser/resources/settings/a11y_page/captions_page.ts
 +++ b/chrome/browser/resources/settings/a11y_page/captions_page.ts
 @@ -7,6 +7,7 @@
@@ -19,7 +19,7 @@ index 560ed874c3eb3..eadc8aae44c59 100644
  import {SettingsViewMixinLit} from '../settings_page/settings_view_mixin_lit.js';
  
  import {getCss} from './captions_page.css.js';
-@@ -304,6 +307,10 @@ export class SettingsCaptionsPageElement extends
+@@ -303,6 +306,10 @@ export class SettingsCaptionsPageElement extends
      return `${+ size.slice(0, -1) / 100}%`;
    }
  

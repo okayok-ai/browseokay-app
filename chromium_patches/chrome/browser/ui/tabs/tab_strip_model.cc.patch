@@ -1,23 +1,32 @@
 diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
-index e9839f3d423b4..8afa11513ebdb 100644
+index c8c2b057b154e..cdb6ec0f26f40 100644
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -2758,6 +2758,9 @@ bool TabStripModel::IsContextMenuCommandEnabled(
-              delegate()->CanMoveTabsToWindow(indices);
+@@ -261,6 +261,7 @@ bool ShouldActivateWindowForContextMenuCommand(
+     case TabStripModel::CommandRemoveFromGroup:
+     case TabStripModel::CommandMoveToExistingWindow:
+     case TabStripModel::CommandMoveTabsToNewWindow:
++    case TabStripModel::CommandMoveTabsToNewSpace:
+     case TabStripModel::CommandCopyURL:
+     case TabStripModel::CommandGoBack:
+     case TabStripModel::CommandToggleVertical:
+@@ -3342,6 +3343,9 @@ bool TabStripModel::IsContextMenuCommandEnabled(
+              delegate()->CanMoveTabsToWindow(GetSortedIndicesForTabs(tabs));
      }
  
 +    case CommandMoveTabsToNewSpace:
-+      return !GetIndicesForCommand(context_index).empty();
++      return !GetTabsForCommand(context_tab).empty();
 +
      case CommandGlicShare:
        return true;
      case CommandGlicCreateNewChat:
-@@ -3125,6 +3128,11 @@ void TabStripModel::ExecuteContextMenuCommand(int context_index,
+@@ -3807,6 +3811,12 @@ void TabStripModel::ExecuteContextMenuCommand(tabs::TabHandle context_tab,
        break;
      }
  
 +    case CommandMoveTabsToNewSpace: {
-+      delegate()->MoveTabsToNewSpace(GetIndicesForCommand(context_index));
++      delegate()->MoveTabsToNewSpace(
++          GetSortedIndicesForTabs(GetTabsForCommand(context_tab)));
 +      break;
 +    }
 +

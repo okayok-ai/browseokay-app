@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui/intro/intro_ui.cc b/chrome/browser/ui/webui/intro/intro_ui.cc
-index b6d356d18400b..f3fc2ada46530 100644
+index 4a9ba006c9435..48b9e6b371c9e 100644
 --- a/chrome/browser/ui/webui/intro/intro_ui.cc
 +++ b/chrome/browser/ui/webui/intro/intro_ui.cc
-@@ -109,7 +109,7 @@ IntroUI::IntroUI(content::WebUI* web_ui)
+@@ -105,7 +105,7 @@ IntroUI::IntroUI(content::WebUI* web_ui)
    // page itself makes it available much earlier, and avoids having to fallback
    // to the one obtained from `NavigationEntry::GetTitleForDisplay()` (which
    // ends up being the URL) when we try to get it on startup for a11y purposes.
@@ -11,8 +11,8 @@ index b6d356d18400b..f3fc2ada46530 100644
  
    static constexpr webui::LocalizedString kLocalizedStrings[] = {
        {"pageTitle", IDS_FRE_SIGN_IN_TITLE_0},
-@@ -228,11 +228,59 @@ IntroUI::IntroUI(content::WebUI* web_ui)
-     source->AddBoolean("disableAnimations", false);
+@@ -226,11 +226,59 @@ IntroUI::IntroUI(content::WebUI* web_ui)
+                        gfx::Animation::PrefersReducedMotion());
    }
  
 -  if (switches::IsPreFirstRunDesktopRefreshEnabled()) {

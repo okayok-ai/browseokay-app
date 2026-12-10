@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/toolbar/toolbar_pref_names.cc b/chrome/browser/ui/toolbar/toolbar_pref_names.cc
-index 69ea47000530c..cc22cd4f5c14c 100644
+index 61a054e68303b..c66ec46d63514 100644
 --- a/chrome/browser/ui/toolbar/toolbar_pref_names.cc
 +++ b/chrome/browser/ui/toolbar/toolbar_pref_names.cc
-@@ -14,13 +14,16 @@ namespace toolbar {
+@@ -15,13 +15,16 @@ namespace toolbar {
  
  void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
    base::ListValue default_pinned_actions;
@@ -26,9 +26,9 @@ index 69ea47000530c..cc22cd4f5c14c 100644
    }
  
    if (base::FeatureList::IsEnabled(ttc::kTtc)) {
-@@ -46,6 +49,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+@@ -61,6 +64,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
    registry->RegisterBooleanPref(
-       prefs::kTtcAutoPinnedMigration, false,
+       prefs::kGlicSmartSelectionAutoPinnedMigration, false,
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
 +  registry->RegisterBooleanPref(prefs::kBrowseokayCustomizePinnedMigration,
 +                                false);

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index ead883ef957da..d743736f84900 100644
+index 448c4bbef8f00..9e953b1d363f4 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -76,6 +76,8 @@
+@@ -75,6 +75,8 @@
  #include "chrome/browser/task_manager/task_manager_metrics_recorder.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
@@ -11,7 +11,7 @@ index ead883ef957da..d743736f84900 100644
  #include "chrome/browser/ui/browser_live_tab_context.h"
  #include "chrome/browser/ui/browser_mac.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
-@@ -1631,6 +1633,26 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+@@ -1638,6 +1640,26 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
          // Browser-level items that open in new windows: allow the user to open
          // a new window even if there's a window-modal dialog.
          case IDC_NEW_WINDOW:
@@ -38,7 +38,7 @@ index ead883ef957da..d743736f84900 100644
            enable = canOpenNewBrowser;
            break;
          case IDC_TASK_MANAGER_MAIN_MENU:
-@@ -1754,6 +1776,33 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
+@@ -1761,6 +1783,33 @@ - (void)executeCommand:(id)sender withProfile:(Profile*)profile {
      case IDC_NEW_WINDOW:
        CreateBrowser(profile->GetOriginalProfile());
        break;
@@ -72,7 +72,7 @@ index ead883ef957da..d743736f84900 100644
      case IDC_FOCUS_LOCATION:
        chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
                               IDC_FOCUS_LOCATION);
-@@ -1934,6 +1983,26 @@ - (void)initMenuState {
+@@ -1942,6 +1991,26 @@ - (void)initMenuState {
    _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
    _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
@@ -99,7 +99,7 @@ index ead883ef957da..d743736f84900 100644
    _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_NEW_ISOLATED_WINDOW, true);
    _menuState->UpdateCommandEnabled(IDC_OPEN_FILE, true);
-@@ -2060,6 +2129,45 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
+@@ -2069,6 +2138,45 @@ - (Profile*)safeProfileForNewWindows:(Profile*)profile {
  - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
    StartupTabs startupTabs;
    for (NSURL* url in urls) {

@@ -1169,7 +1169,7 @@ void SpaceService::FinishPrepareNewUserSpace(
       !model || model->count() == 0) {
     NavigateParams blank(browser, GURL("chrome://newtab/"),
                          ui::PAGE_TRANSITION_TYPED);
-    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
   if (ui::BaseWindow* nw = browser->GetWindow()) {
@@ -1278,8 +1278,8 @@ void SpaceService::DuplicateSpace(BrowserWindowInterface* host_browser,
                                  ui::PAGE_TRANSITION_TYPED);
               nav.disposition = (i == 0 && browser->GetTabStripModel() &&
                                  browser->GetTabStripModel()->count() > 0)
-                                    ? WindowOpenDisposition::CURRENT_TAB
-                                    : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                                    ? WindowOpenDisposition::kCurrentTab
+                                    : WindowOpenDisposition::kNewBackgroundTab;
               Navigate(&nav);
             }
             if (ui::BaseWindow* nw = browser->GetWindow()) {
@@ -1345,7 +1345,7 @@ void SpaceService::FinishCreateUserSpaceFrom(
       !model || model->count() == 0) {
     NavigateParams blank(browser, GURL("chrome://newtab/"),
                          ui::PAGE_TRANSITION_TYPED);
-    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
   if (ui::BaseWindow* window = browser->GetWindow()) {
@@ -1490,8 +1490,8 @@ void SpaceService::FinishSwitchSpaceProfile(int space_id,
     NavigateParams nav(new_browser, urls[i], ui::PAGE_TRANSITION_TYPED);
     nav.disposition = (i == 0 && new_browser->GetTabStripModel() &&
                        new_browser->GetTabStripModel()->count() > 0)
-                          ? WindowOpenDisposition::CURRENT_TAB
-                          : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                          ? WindowOpenDisposition::kCurrentTab
+                          : WindowOpenDisposition::kNewBackgroundTab;
     Navigate(&nav);
   }
   if (TabStripModel* new_model = new_browser->GetTabStripModel();
@@ -2267,7 +2267,7 @@ base::Value SpaceService::CreateTaskSpace(
       !model || model->count() == 0) {
     NavigateParams blank(browser, GURL("about:blank"),
                          ui::PAGE_TRANSITION_TYPED);
-    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
 
@@ -2319,7 +2319,7 @@ BrowserWindowInterface* SpaceService::CreateUserSpace(
       !model || model->count() == 0) {
     NavigateParams blank(browser, GURL("about:blank"),
                          ui::PAGE_TRANSITION_TYPED);
-    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
   const std::string profile_basename =
@@ -2369,8 +2369,8 @@ void SpaceService::CreateUserSpaceWithTabs(
   for (size_t i = 0; i < urls.size(); ++i) {
     NavigateParams nav(dest, urls[i], ui::PAGE_TRANSITION_LINK);
     nav.disposition = (i == 0 && dest_model->count() == 1)
-                          ? WindowOpenDisposition::CURRENT_TAB
-                          : WindowOpenDisposition::NEW_FOREGROUND_TAB;
+                          ? WindowOpenDisposition::kCurrentTab
+                          : WindowOpenDisposition::kNewForegroundTab;
     Navigate(&nav);
   }
   // Close moved tabs in source window (keep at least one tab if all were selected).
@@ -2389,7 +2389,7 @@ void SpaceService::CreateUserSpaceWithTabs(
     if (source->count() == 1) {
       NavigateParams nav(source_browser, GURL("chrome://newtab/"),
                          ui::PAGE_TRANSITION_LINK);
-      nav.disposition = WindowOpenDisposition::CURRENT_TAB;
+      nav.disposition = WindowOpenDisposition::kCurrentTab;
       nav.window_action = NavigateParams::WindowAction::kNoAction;
       Navigate(&nav);
     }
@@ -2400,8 +2400,8 @@ void SpaceService::ContainSpaceNavigation(NavigateParams* params) {
   if (!params) {
     return;
   }
-  if (params->disposition != WindowOpenDisposition::NEW_WINDOW &&
-      params->disposition != WindowOpenDisposition::NEW_POPUP) {
+  if (params->disposition != WindowOpenDisposition::kNewWindow &&
+      params->disposition != WindowOpenDisposition::kNewPopup) {
     return;
   }
   BrowserWindowInterface* browser = params->browser.get();
@@ -2416,8 +2416,8 @@ void SpaceService::ContainSpaceNavigation(NavigateParams* params) {
   const bool background = space->ownership() == "agent" &&
                           !space->user_in_control();
   params->browser = space->browser();
-  params->disposition = background ? WindowOpenDisposition::NEW_BACKGROUND_TAB
-                                   : WindowOpenDisposition::NEW_FOREGROUND_TAB;
+  params->disposition = background ? WindowOpenDisposition::kNewBackgroundTab
+                                   : WindowOpenDisposition::kNewForegroundTab;
   if (background) {
     params->window_action = NavigateParams::WindowAction::kNoAction;
   }
@@ -2577,7 +2577,7 @@ base::Value SpaceService::CreateTab(std::optional<int> selected_space_id,
   }
 
   NavigateParams params(space->browser(), GURL(url), ui::PAGE_TRANSITION_TYPED);
-  params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
 
   content::WebContents* contents = params.navigated_or_inserted_contents;
@@ -2670,7 +2670,8 @@ void SpaceService::TakeSnapshot(std::optional<int> selected_space_id,
             }
             if (!result.has_value()) {
               std::move(callback).Run(self->RejectResult(
-                  result.error().empty() ? "Snapshot failed" : result.error(),
+                  result.error().message.empty() ? "Snapshot failed"
+                                                 : result.error().message,
                   ego_errors::kSnapshotFailed));
               return;
             }
@@ -3273,8 +3274,8 @@ int SpaceService::UndoLastCloseSpaces(BrowserWindowInterface* host_browser) {
         }
         NavigateParams nav(browser, u, ui::PAGE_TRANSITION_LINK);
         nav.disposition = (i == 0 && model->count() == 1)
-                              ? WindowOpenDisposition::CURRENT_TAB
-                              : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                              ? WindowOpenDisposition::kCurrentTab
+                              : WindowOpenDisposition::kNewBackgroundTab;
         nav.window_action = NavigateParams::WindowAction::kNoAction;
         Navigate(&nav);
       }
@@ -3345,8 +3346,8 @@ bool SpaceService::MoveTabsToSpace(BrowserWindowInterface* host_browser,
   for (size_t i = 0; i < urls.size(); ++i) {
     NavigateParams nav(target_browser, urls[i], ui::PAGE_TRANSITION_LINK);
     nav.disposition = (target_was_closed && i == 0 && target_model->count() == 1)
-                          ? WindowOpenDisposition::CURRENT_TAB
-                          : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                          ? WindowOpenDisposition::kCurrentTab
+                          : WindowOpenDisposition::kNewBackgroundTab;
     nav.window_action = NavigateParams::WindowAction::kNoAction;
     Navigate(&nav);
   }
@@ -3369,7 +3370,7 @@ bool SpaceService::MoveTabsToSpace(BrowserWindowInterface* host_browser,
     if (source_model->count() == 1) {
       NavigateParams nav(source_space->browser(), GURL("chrome://newtab/"),
                          ui::PAGE_TRANSITION_LINK);
-      nav.disposition = WindowOpenDisposition::CURRENT_TAB;
+      nav.disposition = WindowOpenDisposition::kCurrentTab;
       nav.window_action = NavigateParams::WindowAction::kNoAction;
       Navigate(&nav);
     }
@@ -3463,7 +3464,7 @@ BrowserWindowInterface* SpaceService::EnsureSpaceWindow(Space* space,
       !model || model->count() == 0) {
     NavigateParams blank(browser, GURL("about:blank"),
                          ui::PAGE_TRANSITION_TYPED);
-    blank.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+    blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
   space->AttachBrowser(browser);

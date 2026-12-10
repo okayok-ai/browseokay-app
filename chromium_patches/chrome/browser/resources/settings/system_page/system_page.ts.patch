@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/system_page/system_page.ts b/chrome/browser/resources/settings/system_page/system_page.ts
-index c617a0b59efe1..287c7dc04803d 100644
+index 23b247f419d8d..1e8a7839c2355 100644
 --- a/chrome/browser/resources/settings/system_page/system_page.ts
 +++ b/chrome/browser/resources/settings/system_page/system_page.ts
-@@ -88,6 +88,12 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+@@ -81,6 +81,12 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
        proxyPref_: {type: Object},
        proxyOverrideRulesPref_: {type: Object},
        hardwareAccelerationModeEnabledPref_: {type: Object},
@@ -15,20 +15,20 @@ index c617a0b59efe1..287c7dc04803d 100644
        // <if expr="is_win">
        isolationStateEnabledPref_: {type: Object},
        // </if>
-@@ -114,6 +120,12 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+@@ -108,6 +114,12 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
        chrome.settingsPrivate.PrefObject<ProxyOverrideRule[]>|undefined;
-   protected accessor hardwareAccelerationModeEnabledPref_:
+   private accessor hardwareAccelerationModeEnabledPref_:
        chrome.settingsPrivate.PrefObject<boolean>|undefined;
 +  // <if expr="is_macosx">
 +  protected accessor cliInstalled_: boolean = false;
-+  protected accessor cliNeedsUpdate_: boolean = false;
++  private accessor cliNeedsUpdate_: boolean = false;
 +  protected accessor cliInstalling_: boolean = false;
 +  protected accessor cliError_: string = '';
 +  // </if>
    // <if expr="is_win">
-   protected accessor isolationStateEnabledPref_:
+   private accessor isolationStateEnabledPref_:
        chrome.settingsPrivate.PrefObject<boolean>|undefined;
-@@ -122,6 +134,10 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+@@ -119,6 +131,10 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
    override connectedCallback() {
      super.connectedCallback();
  
@@ -39,7 +39,7 @@ index c617a0b59efe1..287c7dc04803d 100644
      this.mirrorPrefs({
        'proxy': 'proxyPref_',
        'proxy_override_rules': 'proxyOverrideRulesPref_',
-@@ -257,6 +273,56 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
+@@ -254,6 +270,56 @@ export class SettingsSystemPageElement extends SettingsSystemPageElementBase
    }
    // </if>
  

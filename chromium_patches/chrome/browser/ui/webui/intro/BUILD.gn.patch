@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/webui/intro/BUILD.gn b/chrome/browser/ui/webui/intro/BUILD.gn
-index 5be258f80a6ba..3b34acf330bc1 100644
+index 8ce64af11a5f0..c48de04754586 100644
 --- a/chrome/browser/ui/webui/intro/BUILD.gn
 +++ b/chrome/browser/ui/webui/intro/BUILD.gn
-@@ -45,6 +45,7 @@ if (is_win || is_mac || is_linux) {
+@@ -44,6 +44,7 @@ if (is_win || is_mac || is_linux) {
        "//chrome/app/theme:chrome_unscaled_resources",
        "//chrome/browser:browser_process",
        "//chrome/browser:shell_integration",

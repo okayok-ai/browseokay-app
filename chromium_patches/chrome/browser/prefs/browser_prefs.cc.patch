@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index e87e891e4d14a..01b9a87d4eeff 100644
+index 9a3e612b5203b..601ec2a9d2807 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -24,6 +24,8 @@
+@@ -26,6 +26,8 @@
  #include "chrome/browser/accessibility/page_colors_controller.h"
  #include "chrome/browser/accessibility/prefers_default_scrollbar_styles_prefs.h"
  #include "chrome/browser/browser_process_impl.h"
@@ -11,7 +11,7 @@ index e87e891e4d14a..01b9a87d4eeff 100644
  #include "chrome/browser/chrome_content_browser_client.h"
  #include "chrome/browser/component_updater/component_updater_prefs.h"
  #include "chrome/browser/context_hub/prefs.h"
-@@ -1585,6 +1587,7 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+@@ -1836,6 +1838,7 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
    breadcrumbs::RegisterPrefs(registry);
    browser_shutdown::RegisterPrefs(registry);
    BrowserProcessImpl::RegisterPrefs(registry);
@@ -19,7 +19,7 @@ index e87e891e4d14a..01b9a87d4eeff 100644
    ChromeContentBrowserClient::RegisterLocalStatePrefs(registry);
  #if BUILDFLAG(CHROME_FOR_TESTING)
    chrome_for_testing::RegisterPrefs(registry);
-@@ -1918,6 +1921,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2161,6 +2164,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    AimEligibilityService::RegisterProfilePrefs(registry);
    AnnouncementNotificationService::RegisterProfilePrefs(registry);
    autofill::prefs::RegisterProfilePrefs(registry);

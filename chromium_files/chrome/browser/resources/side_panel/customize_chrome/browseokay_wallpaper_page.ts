@@ -11,7 +11,7 @@ import type {BrowseokayNtpConfig, BrowseokayWallpaperCollection, BrowseokayWallp
 import {DEFAULT_BO_CONFIG, fetchBrowseokayCollections, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, saveBrowseokayNtpState, searchBrowseokayWallpapers, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_wallpaper_page.html.js';
-import {CustomizeChromeApiProxy} from './customize_chrome_api_proxy.js';
+import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
 export class BrowseokayWallpaperPageElement extends CrLitElement {
   static get is() {
@@ -51,8 +51,8 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   accessor dailyWallpaper: boolean = false;
 
   protected accessor collections_: BrowseokayWallpaperCollection[] = [];
-  protected accessor items_: BrowseokayWallpaperItem[] = [];
-  protected accessor selectedCollectionId_: string = '';
+  private accessor items_: BrowseokayWallpaperItem[] = [];
+  private accessor selectedCollectionId_: string = '';
   protected accessor searchQuery_: string = '';
   protected accessor searchResults_: BrowseokayWallpaperItem[]|null = null;
   protected accessor searchEnabled_: boolean = true;
@@ -150,7 +150,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   private clearChromeNativeBackground_() {
-    CustomizeChromeApiProxy.getInstance().handler.removeBackgroundImage();
+    browserProxyFactory.getInstance().handler.removeBackgroundImage();
   }
 
   protected onUploadClick_() {
