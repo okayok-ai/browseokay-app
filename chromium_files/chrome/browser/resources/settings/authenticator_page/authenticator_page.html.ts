@@ -19,7 +19,7 @@ export function getHtml(this: SettingsAuthenticatorPageElement) {
           </span>
         </div>
         <div class="secondary">
-          右键网页二维码可离线识别导入，支持自动填充与系统钥匙串加密存储
+          支持自动识别 2FA 二维码、工具栏一键扫码填码与系统钥匙串加密存储
         </div>
       </div>
       <div class="bo-totp-actions">

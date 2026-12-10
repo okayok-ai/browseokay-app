@@ -74,6 +74,26 @@ struct VaultStatusSnapshot {
   std::string sync_error;
 };
 
+// Result of inspecting a decoded otpauth:// URI before saving or updating.
+struct QrImportCandidate {
+  QrImportCandidate();
+  QrImportCandidate(const QrImportCandidate&);
+  QrImportCandidate(QrImportCandidate&&);
+  QrImportCandidate& operator=(const QrImportCandidate&);
+  QrImportCandidate& operator=(QrImportCandidate&&);
+  ~QrImportCandidate();
+
+  std::string raw_uri;
+  std::string issuer;
+  std::string account;
+  std::string domain;
+  std::string preview_code;
+  int remaining_seconds = 30;
+  bool is_exact_duplicate = false;
+  bool is_update_existing = false;
+  std::string existing_entry_id;
+};
+
 // Metadata returned to AI Agent after domain-locked 2FA autofill.
 // Never contains the TOTP code or secret.
 struct AgentFillResult {
@@ -140,6 +160,24 @@ class BrowseokayTotpService : public ProfileObserver {
       base::OnceCallback<void(int added_count, std::string summary_or_error)>
           done);
 
+  // Inspects a decoded otpauth:// URI against the loaded vault for `profile`
+  // to decide whether importing would create, update, or deduplicate an entry.
+  std::optional<QrImportCandidate> InspectQrUriForImport(
+      Profile* profile,
+      std::string_view uri,
+      std::string_view context_host) const;
+
+  // Saves a new entry from `uri` or updates a same-account entry in place when
+  // `replace_existing` is true.
+  void SaveOrUpdateFromUri(
+      Profile* profile,
+      std::string_view uri,
+      std::string_view context_host,
+      bool replace_existing,
+      base::OnceCallback<void(bool ok,
+                              std::string entry_id,
+                              std::string summary_or_error)> done);
+
   void AddManualEntry(
       Profile* profile,
       std::string issuer,
@@ -162,6 +200,14 @@ class BrowseokayTotpService : public ProfileObserver {
                                                         const GURL& url) const;
 
   void GenerateCodeForAutofill(
+      Profile* profile,
+      std::string entry_id,
+      base::OnceCallback<void(std::string code, std::string error)> done);
+
+  // Computes a fresh TOTP code (waiting across window boundaries <= 3s) without
+  // re-triggering local biometric auth. Used immediately after an explicit UI
+  // save/update confirmation click.
+  void GenerateFreshCodeNoAuth(
       Profile* profile,
       std::string entry_id,
       base::OnceCallback<void(std::string code, std::string error)> done);
@@ -250,8 +296,11 @@ class BrowseokayTotpService : public ProfileObserver {
       Profile* profile,
       std::vector<TotpEntry> parsed,
       std::string_view context_host,
-      base::OnceCallback<void(int added_count, std::string summary_or_error)>
-          done);
+      bool replace_existing,
+      base::OnceCallback<void(bool ok,
+                              std::string entry_id,
+                              std::string summary_or_error,
+                              int added_count)> done);
 
   void ComputeFreshCodeWithGuard(
       base::WeakPtr<Profile> profile_weak,

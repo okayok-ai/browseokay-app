@@ -303,6 +303,13 @@ TotpDisplayItem& TotpDisplayItem::operator=(const TotpDisplayItem&) = default;
 TotpDisplayItem& TotpDisplayItem::operator=(TotpDisplayItem&&) = default;
 TotpDisplayItem::~TotpDisplayItem() = default;
 
+QrImportCandidate::QrImportCandidate() = default;
+QrImportCandidate::QrImportCandidate(const QrImportCandidate&) = default;
+QrImportCandidate::QrImportCandidate(QrImportCandidate&&) = default;
+QrImportCandidate& QrImportCandidate::operator=(const QrImportCandidate&) = default;
+QrImportCandidate& QrImportCandidate::operator=(QrImportCandidate&&) = default;
+QrImportCandidate::~QrImportCandidate() = default;
+
 AgentFillResult::AgentFillResult() = default;
 AgentFillResult::AgentFillResult(const AgentFillResult&) = default;
 AgentFillResult::AgentFillResult(AgentFillResult&&) = default;
@@ -561,6 +568,47 @@ void BrowseokayTotpService::OnEncryptorForSave(
                                 std::move(*out)));
 }
 
+namespace {
+
+std::vector<TotpEntry> ParseAnyOtpUri(std::string_view uri) {
+  std::string_view trimmed = base::TrimWhitespaceASCII(uri, base::TRIM_ALL);
+  if (base::StartsWith(trimmed, "otpauth-migration://",
+                       base::CompareCase::INSENSITIVE_ASCII)) {
+    return ParseOtpAuthMigrationUri(trimmed);
+  }
+  std::vector<TotpEntry> out;
+  if (auto single = ParseOtpAuthUri(trimmed)) {
+    out.push_back(std::move(*single));
+  }
+  return out;
+}
+
+bool SameAccountForReplace(const TotpEntry& existing,
+                           const TotpEntry& candidate,
+                           std::string_view domain_to_attach) {
+  if (existing.deleted) {
+    return false;
+  }
+  if (!candidate.account.empty()) {
+    if (!base::EqualsCaseInsensitiveASCII(existing.account,
+                                          candidate.account)) {
+      return false;
+    }
+    if (!candidate.issuer.empty() && !existing.issuer.empty() &&
+        base::EqualsCaseInsensitiveASCII(existing.issuer, candidate.issuer)) {
+      return true;
+    }
+    return !domain_to_attach.empty() &&
+           std::ranges::contains(existing.domains, domain_to_attach);
+  }
+  return !candidate.issuer.empty() && existing.account.empty() &&
+         base::EqualsCaseInsensitiveASCII(existing.issuer, candidate.issuer) &&
+         !domain_to_attach.empty() &&
+         std::ranges::contains(existing.domains, domain_to_attach);
+}
+
+}  // namespace
+
 void BrowseokayTotpService::AddFromUri(
     Profile* profile,
     std::string_view uri,
@@ -568,15 +616,7 @@ void BrowseokayTotpService::AddFromUri(
     base::OnceCallback<void(int added_count, std::string summary_or_error)>
         done) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  std::vector<TotpEntry> parsed;
-  if (base::StartsWith(base::TrimWhitespaceASCII(uri, base::TRIM_ALL),
-                       "otpauth-migration://",
-                       base::CompareCase::INSENSITIVE_ASCII)) {
-    parsed = ParseOtpAuthMigrationUri(uri);
-  } else if (auto single = ParseOtpAuthUri(uri)) {
-    parsed.push_back(std::move(*single));
-  }
-
+  std::vector<TotpEntry> parsed = ParseAnyOtpUri(uri);
   if (parsed.empty()) {
     std::move(done).Run(0, "未识别到有效的 2FA（otpauth://）密钥内容");
     return;
@@ -592,23 +632,114 @@ void BrowseokayTotpService::AddFromUri(
       target,
       base::BindOnce(&BrowseokayTotpService::AddParsedEntries,
                      weak_factory_.GetWeakPtr(), target, std::move(parsed),
-                     std::move(host_copy), std::move(done)));
+                     std::move(host_copy), /*replace_existing=*/false,
+                     base::BindOnce(
+                         [](base::OnceCallback<void(int, std::string)> cb,
+                            bool /*ok*/, std::string /*entry_id*/,
+                            std::string msg, int added_count) {
+                           std::move(cb).Run(added_count, std::move(msg));
+                         },
+                         std::move(done))));
+}
+
+std::optional<QrImportCandidate> BrowseokayTotpService::InspectQrUriForImport(
+    Profile* profile,
+    std::string_view uri,
+    std::string_view context_host) const {
+  std::vector<TotpEntry> parsed = ParseAnyOtpUri(uri);
+  if (parsed.empty()) {
+    return std::nullopt;
+  }
+  const TotpEntry& candidate = parsed[0];
+  QrImportCandidate out;
+  out.raw_uri = std::string(base::TrimWhitespaceASCII(uri, base::TRIM_ALL));
+  out.issuer = candidate.issuer;
+  out.account = candidate.account;
+  out.domain = DomainKeyForHost(context_host);
+  if (auto res = ComputeTotp(candidate, NowSeconds())) {
+    out.preview_code = std::move(res->code);
+    out.remaining_seconds = res->remaining_seconds;
+  }
+
+  const ProfileVaultState* state = FindState(profile);
+  if (state) {
+    auto exact_it = std::ranges::find_if(
+        state->entries, [&](const TotpEntry& existing) {
+          return !existing.deleted &&
+                 existing.secret_base32 == candidate.secret_base32;
+        });
+    if (exact_it != state->entries.end()) {
+      out.is_exact_duplicate = true;
+      out.existing_entry_id = exact_it->id;
+      return out;
+    }
+    auto replace_it = std::ranges::find_if(
+        state->entries, [&](const TotpEntry& existing) {
+          return SameAccountForReplace(existing, candidate, out.domain);
+        });
+    if (replace_it != state->entries.end()) {
+      out.is_update_existing = true;
+      out.existing_entry_id = replace_it->id;
+    }
+  }
+  return out;
+}
+
+void BrowseokayTotpService::SaveOrUpdateFromUri(
+    Profile* profile,
+    std::string_view uri,
+    std::string_view context_host,
+    bool replace_existing,
+    base::OnceCallback<void(bool ok,
+                            std::string entry_id,
+                            std::string summary_or_error)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  std::vector<TotpEntry> parsed = ParseAnyOtpUri(uri);
+  if (parsed.empty()) {
+    std::move(done).Run(false, "", "未识别到有效的 2FA（otpauth://）密钥内容");
+    return;
+  }
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    std::move(done).Run(false, "", "无效的浏览器配置文件");
+    return;
+  }
+  std::string host_copy(context_host);
+  EnsureLoaded(
+      target,
+      base::BindOnce(&BrowseokayTotpService::AddParsedEntries,
+                     weak_factory_.GetWeakPtr(), target, std::move(parsed),
+                     std::move(host_copy), replace_existing,
+                     base::BindOnce(
+                         [](base::OnceCallback<void(bool, std::string,
+                                                    std::string)> cb,
+                            bool ok, std::string entry_id, std::string msg,
+                            int /*added_count*/) {
+                           std::move(cb).Run(ok, std::move(entry_id),
+                                             std::move(msg));
+                         },
+                         std::move(done))));
 }
 
 void BrowseokayTotpService::AddParsedEntries(
     Profile* profile,
     std::vector<TotpEntry> parsed,
     std::string_view context_host,
-    base::OnceCallback<void(int added_count, std::string summary_or_error)>
-        done) {
+    bool replace_existing,
+    base::OnceCallback<void(bool ok,
+                            std::string entry_id,
+                            std::string summary_or_error,
+                            int added_count)> done) {
   ProfileVaultState* state = GetOrCreateState(profile);
   if (!state) {
-    std::move(done).Run(0, "无法初始化本地密钥库");
+    std::move(done).Run(false, "", "无法初始化本地密钥库", 0);
     return;
   }
 
   const std::string domain_to_attach = DomainKeyForHost(context_host);
   int added = 0;
+  int updated = 0;
+  std::string primary_entry_id;
   std::vector<std::string> labels;
   const int64_t now = NowMillis();
 
@@ -616,21 +747,50 @@ void BrowseokayTotpService::AddParsedEntries(
     if (!domain_to_attach.empty()) {
       candidate.domains.push_back(domain_to_attach);
     }
-    auto existing_it = std::ranges::find_if(
+    auto exact_it = std::ranges::find_if(
         state->entries, [&](const TotpEntry& existing) {
           return !existing.deleted &&
-                 existing.secret_base32 == candidate.secret_base32 &&
-                 existing.issuer == candidate.issuer &&
-                 existing.account == candidate.account;
+                 existing.secret_base32 == candidate.secret_base32;
         });
-    if (existing_it != state->entries.end()) {
+    if (exact_it != state->entries.end()) {
+      if (primary_entry_id.empty()) {
+        primary_entry_id = exact_it->id;
+      }
       if (!domain_to_attach.empty() &&
-          !std::ranges::contains(existing_it->domains, domain_to_attach)) {
-        existing_it->domains.push_back(domain_to_attach);
-        existing_it->updated_at_ms = now;
-        existing_it->dirty = true;
+          !std::ranges::contains(exact_it->domains, domain_to_attach)) {
+        exact_it->domains.push_back(domain_to_attach);
+        exact_it->updated_at_ms = now;
+        exact_it->dirty = true;
       }
       continue;
+    }
+
+    if (replace_existing) {
+      auto replace_it = std::ranges::find_if(
+          state->entries, [&](const TotpEntry& existing) {
+            return SameAccountForReplace(existing, candidate, domain_to_attach);
+          });
+      if (replace_it != state->entries.end()) {
+        replace_it->secret_base32 = std::move(candidate.secret_base32);
+        replace_it->digits = candidate.digits;
+        replace_it->period = candidate.period;
+        replace_it->algorithm = candidate.algorithm;
+        if (!domain_to_attach.empty() &&
+            !std::ranges::contains(replace_it->domains, domain_to_attach)) {
+          replace_it->domains.push_back(domain_to_attach);
+        }
+        replace_it->updated_at_ms = now;
+        replace_it->dirty = true;
+        if (primary_entry_id.empty()) {
+          primary_entry_id = replace_it->id;
+        }
+        labels.push_back(replace_it->issuer.empty()
+                             ? replace_it->account
+                             : (replace_it->issuer + " (" + replace_it->account +
+                                ")"));
+        ++updated;
+        continue;
+      }
     }
 
     candidate.id = GenerateRandomId();
@@ -638,6 +798,9 @@ void BrowseokayTotpService::AddParsedEntries(
     candidate.updated_at_ms = now;
     candidate.dirty = true;
     candidate.deleted = false;
+    if (primary_entry_id.empty()) {
+      primary_entry_id = candidate.id;
+    }
     labels.push_back(candidate.issuer.empty()
                          ? candidate.account
                          : (candidate.issuer + " (" + candidate.account + ")"));
@@ -648,17 +811,24 @@ void BrowseokayTotpService::AddParsedEntries(
   SaveVault(profile);
   NotifyObservers(profile);
   if (IsCloudSyncEnabled(profile) &&
-      (added > 0 || !domain_to_attach.empty())) {
+      (added > 0 || updated > 0 || !domain_to_attach.empty())) {
     SyncNow(profile, base::DoNothing());
   }
 
-  if (added == 0) {
-    std::move(done).Run(0, "该 2FA 账号已存在，已自动补充当前域名绑定");
+  if (added == 0 && updated == 0) {
+    std::move(done).Run(true, primary_entry_id,
+                        "该 2FA 账号已存在，已自动补充当前域名绑定", 0);
     return;
   }
-  std::string summary = "已添加 " + base::NumberToString(added) +
+  if (added == 0 && updated > 0) {
+    std::string summary = "已更新 " + base::NumberToString(updated) +
+                          " 个 2FA 账号密钥：" + base::JoinString(labels, "、");
+    std::move(done).Run(true, primary_entry_id, std::move(summary), 0);
+    return;
+  }
+  std::string summary = "已保存 " + base::NumberToString(added) +
                         " 个 2FA 账号：" + base::JoinString(labels, "、");
-  std::move(done).Run(added, std::move(summary));
+  std::move(done).Run(true, primary_entry_id, std::move(summary), added);
 }
 
 void BrowseokayTotpService::AddManualEntry(
@@ -709,10 +879,11 @@ void BrowseokayTotpService::AddManualEntry(
       target,
       base::BindOnce(&BrowseokayTotpService::AddParsedEntries,
                      weak_factory_.GetWeakPtr(), target, std::move(list),
-                     std::string(),
+                     std::string(), /*replace_existing=*/false,
                      base::BindOnce(
                          [](base::OnceCallback<void(bool, std::string)> cb,
-                            int added_count, std::string msg) {
+                            bool /*ok*/, std::string /*entry_id*/,
+                            std::string msg, int added_count) {
                            std::move(cb).Run(
                                added_count > 0,
                                added_count > 0 ? std::string() : std::move(msg));
@@ -970,6 +1141,20 @@ void BrowseokayTotpService::GenerateCodeForAutofill(
     return;
   }
 #endif
+  ComputeFreshCodeWithGuard(target->GetWeakPtr(), std::move(entry_id),
+                            std::move(done), true, "");
+}
+
+void BrowseokayTotpService::GenerateFreshCodeNoAuth(
+    Profile* profile,
+    std::string entry_id,
+    base::OnceCallback<void(std::string code, std::string error)> done) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    std::move(done).Run("", "无效的配置文件");
+    return;
+  }
   ComputeFreshCodeWithGuard(target->GetWeakPtr(), std::move(entry_id),
                             std::move(done), true, "");
 }
