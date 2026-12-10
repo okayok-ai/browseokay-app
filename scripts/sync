@@ -1,11 +1,58 @@
 #!/bin/bash
-# 将 chromium/src 切换到指定 Stable tag（如 158.0.1234.5），更新 CHROMIUM_VERSION 与 BASE_COMMIT
+# 将 chromium/src 切换到指定 Chromium Stable tag（如 160.0.8195.19），并更新 CHROMIUM_VERSION 与 BASE_COMMIT。
+# 默认拦截 .0 结尾的 Canary/main 快照；仅当显式传入 --allow-canary 时放行。
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-TAG="$1"
+
+ALLOW_CANARY=0
+TAG=""
+for arg in "$@"; do
+  case "$arg" in
+    --allow-canary) ALLOW_CANARY=1 ;;
+    -h|--help)
+      echo "用法: scripts/sync [--allow-canary] <MAJOR.MINOR.BUILD.PATCH>"
+      echo "示例: scripts/sync 160.0.8195.19"
+      exit 0
+      ;;
+    *)
+      if [ -n "$TAG" ]; then
+        echo "scripts/sync: 多余参数: $arg" >&2
+        exit 2
+      fi
+      TAG="$arg"
+      ;;
+  esac
+done
+
+if [ -z "$TAG" ]; then
+  echo "用法: scripts/sync [--allow-canary] <MAJOR.MINOR.BUILD.PATCH>" >&2
+  exit 2
+fi
+
+if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "scripts/sync: 版本号格式无效（期望 MAJOR.MINOR.BUILD.PATCH）: $TAG" >&2
+  exit 2
+fi
+
+PATCH_NUM="${TAG##*.}"
+if [ "$ALLOW_CANARY" -ne 1 ] && [ "$PATCH_NUM" -eq 0 ]; then
+  echo "scripts/sync: 拒绝切换到 .0 Canary/main 快照 ($TAG)。请从 ChromiumDash 选择 PATCH > 0 的 Mac Stable 版本（详见 docs/chromium-stable-roll.md）；如确需切换可加 --allow-canary。" >&2
+  exit 1
+fi
+
 cd "$CHROMIUM_SRC"
-git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
-git checkout --detach "tags/$TAG"
-gclient sync -D --with_branch_heads --with_tags
+if [ -f .git/shallow ]; then
+  # 浅克隆场景保留旧基线引用供 git apply --3way 查找祖先 blob，并用 --depth=1 拉取新 tag 避免拖回全量历史。
+  git update-ref refs/browseokay/prev-base HEAD
+  git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+  git checkout --detach "tags/$TAG"
+  gclient sync -D --no-history --shallow
+else
+  git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+  git checkout --detach "tags/$TAG"
+  gclient sync -D --with_branch_heads --with_tags
+fi
+
 cp chrome/VERSION "$ROOT/CHROMIUM_VERSION"
 git rev-parse HEAD > "$ROOT/BASE_COMMIT"
+echo "scripts/sync: 已切换至 $TAG ($(cat "$ROOT/BASE_COMMIT"))"

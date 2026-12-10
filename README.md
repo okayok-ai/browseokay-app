@@ -59,13 +59,16 @@ git push origin main
 
 ## 3. 合并上游流程（roll Chromium）
 
-1. 选定新的 Stable 版本，可在 https://chromiumdash.appspot.com/releases?platform=Mac 查询。
-2. 还原源码树：`git -C $CHROMIUM_SRC reset --hard && git -C $CHROMIUM_SRC clean -fd`
-3. 拉取新版本：`scripts/sync <版本号>`，这一步会同时更新 `CHROMIUM_VERSION` 和 `BASE_COMMIT`。
-4. 应用改动：`scripts/apply-patches`。冲突会以 3-way 冲突标记的形式留在源码里。
-5. 按冲突提示逐个文件解决，借助 `.features.yaml` 判断每个文件属于哪个功能。
-6. 编译并测试通过后，重新执行 `scripts/extract-patches`。
-7. 用一个提交完成 roll：`roll: Chromium <旧版本> -> <新版本>`。
+> **强制使用 Chromium Stable 稳定版**（`PATCH > 0`，禁止 `.0` 结尾的 Canary/`main` 快照），建议每 1～2 个大版本定期合并。完整步骤、浅克隆处理与防踩坑清单见 [docs/chromium-stable-roll.md](docs/chromium-stable-roll.md)。
+
+1. 选定新的 **Mac Stable** 版本，可在 https://chromiumdash.appspot.com/releases?platform=Mac 查询（或执行 `curl -s "https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Mac&num=3"`）。
+2. 先确保现有改动已通过 `scripts/extract-patches` 和 `scripts/verify-patches.sh --require-deep` 导出并验证。
+3. 还原源码树：`git -C $CHROMIUM_SRC reset --hard && git -C $CHROMIUM_SRC clean -fd`
+4. 拉取新版本：`scripts/sync <Stable版本号>`（默认拒绝 `.0` 版本，会自动兼容浅克隆并更新 `CHROMIUM_VERSION` 与 `BASE_COMMIT`）。
+5. 应用改动：`scripts/apply-patches`。冲突会以 3-way 冲突标记的形式留在源码里。
+6. 按冲突提示逐个文件解决，借助 `.features.yaml` 判断每个文件属于哪个功能。
+7. 通过 `scripts/build`（及发版前 `scripts/build-dist`）编译并测试通过后，重新执行 `scripts/extract-patches` 与 `scripts/verify-patches.sh --require-deep`。
+8. 用一个提交完成 roll：`roll: Chromium <旧版本> -> <新版本>`。
 
 ## 4. 为什么这样做
 
