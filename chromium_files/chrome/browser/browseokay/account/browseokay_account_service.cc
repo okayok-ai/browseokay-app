@@ -14,6 +14,7 @@
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space_service.h"
@@ -919,9 +920,22 @@ void BrowseokayAccountService::DecryptStoredToken(
     std::move(done).Run(std::string(), true);
     return;
   }
-  g_browser_process->os_crypt_async()->GetInstance(base::BindOnce(
-      &BrowseokayAccountService::OnEncryptorForDecrypt,
-      weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(done)));
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<BrowseokayAccountService> self,
+             base::WeakPtr<Profile> target_profile,
+             base::OnceCallback<void(std::string, bool)> cb) {
+            if (!self || !target_profile || !g_browser_process ||
+                !g_browser_process->os_crypt_async()) {
+              std::move(cb).Run(std::string(), true);
+              return;
+            }
+            g_browser_process->os_crypt_async()->GetInstance(base::BindOnce(
+                &BrowseokayAccountService::OnEncryptorForDecrypt, self,
+                target_profile, std::move(cb)));
+          },
+          weak_factory_.GetWeakPtr(), target->GetWeakPtr(), std::move(done)));
 }
 
 void BrowseokayAccountService::OnEncryptorForDecrypt(

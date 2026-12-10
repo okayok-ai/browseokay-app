@@ -1,7 +1,8 @@
 // Copyright 2026 Okayok AI
 // Browser-process strict cloud ASR recognizers backed by
-// https://api.browseokay.okayok.ai/v1/asr. Keeps speech_recognition.sb
-// air-gapped and Browseokay bearer tokens strictly inside the browser process.
+// https://api.browseokay.okayok.ai/v1/asr (and ElevenLabs realtime WebSocket
+// via single-use tokens). Keeps speech_recognition.sb air-gapped and Browseokay
+// bearer tokens strictly inside the browser process.
 // Never silently falls back to local on-device SODA/Sherpa models.
 
 #ifndef CHROME_BROWSER_SPEECH_CLOUD_SPEECH_RECOGNIZER_H_
@@ -16,6 +17,7 @@
 #include "base/containers/span.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/timer/timer.h"
 #include "media/mojo/mojom/audio_data.mojom.h"
 #include "media/mojo/mojom/speech_recognition.mojom.h"
 #include "media/mojo/mojom/speech_recognition_audio_forwarder.mojom.h"
@@ -35,8 +37,10 @@ class SimpleURLLoader;
 
 namespace speech {
 
-// Browser-side Live Caption recognizer that uploads buffered 16kHz WAV chunks
-// to Browseokay's /v1/asr endpoint when the user selects a `cloud:*` model.
+// Browser-side Live Caption recognizer. Uses ElevenLabs Scribe v2 realtime
+// WebSocket streaming (authenticated via Browseokay single-use token + 30s
+// heartbeat billing) when ElevenLabs is selected, and falls back to buffered
+// 16kHz WAV uploads to /v1/asr for other cloud ASR models.
 class CloudLiveCaptionRecognizer
     : public media::mojom::SpeechRecognitionRecognizer {
  public:
@@ -64,6 +68,37 @@ class CloudLiveCaptionRecognizer
       override;
 
  private:
+  class RealtimeWsClient;
+
+  enum class RealtimeState {
+    kIdle,
+    kFetchingBearer,
+    kRequestingToken,
+    kConnecting,
+    kOpen,
+  };
+
+  // Realtime streaming path (ElevenLabs Scribe v2 Realtime WS).
+  bool UseRealtimeMode() const;
+  void HandleRealtimeAudio(media::mojom::AudioDataS16Ptr buffer);
+  void StartRealtimeSession();
+  void OnRealtimeBearerTokenFetched(std::string token);
+  void OnRealtimeTokenResponse(std::unique_ptr<network::SimpleURLLoader> loader,
+                               std::optional<std::string> response_body);
+  void OnRealtimeWsConnected();
+  void OnRealtimeWsMessage(std::string payload);
+  void OnRealtimeWsError(const std::string& reason);
+  void OnRealtimeWsClosed();
+  void FlushRealtimeAudioChunks(bool force_final_commit);
+  void SendRealtimeHeartbeat(bool is_final);
+  void OnRealtimeHeartbeatComplete(
+      std::unique_ptr<network::SimpleURLLoader> loader,
+      std::optional<std::string> response_body);
+  void OnRealtimeIdleTimeout();
+  void CloseRealtimeSession(bool send_commit, bool send_final_heartbeat);
+  void FallbackToBatchMode();
+
+  // Chunked batch upload path (/v1/asr).
   void MaybeFlushChunk(bool force);
   void UploadChunk(std::vector<int16_t> samples, bool final_flush);
   void OnTokenFetched(std::vector<int16_t> samples,
@@ -72,6 +107,8 @@ class CloudLiveCaptionRecognizer
   void OnUploadComplete(std::unique_ptr<network::SimpleURLLoader> loader,
                         bool final_flush,
                         std::optional<std::string> response_body);
+
+  void EmitRecognitionResult(const std::string& text, bool is_final);
   void OnClientEventReply(bool continue_recognition);
   void EmitCaptionAndHalt(const std::string& message);
   void OnClientDisconnected();
@@ -81,6 +118,24 @@ class CloudLiveCaptionRecognizer
   std::string language_;
   std::string model_id_;
 
+  // Realtime WS state.
+  RealtimeState rt_state_ = RealtimeState::kIdle;
+  bool rt_fallback_to_batch_ = false;
+  std::string rt_bearer_token_;
+  std::string rt_session_id_;
+  int rt_heartbeat_interval_sec_ = 30;
+  std::vector<int16_t> rt_pcm_buffer_;
+  uint64_t rt_streamed_samples_ = 0;
+  size_t rt_consecutive_silence_samples_ = 0;
+  std::string rt_last_partial_;
+  int rt_heartbeat_failures_ = 0;
+  bool rt_final_heartbeat_sent_ = false;
+  bool rt_has_received_transcript_ = false;
+  std::unique_ptr<RealtimeWsClient> rt_ws_client_;
+  base::RepeatingTimer rt_heartbeat_timer_;
+  base::OneShotTimer rt_idle_timer_;
+
+  // Chunked fallback / non-ElevenLabs batch state.
   std::vector<int16_t> pending_samples_;
   size_t trailing_silence_samples_ = 0;
   bool has_speech_in_chunk_ = false;
