@@ -114,6 +114,7 @@ source_set("browseokay") {
     "//chrome/browser/ui/color:color_headers",
     "//chrome/browser/ui/navigator",
     "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/webui:theme_source",
     "//chrome/browser/ui/webui:webui_util",
     "//components/bookmarks/browser",
     "//components/download/public/common:public",

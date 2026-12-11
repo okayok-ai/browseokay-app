@@ -32,6 +32,7 @@
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/webui/theme_source.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/grit/browseokay_spaces_resources.h"
@@ -39,7 +40,9 @@
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/url_data_source.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_data_source.h"
 #include "content/public/browser/web_ui_message_handler.h"
@@ -121,7 +124,8 @@ ProfileMetaInfo ResolveProfileMeta(Profile* profile) {
   return meta;
 }
 
-class SpacesMessageHandler : public content::WebUIMessageHandler {
+class SpacesMessageHandler : public content::WebUIMessageHandler,
+                             public content::WebContentsObserver {
  public:
   SpacesMessageHandler() = default;
   ~SpacesMessageHandler() override = default;
@@ -214,9 +218,16 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
   }
 
   void OnJavascriptDisallowed() override {
+    Observe(nullptr);
     spaces_subscription_ = {};
     thumb_timer_.Stop();
     weak_factory_.InvalidateWeakPtrs();
+  }
+
+  void OnColorProviderChanged() override {
+    if (IsJavascriptAllowed()) {
+      CallJavascriptFunction("window.onSpacesThemeChanged");
+    }
   }
 
  private:
@@ -370,6 +381,8 @@ class SpacesMessageHandler : public content::WebUIMessageHandler {
 
   void HandleSpacesReady(const base::ListValue&) {
     AllowJavascript();
+    Observe(web_ui()->GetWebContents());
+    CallJavascriptFunction("window.onSpacesThemeChanged");
     spaces_subscription_ =
         SpaceService::GetInstance()->RegisterSpacesChangedCallback(
             base::BindRepeating(&SpacesMessageHandler::SendState,
@@ -812,6 +825,7 @@ BrowseokaySpacesUI::BrowseokaySpacesUI(content::WebUI* web_ui)
       profile, chrome::kChromeUIBrowseokaySpacesHost);
   webui::SetupWebUIDataSource(source, kBrowseokaySpacesResources,
                               IDR_BROWSEOKAY_SPACES_INDEX_HTML);
+  content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
   web_ui->AddMessageHandler(std::make_unique<SpacesMessageHandler>());
   web_ui->AddMessageHandler(std::make_unique<MigrateMessageHandler>());
 }

@@ -52,6 +52,7 @@ declare global {
     setSpaceThumbnail?: (spaceId: number, dataUrl: string) => void;
     onSpacesOverviewShown?: () => void;
     handleSpacesCommand?: (command: string, arg: number) => void;
+    onSpacesThemeChanged?: () => void;
   }
 
   // 编译期已有 chrome_send.d.ts。这里再声明一份，IDE 打开本副本时也能解析
@@ -2319,10 +2320,44 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+let themeRefreshSeq = 0;
+
+function refreshThemeColorsCss(): void {
+  const existing = document.getElementById('themeColorsLink') ||
+      document.querySelector<HTMLLinkElement>('link[href*="chrome://theme/colors.css"]');
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.type = 'text/css';
+  const seq = ++themeRefreshSeq;
+  link.href = `chrome://theme/colors.css?sets=ui,chrome&version=${Date.now()}_${seq}`;
+  link.onload = () => {
+    if (seq !== themeRefreshSeq) {
+      link.remove();
+      return;
+    }
+    for (const prev of Array.from(
+        document.querySelectorAll<HTMLLinkElement>('link[href*="chrome://theme/colors.css"]'))) {
+      if (prev !== link) {
+        prev.remove();
+      }
+    }
+    link.id = 'themeColorsLink';
+  };
+  link.onerror = () => {
+    link.remove();
+  };
+  if (existing && existing.parentNode) {
+    existing.parentNode.insertBefore(link, existing.nextSibling);
+  } else {
+    document.head.appendChild(link);
+  }
+}
+
 window.setSpacesState = render;
 window.setSpaceThumbnail = updateThumbnail;
 window.onSpacesOverviewShown = onSpacesOverviewShown;
 window.handleSpacesCommand = handleSpacesCommand;
+window.onSpacesThemeChanged = refreshThemeColorsCss;
 
 if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', () => send('spacesReady'));

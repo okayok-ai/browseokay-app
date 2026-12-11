@@ -31,6 +31,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/color/chrome_color_id.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "ui/base/base_window.h"
 #include "chrome/browser/ui/dialogs/browser_dialogs.h"
@@ -48,6 +49,7 @@
 #include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
@@ -57,6 +59,7 @@
 #include "ui/views/border.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/label_button.h"
+#include "ui/views/widget/widget.h"
 
 namespace browseokay {
 namespace {
@@ -121,6 +124,20 @@ class GlobalSpacesButton : public views::Button {
 
   ~GlobalSpacesButton() override = default;
 
+  void AddedToWidget() override {
+    views::Button::AddedToWidget();
+    if (views::Widget* widget = GetWidget()) {
+      paint_as_active_subscription_ =
+          widget->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
+              &views::View::SchedulePaint, base::Unretained(this)));
+    }
+  }
+
+  void OnThemeChanged() override {
+    views::Button::OnThemeChanged();
+    SchedulePaint();
+  }
+
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const gfx::RectF bounds(GetLocalBounds());
     const gfx::PointF center = bounds.CenterPoint();
@@ -146,11 +163,61 @@ class GlobalSpacesButton : public views::Button {
                       .AsUTF8Unsafe())
             : SpaceService::GetInstance()->ActiveAgentTaskCount();
 
+    const ui::ColorProvider* cp = GetColorProvider();
+    const bool frame_active = !GetWidget() || GetWidget()->ShouldPaintAsActive();
+
+    SkColor primary = kActiveBlue;
+    SkColor on_surface = SkColorSetRGB(0x1F, 0x23, 0x29);
+    SkColor on_tonal = SK_ColorWHITE;
+    SkColor disc_base = SK_ColorWHITE;
+    SkColor disc_hover = SkColorSetRGB(0xEE, 0xF2, 0xF8);
+    SkColor disc_pressed = SkColorSetRGB(0xE6, 0xEC, 0xF5);
+    SkColor rim_rest = SkColorSetARGB(0x14, 0x0F, 0x17, 0x2A);
+    SkColor rim_hover = SkColorSetARGB(0x52, 0x2E, 0x77, 0xE8);
+    SkColor rest_icon =
+        open ? kActiveBlue : SkColorSetRGB(0x78, 0x7D, 0x87);
+    SkColor hover_icon =
+        open ? SkColorSetRGB(0x1D, 0x64, 0xD8) : SkColorSetRGB(0x3B, 0x42, 0x50);
+
+    if (cp) {
+      primary = cp->GetColor(ui::kColorSysPrimary);
+      on_surface = cp->GetColor(ui::kColorSysOnSurface);
+      on_tonal = cp->GetColor(ui::kColorSysOnTonalContainer);
+      const SkColor divider = cp->GetColor(ui::kColorSysDivider);
+
+      if (open) {
+        disc_base = cp->GetColor(ui::kColorSysTonalContainer);
+        disc_hover = color_utils::GetResultingPaintColor(
+            cp->GetColor(ui::kColorSysStateHoverOnSubtle), disc_base);
+        disc_pressed = color_utils::GetResultingPaintColor(
+            cp->GetColor(ui::kColorSysStateRippleNeutralOnSubtle), disc_base);
+        rim_rest = SkColorSetA(primary, 0x58);
+        rim_hover = SkColorSetA(primary, 0xA8);
+        rest_icon =
+            color_utils::GetContrastRatio(primary, disc_base) >= 3.0f
+                ? primary
+                : on_tonal;
+        hover_icon = on_tonal;
+      } else {
+        disc_base = cp->GetColor(
+            frame_active ? kColorNewTabButtonCRBackgroundFrameActive
+                         : kColorNewTabButtonCRBackgroundFrameInactive);
+        disc_hover = color_utils::GetResultingPaintColor(
+            cp->GetColor(kColorTabStripControlButtonInkDrop), disc_base);
+        disc_pressed = color_utils::GetResultingPaintColor(
+            cp->GetColor(kColorTabStripControlButtonInkDropRipple), disc_base);
+        rim_rest = SkColorSetA(divider, 0x70);
+        rim_hover = SkColorSetA(primary, 0x88);
+        rest_icon = cp->GetColor(
+            frame_active ? kColorTabSearchButtonCRForegroundFrameActive
+                         : kColorTabSearchButtonCRForegroundFrameInactive);
+        hover_icon = on_surface;
+      }
+    }
+
     // One flat disc with smooth animated hover/press fill & subtle rim.
     const SkColor disc_color =
-        pressed ? SkColorSetRGB(0xE6, 0xEC, 0xF5)
-                : LerpSkColor(SK_ColorWHITE, SkColorSetRGB(0xEE, 0xF2, 0xF8),
-                              hover_t);
+        pressed ? disc_pressed : LerpSkColor(disc_base, disc_hover, hover_t);
     cc::PaintFlags plate;
     plate.setAntiAlias(true);
     plate.setStyle(cc::PaintFlags::kFill_Style);
@@ -161,12 +228,11 @@ class GlobalSpacesButton : public views::Button {
     rim.setAntiAlias(true);
     rim.setStyle(cc::PaintFlags::kStroke_Style);
     rim.setStrokeWidth(1.1f);
-    rim.setColor(LerpSkColor(SkColorSetARGB(0x14, 0x0F, 0x17, 0x2A),
-                             SkColorSetARGB(0x52, 0x2E, 0x77, 0xE8), hover_t));
+    rim.setColor(LerpSkColor(rim_rest, rim_hover, hover_t));
     canvas->DrawCircle(center, kRadius - 0.55f, rim);
 
     if (active_tasks > 0) {
-      // Ego Lite: subtle gray circular track + rotating loading arc around the
+      // Ego Lite: subtle circular track + rotating loading arc around the
       // live task count ("1", "2", ...), persistent across both browser and
       // Spaces overview so the global top-right button never jumps.
       constexpr float kStroke = 2.6f;
@@ -175,7 +241,8 @@ class GlobalSpacesButton : public views::Button {
       track.setAntiAlias(true);
       track.setStyle(cc::PaintFlags::kStroke_Style);
       track.setStrokeWidth(kStroke);
-      track.setColor(SkColorSetRGB(0xE6, 0xE8, 0xEC));
+      track.setColor(cp ? SkColorSetA(on_surface, 0x28)
+                        : SkColorSetRGB(0xE6, 0xE8, 0xEC));
       canvas->DrawCircle(center, ring_r, track);
 
       const double elapsed =
@@ -196,7 +263,7 @@ class GlobalSpacesButton : public views::Button {
       arc.setStyle(cc::PaintFlags::kStroke_Style);
       arc.setStrokeWidth(kStroke);
       arc.setStrokeCap(cc::PaintFlags::kRound_Cap);
-      arc.setColor(SkColorSetRGB(0xB2, 0xB7, 0xC0));
+      arc.setColor(cp ? primary : SkColorSetRGB(0xB2, 0xB7, 0xC0));
       canvas->DrawPath(arc_builder.detach(), arc);
 
       const std::u16string num = base::NumberToString16(active_tasks);
@@ -205,17 +272,13 @@ class GlobalSpacesButton : public views::Button {
               .DeriveWithSizeDelta(0)
               .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
       canvas->DrawStringRectWithFlags(
-          num, font, SkColorSetRGB(0x1F, 0x23, 0x29), GetLocalBounds(),
+          num, font, open ? on_tonal : rest_icon, GetLocalBounds(),
           gfx::Canvas::TEXT_ALIGN_CENTER |
               gfx::Canvas::NO_SUBPIXEL_RENDERING);
       return;
     }
 
     // Crisp 2x2 rounded-square grid icon.
-    const SkColor rest_icon =
-        open ? kActiveBlue : SkColorSetRGB(0x78, 0x7D, 0x87);
-    const SkColor hover_icon =
-        open ? SkColorSetRGB(0x1D, 0x64, 0xD8) : SkColorSetRGB(0x3B, 0x42, 0x50);
     const SkColor icon_color = LerpSkColor(rest_icon, hover_icon, hover_t);
     cc::PaintFlags tile;
     tile.setAntiAlias(true);
@@ -270,6 +333,7 @@ class GlobalSpacesButton : public views::Button {
   base::TimeTicks anim_start_;
   base::RepeatingTimer anim_timer_;
   base::CallbackListSubscription subscription_;
+  base::CallbackListSubscription paint_as_active_subscription_;
   PrefChangeRegistrar pref_registrar_;
 };
 
