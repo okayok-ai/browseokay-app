@@ -6,7 +6,7 @@ import type {BrowseokaySitesGridElement} from './browseokay_sites_grid.js';
 
 export function getHtml(this: BrowseokaySitesGridElement) {
   return html`<!--_html_template_start_-->
-<div class="bo-sites-stage" @wheel="${this.onStageWheel_}">
+<div class="bo-sites-stage">
   <div class="bo-sites-grid ${this.editMode_ ? 'edit-mode' : ''}"
       style="${this.getGridStyle_()}">
     ${this.getRenderedCells_().map(item => html`

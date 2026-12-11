@@ -60,6 +60,10 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   protected accessor dragOverIndex_: number = -1;
   private accessor failedUrls_: string[] = [];
 
+  private wheelAccum_: number = 0;
+  private wheelLastTs_: number = 0;
+  private wheelLockedUntil_: number = 0;
+
   exitEditMode() {
     this.editMode_ = false;
     this.editingIndex_ = -1;
@@ -281,19 +285,40 @@ export class BrowseokaySitesGridElement extends CrLitElement {
         Number((e.currentTarget as HTMLElement).dataset['page']) || 0;
   }
 
-  protected onStageWheel_(e: WheelEvent) {
+  handleWheelNavigation(e: WheelEvent): boolean {
     const info = this.getGridInfo_();
-    if (info.totalPages <= 1) {
-      return;
+    if (info.totalPages <= 1 || e.ctrlKey) {
+      return false;
     }
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 24) {
-      e.preventDefault();
-      if (e.deltaX > 0 && info.safePage < info.totalPages - 1) {
-        this.currentPage_ = info.safePage + 1;
-      } else if (e.deltaX < 0 && info.safePage > 0) {
-        this.currentPage_ = info.safePage - 1;
+    const useX = Math.abs(e.deltaX) >= Math.abs(e.deltaY);
+    const delta = useX ? e.deltaX : e.deltaY;
+    if (Math.abs(delta) < 2) {
+      return false;
+    }
+
+    e.preventDefault();
+    const now = Date.now();
+    if (now < this.wheelLockedUntil_) {
+      return true;
+    }
+    if (now - this.wheelLastTs_ > 180) {
+      this.wheelAccum_ = 0;
+    }
+    this.wheelAccum_ += delta;
+    this.wheelLastTs_ = now;
+
+    const threshold = useX ? 36 : 40;
+    if (Math.abs(this.wheelAccum_) >= threshold) {
+      const dir = this.wheelAccum_ > 0 ? 1 : -1;
+      this.wheelAccum_ = 0;
+      this.wheelLockedUntil_ = now + 380;
+      const nextPage =
+          Math.min(info.totalPages - 1, Math.max(0, info.safePage + dir));
+      if (nextPage !== info.safePage) {
+        this.currentPage_ = nextPage;
       }
     }
+    return true;
   }
 }
 

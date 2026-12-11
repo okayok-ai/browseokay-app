@@ -10,6 +10,7 @@
   justify-content: center;
   margin-top: 28px;
   max-width: 92vw;
+  overscroll-behavior-x: contain;
   position: relative;
   width: min(92vw, var(--bo-grid-width, 1140px));
   z-index: 0;
@@ -19,6 +20,7 @@
   align-items: center;
   display: flex;
   flex-direction: column;
+  overscroll-behavior-x: contain;
   width: 100%;
 }
 

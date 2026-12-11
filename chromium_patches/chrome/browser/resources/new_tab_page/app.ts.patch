@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index 3c29336b824fa..ae10ac1071609 100644
+index 3c29336b824fa..184ac55e380f2 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
 @@ -2,10 +2,12 @@
@@ -140,7 +140,7 @@ index 3c29336b824fa..ae10ac1071609 100644
  
    private voiceSearchActivatedByKeyboard_: boolean = false;
    private accessor selectedCustomizeDialogPage_: string|null = null;
-@@ -699,10 +720,27 @@ export class AppElement extends AppElementBase {
+@@ -699,10 +720,30 @@ export class AppElement extends AppElementBase {
      }
  
      this.initializeContextMenuAnimationState_();
@@ -150,6 +150,8 @@ index 3c29336b824fa..ae10ac1071609 100644
 +    }, 15000);
 +    this.eventTracker_.add(
 +        this, 'contextmenu', this.onHostContextMenu_.bind(this));
++    this.addEventListener(
++        'wheel', this.boundOnHostWheel_, {passive: false});
 +    this.boUnlistenState_ = listenBrowseokayNtpState(
 +        (state: BrowseokayNtpState) => this.applyBrowseokayState_(state));
 +    void this.loadBrowseokayNtpState_();
@@ -157,6 +159,7 @@ index 3c29336b824fa..ae10ac1071609 100644
  
    override disconnectedCallback() {
      super.disconnectedCallback();
++    this.removeEventListener('wheel', this.boundOnHostWheel_);
 +    if (this.boClockTimer_ !== null) {
 +      window.clearInterval(this.boClockTimer_);
 +      this.boClockTimer_ = null;
@@ -168,7 +171,7 @@ index 3c29336b824fa..ae10ac1071609 100644
      realboxCanShowSecondarySideMediaQueryList.removeEventListener(
          'change', this.onRealboxCanShowSecondarySideChanged_);
      this.rhsWrapperResizeObserver_?.disconnect();
-@@ -742,6 +780,9 @@ export class AppElement extends AppElementBase {
+@@ -742,6 +783,9 @@ export class AppElement extends AppElementBase {
        this.colorSourceIsBaseline = this.computeColorSourceIsBaseline();
        this.logoColor_ = this.computeLogoColor_();
        this.singleColoredLogo_ = this.computeSingleColoredLogo_();
@@ -178,7 +181,7 @@ index 3c29336b824fa..ae10ac1071609 100644
      }
  
      // theme_, showLensUploadDialog_
-@@ -888,7 +929,9 @@ export class AppElement extends AppElementBase {
+@@ -888,7 +932,9 @@ export class AppElement extends AppElementBase {
  
      if (changedPrivateProperties.has('oneGoogleBarLoaded_') ||
          changedPrivateProperties.has('theme_') ||
@@ -189,7 +192,7 @@ index 3c29336b824fa..ae10ac1071609 100644
        this.updateOneGoogleBarAppearance_();
      }
  
-@@ -932,15 +975,20 @@ export class AppElement extends AppElementBase {
+@@ -932,15 +978,20 @@ export class AppElement extends AppElementBase {
  
    // Called to update the OGB of relevant NTP state changes.
    private updateOneGoogleBarAppearance_() {
@@ -203,11 +206,11 @@ index 3c29336b824fa..ae10ac1071609 100644
 -      });
 +    if (!this.oneGoogleBarLoaded_) {
 +      return;
-     }
++    }
 +    const oneGoogleBar = $$<IframeElement>(this, '#oneGoogleBar');
 +    if (!oneGoogleBar) {
 +      return;
-+    }
+     }
 +    const isNtpDarkTheme = this.browseokayWallpaperDark ||
 +        (!!this.theme_ && (!!this.theme_.backgroundImage || this.theme_.isDark));
 +    oneGoogleBar.postMessage({
@@ -218,7 +221,7 @@ index 3c29336b824fa..ae10ac1071609 100644
    }
  
    private computeShowCustomizeChromeText_(): boolean {
-@@ -1011,7 +1059,8 @@ export class AppElement extends AppElementBase {
+@@ -1011,7 +1062,8 @@ export class AppElement extends AppElementBase {
    }
  
    private maybeRegisterCustomizeButtonHelpBubble_(): boolean {
@@ -228,7 +231,7 @@ index 3c29336b824fa..ae10ac1071609 100644
        this.registerHelpBubble(
            CUSTOMIZE_CHROME_BUTTON_ELEMENT_ID,
            ['ntp-customize-buttons', '#customizeButton'], {fixed: true});
-@@ -1260,16 +1309,6 @@ export class AppElement extends AppElementBase {
+@@ -1260,16 +1312,6 @@ export class AppElement extends AppElementBase {
      this.showLensUploadDialog_ = false;
    }
  
@@ -245,7 +248,7 @@ index 3c29336b824fa..ae10ac1071609 100644
    private computeShowWallpaperSearchButton_() {
      if (!this.wallpaperSearchButtonEnabled_) {
        return false;
-@@ -1287,26 +1326,6 @@ export class AppElement extends AppElementBase {
+@@ -1287,26 +1329,6 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -272,7 +275,7 @@ index 3c29336b824fa..ae10ac1071609 100644
    onVoiceSearchOverlayClose() {
      const dialog =
          this.shadowRoot.querySelector<HTMLDialogElement>('#voiceSearchDialog');
-@@ -1431,6 +1450,12 @@ export class AppElement extends AppElementBase {
+@@ -1431,6 +1453,12 @@ export class AppElement extends AppElementBase {
      // <if expr="is_macosx">
      ctrlKeyPressed = ctrlKeyPressed || e.metaKey;
      // </if>
@@ -285,7 +288,7 @@ index 3c29336b824fa..ae10ac1071609 100644
      if (e.key === 'Escape' &&
          (this.composeboxOutsideClickEnabled_ ? this.composeboxFocused_ :
                                                 this.showComposebox_)) {
-@@ -1528,6 +1553,9 @@ export class AppElement extends AppElementBase {
+@@ -1528,6 +1556,9 @@ export class AppElement extends AppElementBase {
    }
  
    private computeLogoColor_(): SkColor|null {
@@ -295,7 +298,7 @@ index 3c29336b824fa..ae10ac1071609 100644
      if (!this.theme_) {
        return null;
      }
-@@ -1537,6 +1565,9 @@ export class AppElement extends AppElementBase {
+@@ -1537,6 +1568,9 @@ export class AppElement extends AppElementBase {
    }
  
    private computeSingleColoredLogo_(): boolean {
@@ -305,7 +308,7 @@ index 3c29336b824fa..ae10ac1071609 100644
      return !!this.theme_ && (!!this.theme_.logoColor || this.theme_.isDark);
    }
  
-@@ -1762,6 +1793,16 @@ export class AppElement extends AppElementBase {
+@@ -1762,6 +1796,16 @@ export class AppElement extends AppElementBase {
    }
  
    private onWindowClick_(e: Event) {
@@ -322,7 +325,7 @@ index 3c29336b824fa..ae10ac1071609 100644
      if (this.ntpRealboxNextEnabled_) {
        const searchbox = this.shadowRoot.querySelector('ntp-searchbox');
        const isClickOnBubble = e.composedPath().some(
-@@ -1932,11 +1973,6 @@ export class AppElement extends AppElementBase {
+@@ -1932,11 +1976,6 @@ export class AppElement extends AppElementBase {
     * @param undoToastContext - An event that contains the undo toast message and
     *                           the undo callback function.
     */
@@ -334,7 +337,7 @@ index 3c29336b824fa..ae10ac1071609 100644
    protected onModulesAutoRemoved_(
        undoToastContext: CustomEvent<{message: string, undo: () => void}>) {
      this.showUndoToast_(undoToastContext);
-@@ -2012,6 +2048,192 @@ export class AppElement extends AppElementBase {
+@@ -2012,6 +2051,222 @@ export class AppElement extends AppElementBase {
    private hasRealboxOverride(action?: FuseboxAction): boolean {
      return !!action && action?.searchboxOverride === SearchboxOverride.kRealbox;
    }
@@ -461,6 +464,36 @@ index 3c29336b824fa..ae10ac1071609 100644
 +    } catch {
 +      // Ignore network failure gracefully.
 +    }
++  }
++
++  private boundOnHostWheel_ = (e: WheelEvent) => this.onHostWheel_(e);
++
++  private onHostWheel_(e: WheelEvent) {
++    if (e.ctrlKey) {
++      return;
++    }
++    const path = e.composedPath();
++    const searchbox = this.shadowRoot.querySelector('#searchboxContainer');
++    const composebox = this.shadowRoot.querySelector('#composeboxDialog');
++    const modules = this.shadowRoot.querySelector('#modules');
++    if ((searchbox && path.includes(searchbox)) ||
++        (composebox && path.includes(composebox)) ||
++        (modules && path.includes(modules))) {
++      return;
++    }
++    const grid =
++        this.shadowRoot.querySelector<BrowseokaySitesGridElement>(
++            '#browseokaySitesGrid');
++    if (!grid) {
++      return;
++    }
++    const isVertical = Math.abs(e.deltaY) > Math.abs(e.deltaX);
++    if (isVertical &&
++        this.$.rhsContent.scrollHeight > this.$.rhsContent.clientHeight + 8 &&
++        !path.includes(grid)) {
++      return;
++    }
++    grid.handleWheelNavigation(e);
 +  }
 +
 +  private onHostContextMenu_(e: MouseEvent) {
