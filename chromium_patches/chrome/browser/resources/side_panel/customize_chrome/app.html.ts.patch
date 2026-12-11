@@ -1,13 +1,19 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-index 68773b8a56d47..f1760995a2ab2 100644
+index 68773b8a56d47..76d93048da151 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-@@ -12,8 +12,138 @@ export function getHtml(this: AppElement) {
+@@ -12,84 +12,317 @@ export function getHtml(this: AppElement) {
      class="sp-scroller sp-scroller-top-of-page sp-scroller-bottom-of-page"
      selected="${this.page_}" attr-for-selected="page-name">
    <div page-name="overview" id="overviewPage">
 -    <div id="appearance" class="section sp-card">
 -      <sp-heading hide-back-button>
+-        <h2 slot="heading">$i18n{appearanceHeader}</h2>
+-      </sp-heading>
+-      <customize-chrome-appearance @edit-theme-click="${this.onEditThemeClick_}"
+-          @wallpaper-search-click="${this.onWallpaperSearchClick_}"
+-          id="appearanceElement">
+-      </customize-chrome-appearance>
 +    <div class="bo-list-card">
 +      <button type="button" id="appearanceCard" class="bo-nav-row"
 +          @click="${this.onAppearanceClick_}">
@@ -23,8 +29,29 @@ index 68773b8a56d47..f1760995a2ab2 100644
 +          <cr-icon icon="cr:chevron-right"></cr-icon>
 +        </div>
 +      </button>
+     </div>
+-    <hr class="sp-cards-separator">
+-    ${this.toolbarCustomizationEnabled_ ? html`
+-      <cr-button id="toolbarButton" class="section sp-card"
+-          @click="${this.onToolbarCustomizationButtonClick_}">
+-        <sp-heading hide-back-button id="toolbar-customization-heading">
+-          <h2 slot="heading" id="toolbar-customization-inner-heading"
+-              aria-label="$i18n{toolbarButtonA11yLabel}">
+-            $i18n{toolbarHeader}
+-          </h2>
+-        </sp-heading>
+-        <cr-icon icon="cr:chevron-right" slot="suffix-icon"></cr-icon>
+-      </cr-button>
+-    ` : ''}
 +
-+      ${this.isSourceTabFirstPartyNtp_() ? html`
+     ${this.isSourceTabFirstPartyNtp_() ? html`
+-      <hr class="sp-cards-separator">
+-      <div id="shortcuts" class="section sp-card">
+-        <sp-heading hide-back-button>
+-          <h2 slot="heading">$i18n{shortcutsHeader}</h2>
+-        </sp-heading>
+-        <customize-chrome-shortcuts></customize-chrome-shortcuts>
++      <div class="bo-list-card">
 +        <button type="button" id="wallpaperCard" class="bo-nav-row"
 +            @click="${this.onWallpaperClick_}">
 +          <div class="bo-nav-left">
@@ -49,9 +76,19 @@ index 68773b8a56d47..f1760995a2ab2 100644
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
+       </div>
+-    ` : ''}
+-    ${(this.modulesEnabled_ && this.isSourceTabFirstPartyNtp_()) ? html`
+-      <hr class="sp-cards-separator">
+-      <div id="modules" class="section sp-card">
+-        <sp-heading hide-back-button>
+-          <h2 slot="heading">$i18n{cardsHeader}</h2>
+-        </sp-heading>
+-        <customize-chrome-cards></customize-chrome-cards>
 +
-+        <button type="button" id="desktopCard" class="bo-nav-row"
-+            @click="${this.onDesktopClick_}">
++      <div class="bo-list-card">
++        <button type="button" id="layoutCard" class="bo-nav-row"
++            data-section="layout" @click="${this.onDesktopSectionClick_}">
 +          <div class="bo-nav-left">
 +            <span class="bo-nav-badge">
 +              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -63,16 +100,61 @@ index 68773b8a56d47..f1760995a2ab2 100644
 +                <rect x="9" y="9" width="4.8" height="4.8" rx="1.2"></rect>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">桌面</span>
++            <span class="bo-nav-title">布局</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getDesktopSummary_()}</span>
++            <span class="bo-nav-summary">${this.getLayoutSummary_()}</span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
++      </div>
 +
-+        <button type="button" id="elementsCard" class="bo-nav-row"
-+            @click="${this.onElementsClick_}">
++      <div class="bo-list-card">
++        <button type="button" id="iconCard" class="bo-nav-row"
++            data-section="icon" @click="${this.onDesktopSectionClick_}">
++          <div class="bo-nav-left">
++            <span class="bo-nav-badge">
++              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++                  stroke-width="1.4" stroke-linecap="round"
++                  stroke-linejoin="round" aria-hidden="true">
++                <circle cx="8" cy="8" r="5"></circle>
++                <rect x="6" y="6" width="4" height="4" rx="1"></rect>
++              </svg>
++            </span>
++            <span class="bo-nav-title">图标</span>
++          </div>
++          <div class="bo-nav-right">
++            <span class="bo-nav-summary">${this.getIconSummary_()}</span>
++            <cr-icon icon="cr:chevron-right"></cr-icon>
++          </div>
++        </button>
++      </div>
++
++      <div class="bo-list-card">
++        <button type="button" id="fontCard" class="bo-nav-row"
++            data-section="font" @click="${this.onDesktopSectionClick_}">
++          <div class="bo-nav-left">
++            <span class="bo-nav-badge">
++              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++                  stroke-width="1.5" stroke-linecap="round"
++                  stroke-linejoin="round" aria-hidden="true">
++                <path d="M3.5 4h9"></path>
++                <path d="M8 4v8.5"></path>
++                <path d="M5.8 12.5h4.4"></path>
++              </svg>
++            </span>
++            <span class="bo-nav-title">字体</span>
++          </div>
++          <div class="bo-nav-right">
++            <span class="bo-nav-summary">${this.getFontSummary_()}</span>
++            <cr-icon icon="cr:chevron-right"></cr-icon>
++          </div>
++        </button>
++      </div>
++
++      <div class="bo-list-card">
++        <button type="button" id="searchCard" class="bo-nav-row"
++            data-section="search" @click="${this.onElementsSectionClick_}">
 +          <div class="bo-nav-left">
 +            <span class="bo-nav-badge">
 +              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -82,102 +164,98 @@ index 68773b8a56d47..f1760995a2ab2 100644
 +                <path d="M10.4 10.4L13.6 13.6"></path>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">顶部与搜索</span>
++            <span class="bo-nav-title">搜索框</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getElementsSummary_()}</span>
++            <span class="bo-nav-summary">${this.getSearchSummary_()}</span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
-+      ` : ''}
-+    </div>
++      </div>
 +
-+    ${this.toolbarCustomizationEnabled_ ? html`
 +      <div class="bo-list-card">
-+        <button type="button" id="toolbarButton" class="bo-nav-row"
-+            @click="${this.onToolbarCustomizationButtonClick_}">
++        <button type="button" id="viewCard" class="bo-nav-row"
++            data-section="view" @click="${this.onElementsSectionClick_}">
 +          <div class="bo-nav-left">
 +            <span class="bo-nav-badge">
 +              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
 +                  stroke-width="1.4" stroke-linecap="round"
 +                  stroke-linejoin="round" aria-hidden="true">
-+                <rect x="2" y="3.2" width="12" height="9.6" rx="2"></rect>
-+                <path d="M2.2 6.8h11.6"></path>
-+                <path d="M5 5h2"></path>
++                <path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z"></path>
++                <circle cx="8" cy="8" r="1.8"></circle>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">$i18n{toolbarHeader}</span>
++            <span class="bo-nav-title">视图</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">管理固定按钮</span>
++            <span class="bo-nav-summary">${this.getViewSummary_()}</span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
 +      </div>
-+    ` : ''}
 +
-+    ${this.isSourceTabFirstPartyNtp_() ? html`
-+      <div class="bo-reset-footer">
-+        ${this.confirmingReset_ ? html`
-+          <div class="bo-reset-confirm">
-+            <span class="bo-reset-confirm-text">确定还原壁纸与全部布局设置？</span>
-+            <div class="bo-reset-confirm-actions">
-+              <button type="button" class="bo-reset-cancel"
-+                  @click="${this.onCancelResetAllClick_}">取消</button>
-+              <button type="button" class="bo-reset-danger"
-+                  @click="${this.onConfirmResetAllClick_}">还原</button>
-+            </div>
++      <div class="bo-list-card">
++        <button type="button" id="animationCard" class="bo-nav-row"
++            data-section="animation" @click="${this.onDesktopSectionClick_}">
++          <div class="bo-nav-left">
++            <span class="bo-nav-badge">
++              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++                  stroke-width="1.4" stroke-linecap="round"
++                  stroke-linejoin="round" aria-hidden="true">
++                <path d="M3 10.5c2-5 4-5 5 0s3 5 5 0"></path>
++              </svg>
++            </span>
++            <span class="bo-nav-title">动画</span>
 +          </div>
-+        ` : html`
-+          <button type="button" class="bo-reset-btn"
-+              @click="${this.onResetAllClick_}">还原全部默认设置</button>
-+        `}
++          <div class="bo-nav-right">
++            <span class="bo-nav-summary">${this.getAnimationSummary_()}</span>
++            <cr-icon icon="cr:chevron-right"></cr-icon>
++          </div>
++        </button>
 +      </div>
-+    ` : ''}
-+  </div>
 +
-+  <div page-name="appearance" id="appearancePage">
-+    <div class="section sp-card">
-+      <sp-heading @back-button-click="${this.onAppearanceBackButtonClick_}"
-+          back-button-aria-label="$i18n{backButton}">
-         <h2 slot="heading">$i18n{appearanceHeader}</h2>
-       </sp-heading>
-       <customize-chrome-appearance @edit-theme-click="${this.onEditThemeClick_}"
-@@ -21,75 +151,38 @@ export function getHtml(this: AppElement) {
-           id="appearanceElement">
-       </customize-chrome-appearance>
-     </div>
--    <hr class="sp-cards-separator">
--    ${this.toolbarCustomizationEnabled_ ? html`
--      <cr-button id="toolbarButton" class="section sp-card"
--          @click="${this.onToolbarCustomizationButtonClick_}">
--        <sp-heading hide-back-button id="toolbar-customization-heading">
--          <h2 slot="heading" id="toolbar-customization-inner-heading"
--              aria-label="$i18n{toolbarButtonA11yLabel}">
--            $i18n{toolbarHeader}
--          </h2>
--        </sp-heading>
--        <cr-icon icon="cr:chevron-right" slot="suffix-icon"></cr-icon>
--      </cr-button>
--    ` : ''}
--    ${this.isSourceTabFirstPartyNtp_() ? html`
--      <hr class="sp-cards-separator">
--      <div id="shortcuts" class="section sp-card">
--        <sp-heading hide-back-button>
--          <h2 slot="heading">$i18n{shortcutsHeader}</h2>
--        </sp-heading>
--        <customize-chrome-shortcuts></customize-chrome-shortcuts>
--      </div>
--    ` : ''}
--    ${(this.modulesEnabled_ && this.isSourceTabFirstPartyNtp_()) ? html`
--      <hr class="sp-cards-separator">
--      <div id="modules" class="section sp-card">
--        <sp-heading hide-back-button>
--          <h2 slot="heading">$i18n{cardsHeader}</h2>
--        </sp-heading>
--        <customize-chrome-cards></customize-chrome-cards>
--      </div>
--    ` : ''}
++      <div class="bo-list-card">
++        <button type="button" id="openTargetCard" class="bo-nav-row"
++            data-section="open-target" @click="${this.onDesktopSectionClick_}">
++          <div class="bo-nav-left">
++            <span class="bo-nav-badge">
++              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++                  stroke-width="1.4" stroke-linecap="round"
++                  stroke-linejoin="round" aria-hidden="true">
++                <path d="M9.5 3h3.5v3.5"></path>
++                <path d="M7.5 8.5L13 3"></path>
++                <path d="M12.5 9.2V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1h2.8"></path>
++              </svg>
++            </span>
++            <span class="bo-nav-title">目标打开方式</span>
++          </div>
++          <div class="bo-nav-right">
++            <span class="bo-nav-summary">${this.getOpenTargetSummary_()}</span>
++            <cr-icon icon="cr:chevron-right"></cr-icon>
++          </div>
++        </button>
++      </div>
++
++      <div class="bo-list-card">
++        <button type="button" id="syncCard" class="bo-nav-row"
++            @click="${this.onSyncClick_}">
++          <div class="bo-nav-left">
++            <span class="bo-nav-badge">
++              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++                  stroke-width="1.4" stroke-linecap="round"
++                  stroke-linejoin="round" aria-hidden="true">
++                <path d="M4.8 11.8h6.4a2.4 2.4 0 0 0 .4-4.76A3.4 3.4 0 0 0 5.1 6.2a2.8 2.8 0 0 0-.3 5.6z"></path>
++              </svg>
++            </span>
++            <span class="bo-nav-title">同步与备份</span>
++          </div>
++          <div class="bo-nav-right">
++            <span class="bo-nav-summary">${this.getSyncSummary_()}</span>
++            <cr-icon icon="cr:chevron-right"></cr-icon>
++          </div>
++        </button>
+       </div>
+     ` : ''}
 -    ${this.extensionsCardEnabled_ ? html`
 -      <hr class="sp-cards-separator">
 -      <div id="extensions" class="section sp-card">
@@ -204,8 +282,30 @@ index 68773b8a56d47..f1760995a2ab2 100644
 -            $i18n{webstoreProductivityCategoryLabel}
 -          </cr-chip>
 -        </div>
--      </div>
--    ` : ''}
++
++    ${this.toolbarCustomizationEnabled_ ? html`
++      <div class="bo-list-card">
++        <button type="button" id="toolbarButton" class="bo-nav-row"
++            @click="${this.onToolbarCustomizationButtonClick_}">
++          <div class="bo-nav-left">
++            <span class="bo-nav-badge">
++              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++                  stroke-width="1.4" stroke-linecap="round"
++                  stroke-linejoin="round" aria-hidden="true">
++                <rect x="2" y="3.2" width="12" height="9.6" rx="2"></rect>
++                <path d="M2.2 6.8h11.6"></path>
++                <path d="M5 5h2"></path>
++              </svg>
++            </span>
++            <span class="bo-nav-title">$i18n{toolbarHeader}</span>
++          </div>
++          <div class="bo-nav-right">
++            <span class="bo-nav-summary">管理固定按钮</span>
++            <cr-icon icon="cr:chevron-right"></cr-icon>
++          </div>
++        </button>
+       </div>
+     ` : ''}
 -    ${this.showFooter_ ? html`
 -      <hr class="sp-cards-separator">
 -      <div id="footer" class="section sp-card">
@@ -213,9 +313,39 @@ index 68773b8a56d47..f1760995a2ab2 100644
 -          <h2 slot="heading">$i18n{footerHeader}</h2>
 -        </sp-heading>
 -        <customize-chrome-footer></customize-chrome-footer>
--      </div>
--    ` : ''}
++
++    ${this.isSourceTabFirstPartyNtp_() ? html`
++      <div class="bo-reset-footer">
++        ${this.confirmingReset_ ? html`
++          <div class="bo-reset-confirm">
++            <span class="bo-reset-confirm-text">确定还原壁纸与全部布局设置？</span>
++            <div class="bo-reset-confirm-actions">
++              <button type="button" class="bo-reset-cancel"
++                  @click="${this.onCancelResetAllClick_}">取消</button>
++              <button type="button" class="bo-reset-danger"
++                  @click="${this.onConfirmResetAllClick_}">还原</button>
++            </div>
++          </div>
++        ` : html`
++          <button type="button" class="bo-reset-btn"
++              @click="${this.onResetAllClick_}">还原全部默认设置</button>
++        `}
+       </div>
+     ` : ''}
    </div>
++
++  <div page-name="appearance" id="appearancePage">
++    <div class="section sp-card">
++      <sp-heading @back-button-click="${this.onAppearanceBackButtonClick_}"
++          back-button-aria-label="$i18n{backButton}">
++        <h2 slot="heading">$i18n{appearanceHeader}</h2>
++      </sp-heading>
++      <customize-chrome-appearance @edit-theme-click="${this.onEditThemeClick_}"
++          @wallpaper-search-click="${this.onWallpaperSearchClick_}"
++          id="appearanceElement">
++      </customize-chrome-appearance>
++    </div>
++  </div>
 +
 +  ${this.isSourceTabFirstPartyNtp_() ? html`
 +    <browseokay-wallpaper-page page-name="wallpaper" id="wallpaperPage"
@@ -228,16 +358,24 @@ index 68773b8a56d47..f1760995a2ab2 100644
 +    </browseokay-wallpaper-page>
 +
 +    <browseokay-desktop-page page-name="desktop" id="desktopPage"
++        .section="${this.desktopSection_}"
 +        .config="${this.boConfig_}"
 +        @back-click="${this.onBackClick_}">
 +    </browseokay-desktop-page>
 +
 +    <browseokay-elements-page page-name="elements" id="elementsPage"
++        .section="${this.elementsSection_}"
 +        .config="${this.boConfig_}"
 +        .modulesEnabled="${this.modulesEnabled_}"
 +        .hasWallpaper="${Boolean(this.boState_.wallpaper)}"
 +        @back-click="${this.onBackClick_}">
 +    </browseokay-elements-page>
++
++    <browseokay-sync-page page-name="sync" id="syncPage"
++        .boState="${this.boState_}"
++        .config="${this.boConfig_}"
++        @back-click="${this.onBackClick_}">
++    </browseokay-sync-page>
 +
 +    <browseokay-site-editor-page page-name="site-editor" id="siteEditorPage"
 +        .sites="${this.boSites_}"

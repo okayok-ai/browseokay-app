@@ -1,0 +1,141 @@
+diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.ts b/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
+index 11bb25bb6fec9..832997ebf2b9e 100644
+--- a/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
++++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
+@@ -25,6 +25,7 @@ import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
+ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js';
+ import {assert} from 'chrome://resources/js/assert.js';
+ import {FocusOutlineManager} from 'chrome://resources/js/focus_outline_manager.js';
++import {isMac} from 'chrome://resources/js/platform.js';
+ import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+@@ -176,6 +177,13 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+ 
+       isListening: {type: Boolean},
+ 
++      hideActionButtons: {
++        type: Boolean,
++        reflect: true,
++      },
++      keepSearchText: {type: Boolean},
++      openSearchNewTab: {type: Boolean},
++
+       //========================================================================
+       // Protected properties
+       //========================================================================
+@@ -258,6 +266,10 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+   // Voice search is listening if there is no error and voice search overlay
+   // is open (and active).
+   accessor isListening: boolean = false;
++  accessor hideActionButtons: boolean = false;
++  accessor keepSearchText: boolean = false;
++  accessor openSearchNewTab: boolean = false;
++  private restoredSearchDraft_: boolean = false;
+   protected accessor tabSuggestions_: TabInfo[] = [];
+   protected accessor inputState_: InputState|null = null;
+   protected accessor tabSuggestionsState_: TabSuggestionsState =
+@@ -377,6 +389,14 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+         changedProperties.has('hasVoiceSearchError')) {
+       this.isListening = this.inVoiceSearchMode && !this.hasVoiceSearchError;
+     }
++
++    if (changedProperties.has('keepSearchText') && !this.keepSearchText) {
++      try {
++        window.localStorage.removeItem('browseokay_ntp_search_draft');
++      } catch {
++        // Ignore storage restrictions.
++      }
++    }
+   }
+ 
+   override firstUpdated() {
+@@ -386,6 +406,18 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+       performance.measure('realbox-creation', 'realbox-creation-start');
+     }
+ 
++    if (this.keepSearchText && !this.restoredSearchDraft_) {
++      this.restoredSearchDraft_ = true;
++      try {
++        const draft = window.localStorage.getItem('browseokay_ntp_search_draft');
++        if (draft) {
++          this.setInputText(draft);
++        }
++      } catch {
++        // Ignore storage restrictions.
++      }
++    }
++
+     if (this.cyclingPlaceholders) {
+       waitForLazyRender().then(async () => {
+         const {config} = await this.pageHandler().getCyclingPlaceholderConfig();
+@@ -414,6 +446,18 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+         changedPrivateProperties.has('inputState_')) {
+       this.updateContextualEntrypoint_();
+     }
++    if (changedProperties.has('keepSearchText') && this.keepSearchText &&
++        !this.restoredSearchDraft_) {
++      this.restoredSearchDraft_ = true;
++      try {
++        const draft = window.localStorage.getItem('browseokay_ntp_search_draft');
++        if (draft && !this.$.input.inputElement.value) {
++          this.setInputText(draft);
++        }
++      } catch {
++        // Ignore storage restrictions.
++      }
++    }
+   }
+ 
+   async handleFuseboxAction(action?: FuseboxAction) {
+@@ -429,10 +473,30 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+   }
+ 
+   protected shouldShowVoiceLens_(isEnabled: boolean): boolean {
+-    return isEnabled && this.isInputEmpty() &&
++    return !this.hideActionButtons && isEnabled && this.isInputEmpty() &&
+         !(this.dropdownIsVisible && this.composeButtonEnabled);
+   }
+ 
++  override navigateToMatch(matchIndex: number, e: KeyboardEvent|MouseEvent) {
++    const match = this.result?.matches?.[matchIndex];
++    if (this.openSearchNewTab && !e.metaKey && !e.ctrlKey && !e.altKey &&
++        !e.shiftKey && match) {
++      this.pageHandler().openAutocompleteMatch(
++          this.result!.sequenceId, matchIndex, match.destinationUrl,
++          /*areMatchesShowing=*/ this.dropdownIsVisible,
++          /*mouseButton=*/ (e as MouseEvent).button || 0, {
++            altKey: false,
++            ctrlKey: !isMac,
++            metaKey: isMac,
++            shiftKey: true,
++          },
++          /*viaKeyboard=*/ e instanceof KeyboardEvent);
++      e.preventDefault();
++      return;
++    }
++    super.navigateToMatch(matchIndex, e);
++  }
++
+   override async handleKeyNavigation(e: KeyboardEvent) {
+     if (this.composeButtonEnabled && e.key === 'Tab' &&
+         this.$.input === this.shadowRoot.activeElement &&
+@@ -895,6 +959,18 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+   protected onSearchboxInputTextUpdated_(
+       e: CustomEvent<{value: string, isComposing: boolean}>) {
+     this.hasUserInput_ = !!e.detail.value.trim();
++    if (this.keepSearchText) {
++      try {
++        if (e.detail.value) {
++          window.localStorage.setItem(
++              'browseokay_ntp_search_draft', e.detail.value);
++        } else {
++          window.localStorage.removeItem('browseokay_ntp_search_draft');
++        }
++      } catch {
++        // Ignore storage restrictions.
++      }
++    }
+     this.onSearchboxInputTextUpdated(e);
+   }
+ 

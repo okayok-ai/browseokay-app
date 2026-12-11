@@ -8,9 +8,12 @@ import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getHtml} from './browseokay_desktop_page.html.js';
-import type {BrowseokayNtpConfig, IconSizePreset, IconStyle} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, getLayoutDims, LAYOUT_PRESETS, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
+import type {BrowseokayNtpConfig, IconStyle, PageAnimation} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, getLayoutDims, LABEL_COLOR_PRESETS, LAYOUT_PRESETS, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
+
+export type DesktopSection =
+    'layout' | 'icon' | 'font' | 'animation' | 'open-target';
 
 interface IconPreviewSample {
   glyph: string;
@@ -19,11 +22,14 @@ interface IconPreviewSample {
   fg: string;
 }
 
-const ICON_SIZE_MAP: Record<IconSizePreset, number> = {
-  small: 52,
-  medium: 64,
-  large: 76,
-};
+interface LayoutPresetCard {
+  id: string;
+  rows: number;
+  cols: number;
+  label: string;
+  isCustom: boolean;
+  cells: Array<{alt: boolean}>;
+}
 
 export class BrowseokayDesktopPageElement extends CrLitElement {
   static get is() {
@@ -40,10 +46,12 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
 
   static override get properties() {
     return {
+      section: {type: String},
       config: {type: Object},
     };
   }
 
+  accessor section: DesktopSection = 'layout';
   accessor config: BrowseokayNtpConfig = DEFAULT_BO_CONFIG;
 
   focusOnBackButton() {
@@ -54,28 +62,45 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
     this.fire('back-click');
   }
 
-  protected getLayoutPresets_() {
-    return LAYOUT_PRESETS;
+  protected getSectionHeading_(): string {
+    switch (this.section) {
+      case 'layout':
+        return '布局';
+      case 'icon':
+        return '图标';
+      case 'font':
+        return '字体';
+      case 'animation':
+        return '动画';
+      case 'open-target':
+        return '目标打开方式';
+      default:
+        return '桌面';
+    }
   }
 
-  protected getSizePreset_(): IconSizePreset {
-    if (this.config.iconSize <= 56) {
-      return 'small';
-    }
-    if (this.config.iconSize >= 70) {
-      return 'large';
-    }
-    return 'medium';
+  protected rangeStyle_(value: number, min: number, max: number): string {
+    const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+    return `--range-pct: ${pct.toFixed(1)}%`;
   }
 
-  protected getShapeBucket_(): 'circle'|'rounded'|'square' {
-    if (this.config.iconRadius >= 40) {
-      return 'circle';
-    }
-    if (this.config.iconRadius >= 20) {
-      return 'rounded';
-    }
-    return 'square';
+  protected getLayoutPresetCards_(): LayoutPresetCard[] {
+    const dims = getLayoutDims(this.config);
+    return LAYOUT_PRESETS.map(p => {
+      const cells: Array<{alt: boolean}> = [];
+      if (!p.isCustom) {
+        for (let r = 0; r < p.rows; r++) {
+          for (let c = 0; c < p.cols; c++) {
+            cells.push({alt: (r + c) % 2 === 1});
+          }
+        }
+      }
+      return {
+        ...p,
+        label: p.isCustom ? `自定义(${dims.rows}×${dims.cols})` : p.label,
+        cells,
+      };
+    });
   }
 
   protected getPreviewSamples_(): IconPreviewSample[] {
@@ -87,10 +112,12 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
   }
 
   protected previewTileStyle_(origBg: string, origFg: string): string {
-    const preset = this.getSizePreset_();
-    const scaledSize = preset === 'small' ? 36 : (preset === 'large' ? 48 : 42);
-    const shape = this.getShapeBucket_();
-    const radius = shape === 'circle' ? 50 : (shape === 'rounded' ? 26 : 14);
+    const iconSize = this.config.iconSize || 64;
+    const scaledSize = Math.round(34 + ((iconSize - 44) / 40) * 14);
+    const radius = this.config.iconRadius ?? 50;
+    const opacity =
+        (Math.min(100, Math.max(30, this.config.iconOpacity ?? 100)) / 100)
+            .toFixed(2);
     let bg = origBg;
     let fg = origFg;
     if (this.config.iconStyle === 'dark') {
@@ -100,29 +127,34 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
       bg = 'var(--color-sys-tonal-container, #d3e3fd)';
       fg = 'var(--color-sys-on-tonal-container, #0b57d0)';
     }
-    return `width:${scaledSize}px;height:${scaledSize}px;border-radius:${radius}%;background:${bg};color:${fg};`;
+    const shadow = this.config.iconShadow === false
+        ? 'box-shadow:none;'
+        : 'box-shadow:0 3px 10px rgba(0,0,0,0.14);';
+    return `width:${scaledSize}px;height:${scaledSize}px;border-radius:${radius}%;opacity:${opacity};background:${bg};color:${fg};${shadow}`;
+  }
+
+  protected getLabelColorPresets_(): string[] {
+    return LABEL_COLOR_PRESETS;
+  }
+
+  protected isCustomLabelColor_(): boolean {
+    const cur = (this.config.labelColor || '').toLowerCase();
+    return Boolean(cur) &&
+        !LABEL_COLOR_PRESETS.some(c => c.toLowerCase() === cur);
   }
 
   private savePatch_(patch: Partial<BrowseokayNtpConfig>) {
-    const next = {...this.config, ...patch};
+    const next: BrowseokayNtpConfig = {
+      ...this.config,
+      ...patch,
+      localModifiedAt: Date.now(),
+    };
     this.config = next;
     void saveBrowseokayNtpState({config: next});
   }
 
-  protected onShowShortcutsChange_(e: Event) {
-    this.savePatch_({showShortcuts: (e.target as CrToggleElement).checked});
-  }
-
-  protected onOpenNewTabChange_(e: Event) {
-    this.savePatch_({openSiteNewTab: (e.target as CrToggleElement).checked});
-  }
-
-  protected onHideLabelChange_(e: Event) {
-    this.savePatch_({hideIconLabel: (e.target as CrToggleElement).checked});
-  }
-
   protected onPresetClick_(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset['id'] || '3x7';
+    const id = (e.currentTarget as HTMLElement).dataset['id'] || 'custom';
     if (id === 'custom' && this.config.layoutId !== 'custom') {
       const dims = getLayoutDims(this.config);
       this.savePatch_(
@@ -134,21 +166,14 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
 
   protected onRowsStepClick_(e: Event) {
     const delta = Number((e.currentTarget as HTMLElement).dataset['delta']);
-    const next = Math.min(4, Math.max(1, (this.config.customRows || 3) + delta));
+    const next = Math.min(5, Math.max(1, (this.config.customRows || 3) + delta));
     this.savePatch_({layoutId: 'custom', customRows: next});
   }
 
   protected onColsStepClick_(e: Event) {
     const delta = Number((e.currentTarget as HTMLElement).dataset['delta']);
-    const next = Math.min(8, Math.max(3, (this.config.customCols || 7) + delta));
+    const next = Math.min(9, Math.max(3, (this.config.customCols || 7) + delta));
     this.savePatch_({layoutId: 'custom', customCols: next});
-  }
-
-  protected onSizePresetClick_(e: Event) {
-    const preset =
-        (e.currentTarget as HTMLElement).dataset['preset'] as IconSizePreset;
-    const iconSize = ICON_SIZE_MAP[preset] || 64;
-    this.savePatch_({iconSize});
   }
 
   protected onStyleClick_(e: Event) {
@@ -156,9 +181,59 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
     this.savePatch_({iconStyle: style});
   }
 
-  protected onShapeClick_(e: Event) {
-    const radius = Number((e.currentTarget as HTMLElement).dataset['radius']);
-    this.savePatch_({iconRadius: radius});
+  protected onHideLabelChange_(e: Event) {
+    this.savePatch_({hideIconLabel: (e.target as CrToggleElement).checked});
+  }
+
+  protected onIconShadowChange_(e: Event) {
+    this.savePatch_({iconShadow: (e.target as CrToggleElement).checked});
+  }
+
+  protected onIconLaunchAnimChange_(e: Event) {
+    this.savePatch_({iconLaunchAnim: (e.target as CrToggleElement).checked});
+  }
+
+  protected onIconRadiusInput_(e: Event) {
+    this.savePatch_({iconRadius: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onIconOpacityInput_(e: Event) {
+    this.savePatch_({iconOpacity: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onIconSizeInput_(e: Event) {
+    this.savePatch_({iconSize: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onLabelShadowChange_(e: Event) {
+    this.savePatch_({labelShadow: (e.target as CrToggleElement).checked});
+  }
+
+  protected onLabelSizeInput_(e: Event) {
+    this.savePatch_({labelSize: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onLabelColorClick_(e: Event) {
+    const color = (e.currentTarget as HTMLElement).dataset['color'] || '';
+    this.savePatch_({labelColor: color});
+  }
+
+  protected onLabelColorPickerInput_(e: Event) {
+    this.savePatch_({labelColor: (e.target as HTMLInputElement).value});
+  }
+
+  protected onPageAnimationClick_(e: Event) {
+    const anim =
+        (e.currentTarget as HTMLElement).dataset['anim'] as PageAnimation;
+    this.savePatch_({pageAnimation: anim || 'slide'});
+  }
+
+  protected onOpenSiteNewTabChange_(e: Event) {
+    this.savePatch_({openSiteNewTab: (e.target as CrToggleElement).checked});
+  }
+
+  protected onOpenSearchNewTabChange_(e: Event) {
+    this.savePatch_({openSearchNewTab: (e.target as CrToggleElement).checked});
   }
 }
 

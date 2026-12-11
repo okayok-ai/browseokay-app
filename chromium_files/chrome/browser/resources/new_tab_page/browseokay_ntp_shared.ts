@@ -12,6 +12,8 @@ export type IconStyle = 'original' | 'dark' | 'tinted';
 export type IconMode = 'default' | 'solid' | 'mono' | 'custom';
 export type WallpaperSource = 'all' | 'curated' | 'unsplash' | 'pixabay';
 export type IconSizePreset = 'small' | 'medium' | 'large';
+export type PageAnimation = 'slide' | 'bounce' | 'fade';
+export type WallpaperAutoInterval = 'never' | 'hourly' | 'daily' | 'weekly';
 
 export interface BrowseokayWallpaperItem {
   id: string;
@@ -79,6 +81,63 @@ export interface BrowseokayNtpConfig {
   wallpaperSource: WallpaperSource;
   favoriteWallpapers: BrowseokayWallpaperItem[];
   recentWallpapers: BrowseokayWallpaperItem[];
+  iconLaunchAnim: boolean;
+  labelShadow: boolean;
+  labelSize: number;
+  labelColor: string;
+  pageAnimation: PageAnimation;
+  keepSearchText: boolean;
+  hideSearchButtons: boolean;
+  wallpaperAutoInterval: WallpaperAutoInterval;
+  wallpaperLastRotatedAt: number;
+  openSearchNewTab: boolean;
+  desktopZoom: number;
+  showPageArrows: boolean;
+  cloudSyncEnabled: boolean;
+  lastSyncVersion: number;
+  lastSyncAt: string;
+  localModifiedAt: number;
+}
+
+export interface BrowseokayAccountStatus {
+  ok?: boolean;
+  signedIn: boolean;
+  busy?: boolean;
+  userId?: string;
+  name?: string;
+  email?: string;
+  avatarUrl?: string;
+  avatarData?: string;
+  plan?: string;
+  error?: string;
+}
+
+export interface BrowseokayCloudStateRecord {
+  exists?: boolean;
+  version: number;
+  updated_at?: string;
+  payload?: BrowseokaySyncPayload;
+}
+
+export interface BrowseokaySyncPayload {
+  wallpaper: BrowseokayWallpaperItem | null;
+  dim: number;
+  blur: number;
+  minimalMode: boolean;
+  showClock: boolean;
+  dailyWallpaper: boolean;
+  dailyLastDate: string;
+  config: Partial<BrowseokayNtpConfig>;
+  sites: BrowseokaySite[];
+}
+
+export interface BrowseokaySnapshotSummary {
+  id: string;
+  kind: 'manual' | 'auto';
+  label: string;
+  version: number;
+  site_count: number;
+  created_at: string;
 }
 
 export interface BrowseokayPendingAction {
@@ -111,18 +170,29 @@ export const SOLID_ICON_COLORS = [
   '#ec4899',
 ];
 
+export const LABEL_COLOR_PRESETS = [
+  '',
+  '#e05a47',
+  '#e69d2e',
+  '#f5dc52',
+  '#6ab05a',
+  '#53b6c9',
+  '#4b96eb',
+  '#6b4fc4',
+];
+
 export const LAYOUT_PRESETS = [
+  {id: '2x4', rows: 2, cols: 4, label: '2×4', isCustom: false},
+  {id: '2x5', rows: 2, cols: 5, label: '2×5', isCustom: false},
   {id: '2x6', rows: 2, cols: 6, label: '2×6', isCustom: false},
-  {id: '3x6', rows: 3, cols: 6, label: '3×6', isCustom: false},
-  {id: '3x7', rows: 3, cols: 7, label: '3×7', isCustom: false},
+  {id: '2x7', rows: 2, cols: 7, label: '2×7', isCustom: false},
+  {id: '3x3', rows: 3, cols: 3, label: '3×3', isCustom: false},
   {id: 'custom', rows: 3, cols: 7, label: '自定义', isCustom: true},
 ];
 
 const LEGACY_LAYOUT_DIMS: Record<string, {rows: number, cols: number}> = {
-  '2x4': {rows: 2, cols: 4},
-  '2x5': {rows: 2, cols: 5},
-  '2x7': {rows: 2, cols: 7},
-  '3x3': {rows: 3, cols: 3},
+  '3x6': {rows: 3, cols: 6},
+  '3x7': {rows: 3, cols: 7},
 };
 
 export const WALLPAPER_COLOR_FILTERS = [
@@ -270,7 +340,7 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   showShortcuts: true,
   shortcutMode: 'custom',
   openSiteNewTab: false,
-  layoutId: '3x7',
+  layoutId: 'custom',
   customRows: 3,
   customCols: 7,
   iconDensity: 'normal',
@@ -283,6 +353,22 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   wallpaperSource: 'all',
   favoriteWallpapers: [],
   recentWallpapers: [],
+  iconLaunchAnim: true,
+  labelShadow: true,
+  labelSize: 12,
+  labelColor: '',
+  pageAnimation: 'slide',
+  keepSearchText: false,
+  hideSearchButtons: false,
+  wallpaperAutoInterval: 'never',
+  wallpaperLastRotatedAt: 0,
+  openSearchNewTab: false,
+  desktopZoom: 100,
+  showPageArrows: false,
+  cloudSyncEnabled: true,
+  lastSyncVersion: 0,
+  lastSyncAt: '',
+  localModifiedAt: 0,
 };
 
 export interface BrandPreset {
@@ -799,14 +885,23 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
   if (!['all', 'curated', 'unsplash', 'pixabay'].includes(merged.wallpaperSource)) {
     merged.wallpaperSource = 'all';
   }
+  if (!['slide', 'bounce', 'fade'].includes(merged.pageAnimation)) {
+    merged.pageAnimation = 'slide';
+  }
+  if (!['never', 'hourly', 'daily', 'weekly'].includes(
+          merged.wallpaperAutoInterval)) {
+    merged.wallpaperAutoInterval = 'never';
+  }
+  merged.desktopZoom = Math.min(120, Math.max(80, Math.round(merged.desktopZoom || 100)));
+  merged.labelSize = Math.min(20, Math.max(10, Math.round(merged.labelSize || 12)));
   return merged;
 }
 
 export function getLayoutDims(config: BrowseokayNtpConfig): {rows: number, cols: number} {
   if (config.layoutId === 'custom') {
     return {
-      rows: Math.min(4, Math.max(1, config.customRows || 3)),
-      cols: Math.min(8, Math.max(3, config.customCols || 7)),
+      rows: Math.min(5, Math.max(1, config.customRows || 3)),
+      cols: Math.min(9, Math.max(3, config.customCols || 7)),
     };
   }
   const found = LAYOUT_PRESETS.find(p => p.id === config.layoutId);
@@ -907,4 +1002,203 @@ export function clearBrowseokayPendingAction(): Promise<{ok: boolean}> {
 export function fetchBrowseokaySiteTitle(
     url: string): Promise<{ok: boolean, title?: string}> {
   return sendWithPromise('browseokayNtpFetchSiteTitle', url);
+}
+
+export function getBrowseokayAccountStatus(): Promise<BrowseokayAccountStatus> {
+  return sendWithPromise('browseokayNtpGetAccountStatus');
+}
+
+export function startBrowseokaySignIn(): Promise<{ok: boolean}> {
+  return sendWithPromise('browseokayNtpStartSignIn');
+}
+
+export function fetchBrowseokayCloudState(): Promise<{
+  ok: boolean,
+  status?: number,
+  error?: string,
+  data?: BrowseokayCloudStateRecord,
+}> {
+  return sendWithPromise('browseokayNtpCloudFetch');
+}
+
+export function pushBrowseokayCloudState(
+    payload: BrowseokaySyncPayload,
+    baseVersion: number,
+    force = false,
+    autoBackup = false): Promise<{
+  ok: boolean,
+  status?: number,
+  conflict?: boolean,
+  error?: string,
+  current?: BrowseokayCloudStateRecord,
+  data?: {version: number, updated_at: string},
+}> {
+  return sendWithPromise(
+      'browseokayNtpCloudPush', payload, baseVersion, force, autoBackup);
+}
+
+export function listBrowseokaySnapshots(): Promise<{
+  ok: boolean,
+  error?: string,
+  data?: {
+    manual: BrowseokaySnapshotSummary[],
+    auto: BrowseokaySnapshotSummary[],
+    current_version: number,
+  },
+}> {
+  return sendWithPromise('browseokayNtpListSnapshots');
+}
+
+export function createBrowseokaySnapshot(
+    kind: 'manual' | 'auto' = 'manual',
+    label = '',
+    payload?: BrowseokaySyncPayload): Promise<{
+  ok: boolean,
+  error?: string,
+  data?: BrowseokaySnapshotSummary,
+}> {
+  return payload
+      ? sendWithPromise('browseokayNtpCreateSnapshot', kind, label, payload)
+      : sendWithPromise('browseokayNtpCreateSnapshot', kind, label);
+}
+
+export function restoreBrowseokaySnapshot(snapshotId: string): Promise<{
+  ok: boolean,
+  error?: string,
+  data?: {version: number, updated_at: string, payload: BrowseokaySyncPayload},
+}> {
+  return sendWithPromise('browseokayNtpRestoreSnapshot', snapshotId);
+}
+
+export function buildSyncPayload(state: BrowseokayNtpState): BrowseokaySyncPayload {
+  const cfg = mergeBoConfig(state.config);
+  // Strip device-local sync counters from payload so checksums match cleanly.
+  const {
+    lastSyncVersion: _v,
+    lastSyncAt: _a,
+    localModifiedAt: _m,
+    wallpaperLastRotatedAt: _r,
+    ...syncCfg
+  } = cfg;
+  let wallpaper = state.wallpaper;
+  if (wallpaper?.type === 'local' &&
+      ((wallpaper.url || '').length > 220000 || wallpaper.url?.startsWith('data:'))) {
+    // Do not bloat cloud JSON with huge local upload data URIs.
+    wallpaper = null;
+  }
+  const sites = (Array.isArray(state.sites) ? state.sites : DEFAULT_BO_SITES)
+      .slice(0, 120);
+  return {
+    wallpaper,
+    dim: typeof state.dim === 'number' ? state.dim : 18,
+    blur: typeof state.blur === 'number' ? state.blur : 0,
+    minimalMode: state.minimalMode,
+    showClock: state.showClock,
+    dailyWallpaper: state.dailyWallpaper,
+    dailyLastDate: state.dailyLastDate || '',
+    config: syncCfg,
+    sites,
+  };
+}
+
+function stableSiteKey(site: BrowseokaySite): string {
+  return normalizeSiteUrl(site.url).toLowerCase().replace(/\/+$/, '');
+}
+
+export function statesMeaningfullyDiffer(
+    localState: BrowseokayNtpState,
+    cloudPayload?: BrowseokaySyncPayload | null): boolean {
+  if (!cloudPayload) {
+    return false;
+  }
+  const a = buildSyncPayload(localState);
+  const b = buildSyncPayload({
+    wallpaper: cloudPayload.wallpaper ?? null,
+    config: cloudPayload.config ?? {},
+    sites: cloudPayload.sites ?? DEFAULT_BO_SITES,
+    dim: typeof cloudPayload.dim === 'number' ? cloudPayload.dim : 18,
+    blur: typeof cloudPayload.blur === 'number' ? cloudPayload.blur : 0,
+    minimalMode: cloudPayload.minimalMode,
+    showClock: cloudPayload.showClock,
+    dailyWallpaper: cloudPayload.dailyWallpaper,
+    dailyLastDate: cloudPayload.dailyLastDate || '',
+  });
+  return JSON.stringify(a) !== JSON.stringify(b);
+}
+
+export function mergeBrowseokayStates(
+    localState: BrowseokayNtpState,
+    cloudPayload: BrowseokaySyncPayload): BrowseokaySyncPayload {
+  const localNorm = buildSyncPayload(localState);
+  const localSites = localNorm.sites || [];
+  const cloudSites = Array.isArray(cloudPayload.sites) ? cloudPayload.sites : [];
+  const seen = new Set(localSites.map(stableSiteKey));
+  const mergedSites = [...localSites];
+  for (const item of cloudSites) {
+    const key = stableSiteKey(item);
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      mergedSites.push(item);
+    }
+  }
+  const mergedConfig: Partial<BrowseokayNtpConfig> = {
+    ...DEFAULT_BO_CONFIG,
+    ...(cloudPayload.config || {}),
+    ...(localNorm.config || {}),
+  };
+  return {
+    wallpaper: localNorm.wallpaper || cloudPayload.wallpaper || null,
+    dim: localNorm.wallpaper ? localNorm.dim : (cloudPayload.dim ?? localNorm.dim),
+    blur: localNorm.wallpaper ? localNorm.blur : (cloudPayload.blur ?? localNorm.blur),
+    minimalMode: localNorm.minimalMode,
+    showClock: localNorm.showClock,
+    dailyWallpaper: localNorm.dailyWallpaper || cloudPayload.dailyWallpaper,
+    dailyLastDate: localNorm.dailyLastDate || cloudPayload.dailyLastDate || '',
+    config: mergedConfig,
+    sites: mergedSites.slice(0, 120),
+  };
+}
+
+export function repairBrowseokayState(state: BrowseokayNtpState): {
+  patch: Record<string, unknown>,
+  repairedSitesCount: number,
+  removedDuplicates: number,
+} {
+  const cfg = mergeBoConfig(state.config);
+  const rawSites = Array.isArray(state.sites) ? state.sites : [];
+  const seen = new Set<string>();
+  const cleanedSites: BrowseokaySite[] = [];
+  let removedDuplicates = 0;
+
+  for (const raw of rawSites) {
+    if (!raw || typeof raw !== 'object' || !raw.url) {
+      removedDuplicates++;
+      continue;
+    }
+    const url = normalizeSiteUrl(raw.url);
+    const key = url.toLowerCase().replace(/\/+$/, '');
+    if (!key || seen.has(key)) {
+      removedDuplicates++;
+      continue;
+    }
+    seen.add(key);
+    cleanedSites.push({
+      ...raw,
+      url,
+      title: (raw.title || '').trim() || inferSiteTitleFromUrl(url) || '网站',
+    });
+  }
+
+  const finalSites =
+      cleanedSites.length > 0 ? cleanedSites : [...DEFAULT_BO_SITES];
+  return {
+    patch: {
+      dim: Math.min(80, Math.max(0, state.dim ?? 18)),
+      blur: Math.min(40, Math.max(0, state.blur ?? 0)),
+      config: cfg,
+      sites: finalSites,
+    },
+    repairedSitesCount: finalSites.length,
+    removedDuplicates,
+  };
 }

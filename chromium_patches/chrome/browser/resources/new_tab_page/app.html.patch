@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.html b/chrome/browser/resources/new_tab_page/app.html
-index 349f1471a2e70..9bd5ec095270c 100644
+index 349f1471a2e70..7956a416a2807 100644
 --- a/chrome/browser/resources/new_tab_page/app.html
 +++ b/chrome/browser/resources/new_tab_page/app.html
 @@ -1,6 +1,23 @@
@@ -26,7 +26,14 @@ index 349f1471a2e70..9bd5ec095270c 100644
  <div id="content">
    ${this.enableThreadsRail_ ? html`
      <cr-left-hand-side id="lhsWrapper"
-@@ -16,17 +33,20 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -12,21 +29,26 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+         data-position-x="${this.theme_?.backgroundImage?.positionX || ''}">
+       <slot name="backgroundImage"></slot>
+     </div>
+-    <div id="rhsContent" @scroll="${this.onRhsContentScroll_}">
++    <div id="rhsContent"
++        style="zoom: ${((this.boConfig_.desktopZoom || 100) / 100).toFixed(2)};"
++        @scroll="${this.onRhsContentScroll_}">
        ${this.lazyRender_ && this.microsoftModuleEnabled_ ? html`
          <iframe id="microsoftAuth" src="${this.microsoftAuthIframePath_}"></iframe>
        ` : ''}
@@ -50,7 +57,7 @@ index 349f1471a2e70..9bd5ec095270c 100644
                ?fixed="${this.scrolledToTop_}"></div>
            <ntp-iframe id="oneGoogleBar" src="${this.oneGoogleBarIframePath_}"
                ?hidden="${!this.oneGoogleBarLoaded_}">
-@@ -46,14 +66,23 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -46,14 +68,23 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
            StartupBrowserCreatorPickerNoParamsTest.ShowPickerWhenAlreadyLaunched on
            the msan builder. See crbug.com/40743659. -->
        <ntp-logo id="logo" ?single-colored="${this.singleColoredLogo_}"
@@ -75,7 +82,17 @@ index 349f1471a2e70..9bd5ec095270c 100644
            @focusin="${this.onSearchboxContainerFocusin_}"
            @focusout="${this.onSearchboxContainerFocusout_}">
          <ntp-searchbox id="searchbox" ?is-dark="${this.isThemeDark_()}"
-@@ -124,20 +153,19 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -76,6 +107,9 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+             .energyEffectAnimationEnabled="${this.energyEffectAnimationEnabled_}"
+             .contextManagementInComposeboxEnabled="${this.contextManagementInComposeboxEnabled_}"
+             ?multi-line-enabled="${this.multiLineEnabled_}"
++            ?hide-action-buttons="${this.boConfig_.hideSearchButtons}"
++            .keepSearchText="${this.boConfig_.keepSearchText}"
++            .openSearchNewTab="${this.boConfig_.openSearchNewTab}"
+             ?inert="${!this.realboxShown_}">
+         </ntp-searchbox>
+         <div id="dialogAnchor"></div>
+@@ -124,20 +158,19 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          </cr-toast>
        ` : ''}
        ${this.lazyRender_ ? html`
@@ -108,7 +125,7 @@ index 349f1471a2e70..9bd5ec095270c 100644
            <ntp-modules id="modules"
                ?modules-shown-to-user="${this.modulesShownToUser}"
                .containerWidth="${this.rhsWidth_}"
-@@ -162,7 +190,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -162,7 +195,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          ${ this.showIndividualPromos_() ? html`
              <individual-promos></individual-promos>
          ` : '' }
@@ -117,7 +134,7 @@ index 349f1471a2e70..9bd5ec095270c 100644
            <a id="backgroundImageAttribution"
                href="${this.backgroundImageAttributionUrl_}"
                ?hidden="${!this.backgroundImageAttribution1_}">
-@@ -177,19 +205,20 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -177,19 +210,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
                ${this.backgroundImageAttribution2_}
              </div>
            </a>
@@ -134,24 +151,10 @@ index 349f1471a2e70..9bd5ec095270c 100644
 -                @wallpaper-search-click="${this.onWallpaperSearchClick_}" show-shadow>
 -            </ntp-customize-buttons>
 -          ` : ''}
-+        ` : ''}
-+        ${!this.isFooterVisible_ && this.boConfig_.showRandomFab ? html`
-+          <button type="button" id="boRandomFab" title="随机切换壁纸"
-+              aria-label="随机切换壁纸" @click="${this.onBrowseokayPickRandomClick_}">
-+            <svg class="bo-inline-icon" width="15" height="15" viewBox="0 0 24 24"
-+                fill="none" stroke="currentColor" stroke-width="2"
-+                stroke-linecap="round" stroke-linejoin="round">
-+              <polyline points="16 3 21 3 21 8"></polyline>
-+              <line x1="4" y1="20" x2="21" y2="3"></line>
-+              <polyline points="21 16 21 21 16 21"></polyline>
-+              <line x1="15" y1="15" x2="21" y2="21"></line>
-+              <line x1="4" y1="4" x2="9" y2="9"></line>
-+            </svg>
-+          </button>
          ` : ''}
          ${this.showThemeAttribution_() ? html`
            <div id="themeAttribution">
-@@ -250,6 +279,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -250,6 +270,83 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
      </div>
    </div>
  </div>
@@ -162,6 +165,74 @@ index 349f1471a2e70..9bd5ec095270c 100644
 +        @click="${this.onBoContextCustomizeClick_}">自定义 Browseokay</button>
 +    <button type="button" class="bo-ctx-item" role="menuitem"
 +        @click="${this.onBoContextRandomClick_}">随机切换壁纸</button>
++  </div>
++` : ''}
++<div id="boBottomActions">
++  ${!this.isFooterVisible_ && this.boConfig_.showRandomFab ? html`
++    <button type="button" id="boRandomFab" class="bo-fab-btn"
++        title="随机切换壁纸" aria-label="随机切换壁纸"
++        @click="${this.onBrowseokayPickRandomClick_}">
++      <svg class="bo-inline-icon" width="15" height="15" viewBox="0 0 24 24"
++          fill="none" stroke="currentColor" stroke-width="2"
++          stroke-linecap="round" stroke-linejoin="round">
++        <polyline points="16 3 21 3 21 8"></polyline>
++        <line x1="4" y1="20" x2="21" y2="3"></line>
++        <polyline points="21 16 21 21 16 21"></polyline>
++        <line x1="15" y1="15" x2="21" y2="21"></line>
++        <line x1="4" y1="4" x2="9" y2="9"></line>
++      </svg>
++    </button>
++  ` : ''}
++  <button type="button" id="boCustomizeFab" class="bo-fab-btn"
++      title="自定义 Browseokay" aria-label="自定义 Browseokay"
++      @click="${this.onBoCustomizeFabClick_}">
++    <svg class="bo-inline-icon" width="15" height="15" viewBox="0 0 24 24"
++        fill="none" stroke="currentColor" stroke-width="1.9"
++        stroke-linecap="round" stroke-linejoin="round">
++      <line x1="4" y1="21" x2="4" y2="14"></line>
++      <line x1="4" y1="10" x2="4" y2="3"></line>
++      <line x1="12" y1="21" x2="12" y2="12"></line>
++      <line x1="12" y1="8" x2="12" y2="3"></line>
++      <line x1="20" y1="21" x2="20" y2="16"></line>
++      <line x1="20" y1="12" x2="20" y2="3"></line>
++      <line x1="2" y1="14" x2="6" y2="14"></line>
++      <line x1="10" y1="8" x2="14" y2="8"></line>
++      <line x1="18" y1="16" x2="22" y2="16"></line>
++    </svg>
++  </button>
++</div>
++${this.boSyncConflictOpen_ ? html`
++  <div id="boSyncConflictBackdrop">
++    <div id="boSyncConflictCard" role="dialog" aria-modal="true"
++        aria-label="同步数据冲突">
++      <div class="bo-sync-modal-head">
++        <div class="bo-sync-modal-title">云端与本地桌面设置不一致</div>
++        <div class="bo-sync-modal-desc">
++          检测到账号云端数据（版本 v${this.boSyncCloudRecord_?.version || 1}，
++          ${this.getCloudSiteCount_()} 个网站）与当前本地桌面（${this.boSites_.length} 个网站）存在差异，请选择同步方式。
++        </div>
++      </div>
++      <div class="bo-sync-modal-actions">
++        <button type="button" class="bo-sync-choice primary"
++            ?disabled="${this.boSyncBusy_}"
++            @click="${this.onBoSyncMergeClick_}">
++          <span class="bo-sync-choice-title">合并本地与云端</span>
++          <span class="bo-sync-choice-sub">保留双方网站并应用最新设置，自动备份原云端节点</span>
++        </button>
++        <button type="button" class="bo-sync-choice"
++            ?disabled="${this.boSyncBusy_}"
++            @click="${this.onBoSyncUseCloudClick_}">
++          <span class="bo-sync-choice-title">以云端为准</span>
++          <span class="bo-sync-choice-sub">使用云端数据覆盖当前本地桌面</span>
++        </button>
++        <button type="button" class="bo-sync-choice"
++            ?disabled="${this.boSyncBusy_}"
++            @click="${this.onBoSyncUseLocalClick_}">
++          <span class="bo-sync-choice-title">以本地为准</span>
++          <span class="bo-sync-choice-sub">上传当前本地设置到云端（云端旧版本将自动备份）</span>
++        </button>
++      </div>
++    </div>
 +  </div>
 +` : ''}
  ${this.showVoiceSearchOverlay_ &&

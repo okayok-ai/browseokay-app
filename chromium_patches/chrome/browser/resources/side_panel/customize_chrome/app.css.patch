@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.css b/chrome/browser/resources/side_panel/customize_chrome/app.css
-index 7d84305c5889b..c02a6215c5242 100644
+index 7d84305c5889b..eee2e6c6cccc0 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.css
 @@ -59,76 +59,253 @@ sp-heading {
@@ -19,11 +19,11 @@ index 7d84305c5889b..c02a6215c5242 100644
 +      color-mix(in srgb, var(--color-sys-outline, #899390) 16%, transparent);
 +  border-radius: 14px;
 +  box-sizing: border-box;
-+  margin: 0 var(--sp-body-padding) 10px;
++  margin: 0 var(--sp-body-padding) 8px;
 +  max-width: calc(
 +      var(--customize-chrome-max-width) - 2 * var(--sp-body-padding));
 +  overflow: hidden;
-+  width: calc(100% - var(--sp-body-padding));
++  width: calc(100% - 2 * var(--sp-body-padding));
 +}
 +
 +.bo-nav-row {

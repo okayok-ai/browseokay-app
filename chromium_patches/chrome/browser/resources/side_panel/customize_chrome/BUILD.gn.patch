@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn b/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn
-index a52a5d4f04e37..67c3005f87523 100644
+index a52a5d4f04e37..e483f5be72db6 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn
 +++ b/chrome/browser/resources/side_panel/customize_chrome/BUILD.gn
-@@ -20,6 +20,15 @@ build_webui("build") {
+@@ -20,6 +20,17 @@ build_webui("build") {
      "app.ts",
      "appearance.html.ts",
      "appearance.ts",
@@ -13,12 +13,14 @@ index a52a5d4f04e37..67c3005f87523 100644
 +    "browseokay_ntp_shared.ts",
 +    "browseokay_site_editor_page.html.ts",
 +    "browseokay_site_editor_page.ts",
++    "browseokay_sync_page.html.ts",
++    "browseokay_sync_page.ts",
 +    "browseokay_wallpaper_page.html.ts",
 +    "browseokay_wallpaper_page.ts",
      "button_label.html.ts",
      "button_label.ts",
      "cards.html.ts",
-@@ -53,6 +62,7 @@ build_webui("build") {
+@@ -53,6 +64,7 @@ build_webui("build") {
    css_files = [
      "app.css",
      "appearance.css",

@@ -13,6 +13,8 @@ import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState} from './browseokay_ntp_shared
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
+export type ElementsSection = 'search' | 'view';
+
 export class BrowseokayElementsPageElement extends CrLitElement {
   static get is() {
     return 'browseokay-elements-page';
@@ -28,12 +30,14 @@ export class BrowseokayElementsPageElement extends CrLitElement {
 
   static override get properties() {
     return {
+      section: {type: String},
       config: {type: Object},
       modulesEnabled: {type: Boolean},
       hasWallpaper: {type: Boolean},
     };
   }
 
+  accessor section: ElementsSection = 'search';
   accessor config: BrowseokayNtpConfig = DEFAULT_BO_CONFIG;
   accessor modulesEnabled: boolean = false;
   accessor hasWallpaper: boolean = false;
@@ -46,13 +50,21 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     this.fire('back-click');
   }
 
+  protected getHeading_(): string {
+    return this.section === 'view' ? '视图' : '搜索框';
+  }
+
   protected rangeStyle_(value: number, min: number, max: number): string {
     const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
     return `--range-pct: ${pct.toFixed(1)}%`;
   }
 
   private savePatch_(patch: Partial<BrowseokayNtpConfig>) {
-    const next = {...this.config, ...patch};
+    const next: BrowseokayNtpConfig = {
+      ...this.config,
+      ...patch,
+      localModifiedAt: Date.now(),
+    };
     this.config = next;
     void saveBrowseokayNtpState({config: next});
   }
@@ -62,8 +74,25 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     this.savePatch_({headerMode: mode});
   }
 
+  protected onDesktopZoomInput_(e: Event) {
+    this.savePatch_(
+        {desktopZoom: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onShowRandomFabChange_(e: Event) {
+    this.savePatch_({showRandomFab: (e.target as CrToggleElement).checked});
+  }
+
   protected onOneGoogleBarChange_(e: Event) {
     this.savePatch_({showOneGoogleBar: (e.target as CrToggleElement).checked});
+  }
+
+  protected onShowPageArrowsChange_(e: Event) {
+    this.savePatch_({showPageArrows: (e.target as CrToggleElement).checked});
+  }
+
+  protected onHideShortcutsChange_(e: Event) {
+    this.savePatch_({showShortcuts: !(e.target as CrToggleElement).checked});
   }
 
   protected onShowCardsChange_(e: Event) {
@@ -74,8 +103,16 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     }
   }
 
-  protected onShowSearchboxChange_(e: Event) {
-    this.savePatch_({showSearchbox: (e.target as CrToggleElement).checked});
+  protected onHideSearchboxChange_(e: Event) {
+    this.savePatch_({showSearchbox: !(e.target as CrToggleElement).checked});
+  }
+
+  protected onKeepSearchTextChange_(e: Event) {
+    this.savePatch_({keepSearchText: (e.target as CrToggleElement).checked});
+  }
+
+  protected onHideSearchButtonsChange_(e: Event) {
+    this.savePatch_({hideSearchButtons: (e.target as CrToggleElement).checked});
   }
 
   protected onSearchSizeInput_(e: Event) {

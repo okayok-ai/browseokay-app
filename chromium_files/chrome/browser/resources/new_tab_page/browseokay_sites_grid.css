@@ -24,8 +24,17 @@
   width: 100%;
 }
 
+.bo-viewport-row {
+  align-items: center;
+  display: flex;
+  position: relative;
+  width: 100%;
+}
+
 .bo-pages-viewport {
+  flex: 1;
   margin: -10px 0 -4px;
+  min-width: 0;
   overflow: hidden;
   padding: 10px 0 4px;
   width: 100%;
@@ -36,6 +45,62 @@
   transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
   width: 100%;
   will-change: transform;
+}
+
+.bo-pages-track[data-animation='bounce'] {
+  transition: transform 460ms cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+
+.bo-pages-track[data-animation='fade'] {
+  transition: none;
+}
+
+.bo-pages-track[data-animation='fade'].fade-active {
+  animation: boPageFade 220ms ease-out;
+}
+
+@keyframes boPageFade {
+  from {
+    opacity: 0.32;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bo-page-arrow {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 50%;
+  color: #1f1f1f;
+  cursor: pointer;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 32px;
+  justify-content: center;
+  opacity: 0.78;
+  padding: 0;
+  transition: opacity 140ms ease, transform 140ms ease, background 140ms ease;
+  width: 32px;
+  z-index: 2;
+}
+
+.bo-page-arrow:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.94);
+  opacity: 1;
+}
+
+.bo-page-arrow:disabled {
+  cursor: default;
+  opacity: 0.24;
+}
+
+:host([is-dark]) .bo-page-arrow,
+:host([has-wallpaper]) .bo-page-arrow {
+  background: rgba(24, 24, 27, 0.56);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -101,11 +166,17 @@
   display: flex;
   height: var(--bo-icon-size, 64px);
   justify-content: center;
+  opacity: var(--bo-icon-opacity, 1);
   overflow: hidden;
-  transition: transform 120ms ease-out,
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
               box-shadow 120ms ease-out,
+              opacity 120ms ease,
               border-radius 120ms ease;
   width: var(--bo-icon-size, 64px);
+}
+
+.bo-sites-stage.no-icon-shadow .bo-icon {
+  box-shadow: none !important;
 }
 
 :host([is-dark]) .bo-icon,
@@ -160,8 +231,12 @@
   transform: scale(1.03);
 }
 
+.bo-sites-stage.has-launch-anim .bo-tile:active .bo-icon {
+  transform: scale(0.92);
+}
+
 .bo-tile:active .bo-icon {
-  transform: scale(0.96);
+  transform: scale(0.98);
 }
 
 .bo-svg-wrap {
@@ -205,13 +280,13 @@
 }
 
 .bo-label {
-  color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
-  font-size: 12px;
+  color: var(--bo-label-color, var(--color-new-tab-page-primary-foreground, #1f1f1f));
+  font-size: var(--bo-label-size, 12px);
   font-weight: 400;
-  line-height: 16px;
+  line-height: var(--bo-label-line-height, 16px);
   margin-top: 9px;
   max-width: 100%;
-  min-height: 16px;
+  min-height: var(--bo-label-line-height, 16px);
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;
@@ -220,8 +295,12 @@
 
 :host([is-dark]) .bo-label,
 :host([has-wallpaper]) .bo-label {
-  color: #fff;
+  color: var(--bo-label-color, #fff);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+
+.bo-sites-stage.no-label-shadow .bo-label {
+  text-shadow: none !important;
 }
 
 .bo-edit-remove {

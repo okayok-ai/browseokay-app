@@ -1,0 +1,19 @@
+diff --git a/chrome/browser/resources/new_tab_page/logo.ts b/chrome/browser/resources/new_tab_page/logo.ts
+index 965b15e755956..fa3a0a1efae26 100644
+--- a/chrome/browser/resources/new_tab_page/logo.ts
++++ b/chrome/browser/resources/new_tab_page/logo.ts
+@@ -112,10 +112,10 @@ export class LogoElement extends LogoElementBase {
+     super();
+ 
+     this.pageHandler_ = browserProxyFactory.getInstance().handler;
+-    this.pageHandler_.getDoodle().then(({doodle}) => {
+-      this.doodle_ = doodle;
+-      this.loaded_ = true;
+-    });
++    // Browseokay: always show the clean static logo instead of seasonal Doodles
++    // or the social doodle share dialog.
++    this.doodle_ = null;
++    this.loaded_ = true;
+   }
+ 
+   override willUpdate(changedProperties: PropertyValues<this>) {

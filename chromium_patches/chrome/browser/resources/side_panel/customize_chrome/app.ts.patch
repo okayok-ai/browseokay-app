@@ -1,19 +1,20 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.ts b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-index 9ec2ca049b633..82f4b2648e064 100644
+index 9ec2ca049b633..1ea8a49a83189 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-@@ -10,6 +10,10 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+@@ -10,6 +10,11 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
  import 'chrome://resources/cr_elements/cr_page_selector/cr_page_selector.js';
  import 'chrome://resources/cr_elements/icons.html.js';
  import './appearance.js';
 +import './browseokay_desktop_page.js';
 +import './browseokay_elements_page.js';
 +import './browseokay_site_editor_page.js';
++import './browseokay_sync_page.js';
 +import './browseokay_wallpaper_page.js';
  import './cards.js';
  import './categories.js';
  import './customize_toolbar/toolbar.js';
-@@ -21,6 +25,9 @@ import './wallpaper_search/wallpaper_search.js';
+@@ -21,6 +26,9 @@ import './wallpaper_search/wallpaper_search.js';
  import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
  import {HelpBubbleMixinLit} from 'chrome://resources/cr_components/help_bubble/help_bubble_mixin_lit.js';
  import {assert, assertNotReached, assertNotReachedCase} from 'chrome://resources/js/assert.js';
@@ -23,12 +24,12 @@ index 9ec2ca049b633..82f4b2648e064 100644
  import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
  import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
-@@ -28,24 +35,23 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+@@ -28,30 +36,34 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import {getCss} from './app.css.js';
  import {getHtml} from './app.html.js';
  import type {AppearanceElement} from './appearance.js';
 +import type {BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySite} from './browseokay_ntp_shared.js';
-+import {clearBrowseokayPendingAction, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayNtpState, getLayoutDims, mergeBoConfig, resetAllBrowseokayNtp, toWebUiImageUrl} from './browseokay_ntp_shared.js';
++import {clearBrowseokayPendingAction, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, getBrowseokayNtpState, getLayoutDims, mergeBoConfig, resetAllBrowseokayNtp, toWebUiImageUrl} from './browseokay_ntp_shared.js';
  import type {CategoriesElement} from './categories.js';
 -import type {BackgroundCollection, BrowserProxy, ManagementNoticeState} from './customize_chrome.mojom-webui.js';
 -import {browserProxyFactory, ChromeWebStoreCategory, ChromeWebStoreCollection, CustomizeChromeSection, NewTabPageType} from './customize_chrome.mojom-webui.js';
@@ -53,11 +54,22 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +  WALLPAPER = 'wallpaper',
 +  DESKTOP = 'desktop',
 +  ELEMENTS = 'elements',
++  SYNC = 'sync',
 +  SITE_EDITOR = 'site-editor',
    CATEGORIES = 'categories',
    THEMES = 'themes',
    TOOLBAR = 'toolbar',
-@@ -83,6 +89,13 @@ export class AppElement extends AppElementBase {
+   WALLPAPER_SEARCH = 'wallpaper-search',
+ }
+ 
++export type DesktopSubSection =
++    'layout' | 'icon' | 'font' | 'animation' | 'open-target';
++export type ElementsSubSection = 'search' | 'view';
++
+ const AppElementBase = HelpBubbleMixinLit(CrLitElement);
+ 
+ export interface AppElement {
+@@ -83,6 +95,16 @@ export class AppElement extends AppElementBase {
        showEditTheme_: {type: Boolean},
        showFooter_: {type: Boolean},
        showFooterForManagedBrowser_: {type: Boolean},
@@ -65,13 +77,16 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +      boState_: {type: Object},
 +      boConfig_: {type: Object},
 +      boSites_: {type: Array},
++      desktopSection_: {type: String},
++      elementsSection_: {type: String},
++      boSignedIn_: {type: Boolean},
 +      editingSiteIndex_: {type: Number},
 +      editingSiteNonce_: {type: Number},
 +      confirmingReset_: {type: Boolean},
      };
    }
  
-@@ -90,8 +103,6 @@ export class AppElement extends AppElementBase {
+@@ -90,8 +112,6 @@ export class AppElement extends AppElementBase {
    protected readonly modulesEnabled_: boolean =
        loadTimeData.getBoolean('modulesEnabled');
    protected accessor selectedCollection_: BackgroundCollection|null = null;
@@ -80,7 +95,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
    private accessor extensionPolicyEnabled_: boolean = false;
    private readonly footerEnabled_: boolean =
        loadTimeData.getBoolean('footerEnabled');
-@@ -100,12 +111,29 @@ export class AppElement extends AppElementBase {
+@@ -100,12 +120,32 @@ export class AppElement extends AppElementBase {
    private accessor newTabPageType_: NewTabPageType =
        NewTabPageType.kFirstPartyWebUI;
    protected accessor showEditTheme_: boolean = true;
@@ -101,6 +116,9 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +  };
 +  protected accessor boConfig_: BrowseokayNtpConfig = DEFAULT_BO_CONFIG;
 +  protected accessor boSites_: BrowseokaySite[] = DEFAULT_BO_SITES;
++  protected accessor desktopSection_: DesktopSubSection = 'layout';
++  protected accessor elementsSection_: ElementsSubSection = 'search';
++  private accessor boSignedIn_: boolean = false;
 +  protected accessor editingSiteIndex_: number = -1;
 +  protected accessor editingSiteNonce_: number = 0;
 +  protected accessor confirmingReset_: boolean = false;
@@ -111,7 +129,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
    private apiProxy_: BrowserProxy = browserProxyFactory.getInstance();
  
    override connectedCallback() {
-@@ -120,32 +148,24 @@ export class AppElement extends AppElementBase {
+@@ -120,32 +160,29 @@ export class AppElement extends AppElementBase {
            this.onSetThemeEditable_.bind(this)),
        this.apiProxy_.callbackRouter.setFooterSettings.addListener(
            this.onSetFooterSettings_.bind(this)),
@@ -129,6 +147,11 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +        (state: BrowseokayNtpState) => this.applyBrowseokayState_(state));
 +    void getBrowseokayNtpState()
 +        .then(state => this.applyBrowseokayState_(state))
++        .catch(() => {});
++    void getBrowseokayAccountStatus()
++        .then(acct => {
++          this.boSignedIn_ = acct?.signedIn ?? false;
++        })
 +        .catch(() => {});
  
 -    // We wait for load because `scrollIntoView` above requires the page to be
@@ -155,7 +178,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
      }, {once: true});
    }
  
-@@ -156,6 +176,10 @@ export class AppElement extends AppElementBase {
+@@ -156,6 +193,10 @@ export class AppElement extends AppElementBase {
        assert(this.apiProxy_.callbackRouter.removeListener(id));
      }
      this.listenerIds_ = [];
@@ -166,7 +189,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
    }
  
    override willUpdate(changedProperties: PropertyValues<this>) {
-@@ -177,31 +201,64 @@ export class AppElement extends AppElementBase {
+@@ -177,31 +218,66 @@ export class AppElement extends AppElementBase {
          ['#appearanceElement', '#editThemeButton']);
    }
  
@@ -231,9 +254,11 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +        this.page_ = CustomizeChromePage.APPEARANCE;
 +        return;
 +      case CustomizeChromeSection.kShortcuts:
++        this.desktopSection_ = 'layout';
 +        this.page_ = CustomizeChromePage.DESKTOP;
 +        return;
 +      case CustomizeChromeSection.kModules:
++        this.elementsSection_ = 'search';
 +        this.page_ = CustomizeChromePage.ELEMENTS;
 +        return;
 +      default:
@@ -249,7 +274,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
    private onAttachedTabStateUpdated_(newTabPageType: NewTabPageType) {
      if (this.newTabPageType_ === newTabPageType) {
        return;
-@@ -209,8 +266,6 @@ export class AppElement extends AppElementBase {
+@@ -209,8 +285,6 @@ export class AppElement extends AppElementBase {
  
      this.newTabPageType_ = newTabPageType;
  
@@ -258,7 +283,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
      if (!this.isSourceTabFirstPartyNtp_() &&
          !this.pageSupportedOnNonFirstPartyNtps()) {
        this.page_ = CustomizeChromePage.OVERVIEW;
-@@ -224,14 +279,10 @@ export class AppElement extends AppElementBase {
+@@ -224,14 +298,10 @@ export class AppElement extends AppElementBase {
    private onSetFooterSettings_(
        _: boolean, extensionPolicyEnabled: boolean,
        managementNoticeState: ManagementNoticeState) {
@@ -273,12 +298,19 @@ index 9ec2ca049b633..82f4b2648e064 100644
    private computeShowFooter_(): boolean {
      return this.footerEnabled_ &&
          ((this.extensionPolicyEnabled_ &&
-@@ -245,18 +296,28 @@ export class AppElement extends AppElementBase {
+@@ -245,18 +315,35 @@ export class AppElement extends AppElementBase {
  
    protected async onBackClick_() {
      switch (this.page_) {
 +      case CustomizeChromePage.WALLPAPER:
 +        (this.shadowRoot.querySelector('#wallpaperPage') as
++             {resetSubView?: () => void} | null)
++            ?.resetSubView?.();
++        this.page_ = CustomizeChromePage.OVERVIEW;
++        await this.updateComplete;
++        break;
++      case CustomizeChromePage.SYNC:
++        (this.shadowRoot.querySelector('#syncPage') as
 +             {resetSubView?: () => void} | null)
 +            ?.resetSubView?.();
 +        this.page_ = CustomizeChromePage.OVERVIEW;
@@ -304,7 +336,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
          break;
        case CustomizeChromePage.OVERVIEW:
          assertNotReached();
-@@ -265,6 +326,125 @@ export class AppElement extends AppElementBase {
+@@ -265,6 +352,168 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -318,14 +350,25 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +    this.page_ = CustomizeChromePage.WALLPAPER;
 +  }
 +
-+  protected onDesktopClick_() {
++  protected onDesktopSectionClick_(e: Event) {
 +    this.confirmingReset_ = false;
++    const sec = (e.currentTarget as HTMLElement).dataset['section'] as
++        DesktopSubSection;
++    this.desktopSection_ = sec || 'layout';
 +    this.page_ = CustomizeChromePage.DESKTOP;
 +  }
 +
-+  protected onElementsClick_() {
++  protected onElementsSectionClick_(e: Event) {
 +    this.confirmingReset_ = false;
++    const sec = (e.currentTarget as HTMLElement).dataset['section'] as
++        ElementsSubSection;
++    this.elementsSection_ = sec || 'search';
 +    this.page_ = CustomizeChromePage.ELEMENTS;
++  }
++
++  protected onSyncClick_() {
++    this.confirmingReset_ = false;
++    this.page_ = CustomizeChromePage.SYNC;
 +  }
 +
 +  protected onAppearanceBackButtonClick_() {
@@ -407,30 +450,62 @@ index 9ec2ca049b633..82f4b2648e064 100644
 +    return u ? `background-image: url("${u}")` : '';
 +  }
 +
-+  protected getDesktopSummary_(): string {
-+    if (!this.boConfig_.showShortcuts) {
-+      return '已隐藏';
-+    }
++  protected getLayoutSummary_(): string {
 +    const dims = getLayoutDims(this.boConfig_);
-+    const styleMap = {original: '原色', dark: '深色', tinted: '主题色'};
-+    const shape = this.boConfig_.iconRadius >= 40
-+        ? '圆形'
-+        : (this.boConfig_.iconRadius >= 20 ? '圆角' : '方形');
-+    return `${dims.rows}×${dims.cols} · ${styleMap[this.boConfig_.iconStyle] || '原色'} · ${shape}`;
++    return this.boConfig_.layoutId === 'custom'
++        ? `自定义 (${dims.rows}×${dims.cols})`
++        : `${dims.rows}×${dims.cols}`;
 +  }
 +
-+  protected getElementsSummary_(): string {
++  protected getIconSummary_(): string {
++    const styleMap = {original: '原色', dark: '深色', tinted: '主题色'};
++    return `${styleMap[this.boConfig_.iconStyle] || '原色'} · ${this.boConfig_.iconSize}px`;
++  }
++
++  protected getFontSummary_(): string {
++    if (this.boConfig_.hideIconLabel) {
++      return '已隐藏名称';
++    }
++    return `${this.boConfig_.labelSize || 12}px · ${this.boConfig_.labelShadow ? '阴影' : '常规'}`;
++  }
++
++  protected getSearchSummary_(): string {
++    return this.boConfig_.showSearchbox ? '显示搜索框' : '已隐藏';
++  }
++
++  protected getViewSummary_(): string {
 +    const hdr = this.boConfig_.headerMode === 'clock'
 +        ? '时钟'
 +        : (this.boConfig_.headerMode === 'hidden' ? '无标题' : 'Google');
-+    const sb = this.boConfig_.showSearchbox ? '显示搜索框' : '隐藏搜索框';
-+    return `${hdr} · ${sb}`;
++    return `${hdr} · ${this.boConfig_.desktopZoom || 100}%`;
++  }
++
++  protected getAnimationSummary_(): string {
++    const map = {slide: '默认', bounce: '回弹', fade: '淡入'};
++    return map[this.boConfig_.pageAnimation || 'slide'] || '默认';
++  }
++
++  protected getOpenTargetSummary_(): string {
++    if (this.boConfig_.openSiteNewTab && this.boConfig_.openSearchNewTab) {
++      return '均在新标签页打开';
++    }
++    if (this.boConfig_.openSiteNewTab || this.boConfig_.openSearchNewTab) {
++      return '部分新标签页打开';
++    }
++    return '当前标签页';
++  }
++
++  protected getSyncSummary_(): string {
++    if (!this.boSignedIn_) {
++      return '未登录';
++    }
++    return this.boConfig_.cloudSyncEnabled ? '云端同步中' : '仅本地';
 +  }
 +
    protected async onEditThemeClick_() {
      this.page_ = CustomizeChromePage.CATEGORIES;
      await this.updateComplete;
-@@ -284,7 +464,6 @@ export class AppElement extends AppElementBase {
+@@ -284,7 +533,6 @@ export class AppElement extends AppElementBase {
    protected async onLocalImageUpload_() {
      this.page_ = CustomizeChromePage.OVERVIEW;
      await this.updateComplete;
@@ -438,7 +513,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
    }
  
    protected onWallpaperSearchClick_() {
-@@ -299,32 +478,6 @@ export class AppElement extends AppElementBase {
+@@ -299,32 +547,6 @@ export class AppElement extends AppElementBase {
      page.focusOnBackButton();
    }
  
@@ -471,7 +546,7 @@ index 9ec2ca049b633..82f4b2648e064 100644
    protected onToolbarCustomizationButtonClick_() {
      this.openToolbarCustomizationPage();
      chrome.metricsPrivate.recordUserAction(
-@@ -340,7 +493,8 @@ export class AppElement extends AppElementBase {
+@@ -340,7 +562,8 @@ export class AppElement extends AppElementBase {
    }
  
    private pageSupportedOnNonFirstPartyNtps() {

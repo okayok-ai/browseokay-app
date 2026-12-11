@@ -15,6 +15,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
+#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
@@ -39,9 +40,28 @@ namespace {
 
 constexpr char kWallpapersBaseUrl[] =
     "https://api.browseokay.okayok.ai/v1/wallpapers";
+constexpr char kNtpCloudBaseUrl[] = "https://api.browseokay.okayok.ai/v1/ntp";
 constexpr size_t kMaxWallpaperResponseBytes = 512 * 1024;
+constexpr size_t kMaxCloudResponseBytes = 1024 * 1024;
 constexpr size_t kMaxSiteMetaResponseBytes = 64 * 1024;
 constexpr base::TimeDelta kCollectionsCacheTtl = base::Minutes(10);
+
+constexpr net::NetworkTrafficAnnotationTag kNtpCloudSyncTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_ntp_cloud_sync", R"(
+      semantics {
+        sender: "Browseokay New Tab Page"
+        description:
+          "Synchronizes Browseokay New Tab Page layout and wallpaper preferences "
+          "and backup snapshots with the authenticated user's cloud account."
+        trigger: "User signs in or modifies New Tab Page settings with sync enabled."
+        data: "New Tab Page layout config, site shortcuts JSON, and Bearer token."
+        destination: OTHER
+        destination_other: "api.browseokay.okayok.ai"
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Controlled via '与其他设备保持同步' in Browseokay Customize panel."
+      })");
 
 constexpr net::NetworkTrafficAnnotationTag kWallpapersTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("browseokay_ntp_wallpapers", R"(
@@ -185,6 +205,34 @@ void BrowseokayNtpHandler::RegisterMessages() {
   web_ui()->RegisterMessageCallback(
       "browseokayNtpFetchSiteTitle",
       base::BindRepeating(&BrowseokayNtpHandler::HandleFetchSiteTitle,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpGetAccountStatus",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleGetAccountStatus,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpStartSignIn",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleStartSignIn,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpCloudFetch",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleCloudFetch,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpCloudPush",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleCloudPush,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpListSnapshots",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleListSnapshots,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpCreateSnapshot",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleCreateSnapshot,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpRestoreSnapshot",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleRestoreSnapshot,
                           base::Unretained(this)));
 }
 
@@ -814,6 +862,267 @@ void BrowseokayNtpHandler::OnWallpaperJsonFetched(
     CollectionsCache& cache = GetCollectionsCache();
     cache.data = parsed->Clone();
     cache.fetched_at = base::TimeTicks::Now();
+  }
+
+  res.Set("ok", true);
+  res.Set("data", std::move(*parsed));
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleGetAccountStatus(
+    const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  Profile* profile = Profile::FromWebUI(web_ui());
+  auto* svc = browseokay::BrowseokayAccountService::GetInstance();
+  base::DictValue res = svc->GetState(profile).ToDict();
+  res.Set("ok", true);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleStartSignIn(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  Profile* profile = Profile::FromWebUI(web_ui());
+  browseokay::BrowseokayAccountService::GetInstance()->StartSignIn(profile);
+  base::DictValue res;
+  res.Set("ok", true);
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleCloudFetch(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  StartCloudRequest(args[0].GetString(), "GET", "/state", std::nullopt);
+}
+
+void BrowseokayNtpHandler::HandleCloudPush(const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_dict()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  base::DictValue body;
+  body.Set("payload", args[1].GetDict().Clone());
+  double base_version = args.size() >= 3
+                            ? args[2].GetIfDouble().value_or(0.0)
+                            : 0.0;
+  body.Set("base_version", static_cast<int>(base_version));
+  body.Set("force", args.size() >= 4 && args[3].is_bool() && args[3].GetBool());
+  body.Set("auto_backup_before_overwrite",
+           args.size() >= 5 && args[4].is_bool() && args[4].GetBool());
+
+  std::string serialized;
+  if (!base::JSONWriter::Write(body, &serialized)) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "云同步数据序列化失败");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+  StartCloudRequest(callback_id, "PUT", "/state", std::move(serialized));
+}
+
+void BrowseokayNtpHandler::HandleListSnapshots(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  StartCloudRequest(args[0].GetString(), "GET", "/snapshots", std::nullopt);
+}
+
+void BrowseokayNtpHandler::HandleCreateSnapshot(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  base::DictValue body;
+  std::string kind =
+      args.size() >= 2 && args[1].is_string() ? args[1].GetString() : "manual";
+  if (kind != "manual" && kind != "auto") {
+    kind = "manual";
+  }
+  body.Set("kind", kind);
+  if (args.size() >= 3 && args[2].is_string()) {
+    body.Set("label", args[2].GetString());
+  }
+  if (args.size() >= 4 && args[3].is_dict()) {
+    body.Set("payload", args[3].GetDict().Clone());
+  }
+  std::string serialized;
+  if (!base::JSONWriter::Write(body, &serialized)) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "快照序列化失败");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+  StartCloudRequest(callback_id, "POST", "/snapshots", std::move(serialized));
+}
+
+void BrowseokayNtpHandler::HandleRestoreSnapshot(const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const std::string snapshot_id =
+      base::EscapePath(args[1].GetString());
+  if (snapshot_id.empty()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "无效的备份节点");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+  StartCloudRequest(callback_id, "POST",
+                    base::StrCat({"/snapshots/", snapshot_id, "/restore"}),
+                    std::string("{}"));
+}
+
+void BrowseokayNtpHandler::StartCloudRequest(
+    const std::string& callback_id,
+    const std::string& method,
+    const std::string& path,
+    std::optional<std::string> body_json) {
+  Profile* profile = Profile::FromWebUI(web_ui());
+  auto* svc = browseokay::BrowseokayAccountService::GetInstance();
+  if (!profile || !svc->IsSignedIn(profile)) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("status", 401);
+    res.Set("error", "请先登录 Browseokay 账号");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+  svc->GetBearerToken(
+      profile,
+      base::BindOnce(&BrowseokayNtpHandler::OnCloudTokenReady,
+                     weak_factory_.GetWeakPtr(), callback_id, method, path,
+                     std::move(body_json)));
+}
+
+void BrowseokayNtpHandler::OnCloudTokenReady(
+    std::string callback_id,
+    std::string method,
+    std::string path,
+    std::optional<std::string> body_json,
+    std::string token) {
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+  if (token.empty()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("status", 401);
+    res.Set("error", "账号登录凭证已过期，请重新登录");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  Profile* profile = Profile::FromWebUI(web_ui());
+  auto factory = profile ? profile->GetDefaultStoragePartition()
+                               ->GetURLLoaderFactoryForBrowserProcess()
+                         : nullptr;
+  if (!factory) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "网络服务不可用");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  auto req = std::make_unique<network::ResourceRequest>();
+  req->url = GURL(base::StrCat({kNtpCloudBaseUrl, path}));
+  req->method = method;
+  req->credentials_mode = network::mojom::CredentialsMode::kOmit;
+  req->headers.SetHeader("Authorization", base::StrCat({"Bearer ", token}));
+  req->headers.SetHeader("Accept", "application/json");
+
+  auto loader = network::SimpleURLLoader::Create(std::move(req),
+                                                 kNtpCloudSyncTrafficAnnotation);
+  if (body_json.has_value()) {
+    loader->AttachStringForUpload(*body_json, "application/json");
+  }
+  loader->SetAllowHttpErrorResults(true);
+  loader->SetTimeoutDuration(base::Seconds(12));
+
+  network::SimpleURLLoader* raw_loader = loader.get();
+  active_loaders_[callback_id] = std::move(loader);
+  raw_loader->DownloadToString(
+      factory.get(),
+      base::BindOnce(&BrowseokayNtpHandler::OnCloudJsonFetched,
+                     weak_factory_.GetWeakPtr(), callback_id),
+      kMaxCloudResponseBytes);
+}
+
+void BrowseokayNtpHandler::OnCloudJsonFetched(
+    std::string callback_id,
+    std::optional<std::string> response_body) {
+  auto it = active_loaders_.find(callback_id);
+  std::unique_ptr<network::SimpleURLLoader> loader;
+  if (it != active_loaders_.end()) {
+    loader = std::move(it->second);
+    active_loaders_.erase(it);
+  }
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+
+  int status_code = 0;
+  if (loader && loader->ResponseInfo() && loader->ResponseInfo()->headers) {
+    status_code = loader->ResponseInfo()->headers->response_code();
+  }
+
+  base::DictValue res;
+  res.Set("status", status_code);
+
+  if (!response_body.has_value()) {
+    res.Set("ok", false);
+    res.Set("error", loader ? net::ErrorToShortString(loader->NetError())
+                            : "云同步请求失败");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  auto parsed =
+      base::JSONReader::ReadDict(*response_body, base::JSON_PARSE_RFC);
+  if (!parsed.has_value()) {
+    res.Set("ok", false);
+    res.Set("error", "云同步响应格式无效");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  if (status_code == 409) {
+    res.Set("ok", false);
+    res.Set("conflict", true);
+    if (const base::DictValue* current = parsed->FindDict("current")) {
+      res.Set("current", current->Clone());
+    }
+    res.Set("error", "version_conflict");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  if (status_code < 200 || status_code >= 300) {
+    const std::string* err_msg = parsed->FindString("message");
+    if (!err_msg) {
+      err_msg = parsed->FindString("error");
+    }
+    res.Set("ok", false);
+    res.Set("error", err_msg ? *err_msg : "云同步服务返回错误");
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
   }
 
   res.Set("ok", true);

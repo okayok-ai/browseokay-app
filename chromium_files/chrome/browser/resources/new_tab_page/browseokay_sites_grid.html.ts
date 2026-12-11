@@ -6,9 +6,24 @@ import type {BrowseokaySitesGridElement} from './browseokay_sites_grid.js';
 
 export function getHtml(this: BrowseokaySitesGridElement) {
   return html`<!--_html_template_start_-->
-<div class="bo-sites-stage">
-  <div class="bo-pages-viewport">
-    <div class="bo-pages-track" style="${this.getTrackStyle_()}">
+<div class="bo-sites-stage ${this.config.iconShadow === false ? 'no-icon-shadow' : ''} ${this.config.iconLaunchAnim !== false ? 'has-launch-anim' : ''} ${this.config.labelShadow === false ? 'no-label-shadow' : ''}"
+    style="${this.getHostStyle_()}">
+  <div class="bo-viewport-row">
+    ${this.config.showPageArrows && this.getGridInfo_().totalPages > 1 ? html`
+      <button type="button" class="bo-page-arrow prev" aria-label="上一页"
+          ?disabled="${this.getGridInfo_().safePage <= 0}"
+          @click="${this.onPrevPageClick_}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+    ` : ''}
+    <div class="bo-pages-viewport">
+      <div class="bo-pages-track ${this.fadeTrigger_ ? 'fade-active' : ''}"
+          data-animation="${this.config.pageAnimation || 'slide'}"
+          style="${this.getTrackStyle_()}">
       ${this.getRenderedPages_().map(page => html`
         <div class="bo-page-slide"
             aria-hidden="${page.pageIndex !== this.getGridInfo_().safePage ? 'true' : 'false'}">
@@ -92,7 +107,19 @@ export function getHtml(this: BrowseokaySitesGridElement) {
           </div>
         </div>
       `)}
+      </div>
     </div>
+    ${this.config.showPageArrows && this.getGridInfo_().totalPages > 1 ? html`
+      <button type="button" class="bo-page-arrow next" aria-label="下一页"
+          ?disabled="${this.getGridInfo_().safePage >= this.getGridInfo_().totalPages - 1}"
+          @click="${this.onNextPageClick_}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+    ` : ''}
   </div>
 
   ${this.getGridInfo_().totalPages > 1 ? html`

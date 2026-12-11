@@ -45,10 +45,29 @@ class BrowseokayNtpHandler : public content::WebUIMessageHandler {
   void HandleOpenCustomize(const base::ListValue& args);
   void HandleClearPendingAction(const base::ListValue& args);
   void HandleFetchSiteTitle(const base::ListValue& args);
+  void HandleGetAccountStatus(const base::ListValue& args);
+  void HandleStartSignIn(const base::ListValue& args);
+  void HandleCloudFetch(const base::ListValue& args);
+  void HandleCloudPush(const base::ListValue& args);
+  void HandleListSnapshots(const base::ListValue& args);
+  void HandleCreateSnapshot(const base::ListValue& args);
+  void HandleRestoreSnapshot(const base::ListValue& args);
 
   base::DictValue BuildStateDict();
   void OnNtpPrefChanged();
   void NotifyStateChanged();
+
+  void StartCloudRequest(const std::string& callback_id,
+                         const std::string& method,
+                         const std::string& path,
+                         std::optional<std::string> body_json);
+  void OnCloudTokenReady(std::string callback_id,
+                         std::string method,
+                         std::string path,
+                         std::optional<std::string> body_json,
+                         std::string token);
+  void OnCloudJsonFetched(std::string callback_id,
+                          std::optional<std::string> response_body);
 
   void FetchWallpaperJson(const std::string& callback_id,
                           const std::string& url,

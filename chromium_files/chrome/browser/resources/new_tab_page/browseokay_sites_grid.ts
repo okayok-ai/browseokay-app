@@ -52,6 +52,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       draggingIndex_: {type: Number},
       dragOverIndex_: {type: Number},
       failedUrls_: {type: Array},
+      fadeTrigger_: {type: Boolean},
     };
   }
 
@@ -66,6 +67,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   protected accessor draggingIndex_: number = -1;
   protected accessor dragOverIndex_: number = -1;
   private accessor failedUrls_: string[] = [];
+  protected accessor fadeTrigger_: boolean = false;
 
   private wheelAccum_: number = 0;
   private wheelLastTs_: number = 0;
@@ -134,6 +136,25 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     return `transform: translate3d(-${info.safePage * 100}%, 0, 0);`;
   }
 
+  protected getHostStyle_(): string {
+    const iconOpacity = Math.min(100, Math.max(30, this.config.iconOpacity ?? 100)) / 100;
+    const labelSize = Math.min(20, Math.max(10, this.config.labelSize || 12));
+    const dims = getLayoutDims(this.config);
+    const iconSize = this.config.iconSize || 64;
+    const cellTarget = Math.max(132, iconSize + 72);
+    const gridWidth = Math.min(1140, dims.cols * cellTarget);
+    const parts = [
+      `--bo-grid-width: ${gridWidth}px`,
+      `--bo-icon-opacity: ${iconOpacity.toFixed(2)}`,
+      `--bo-label-size: ${labelSize}px`,
+      `--bo-label-line-height: ${labelSize + 4}px`,
+    ];
+    if (this.config.labelColor) {
+      parts.push(`--bo-label-color: ${this.config.labelColor}`);
+    }
+    return parts.join('; ');
+  }
+
   protected getPageIndices_(): number[] {
     const info = this.getGridInfo_();
     return Array.from({length: info.totalPages}, (_, i) => i);
@@ -142,9 +163,11 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   protected getGridStyle_(): string {
     const dims = getLayoutDims(this.config);
     const iconSize = this.config.iconSize || 64;
+    const labelSize = Math.min(20, Math.max(10, this.config.labelSize || 12));
     const cellTarget = Math.max(132, iconSize + 72);
     const gridMaxWidth = Math.min(1140, dims.cols * cellTarget);
-    const rowHeight = iconSize + (this.config.hideIconLabel ? 10 : 35);
+    const rowHeight =
+        iconSize + (this.config.hideIconLabel ? 10 : 19 + labelSize + 4);
     const gapY = 28;
     const gridHeight = dims.rows * rowHeight + Math.max(0, dims.rows - 1) * gapY;
     const gapX = 'clamp(16px, 2.4vw, 40px)';
@@ -308,8 +331,33 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   }
 
   protected onPageDotClick_(e: Event) {
-    this.currentPage_ =
-        Number((e.currentTarget as HTMLElement).dataset['page']) || 0;
+    const target = Number((e.currentTarget as HTMLElement).dataset['page']) || 0;
+    this.setPage_(target);
+  }
+
+  protected onPrevPageClick_() {
+    const info = this.getGridInfo_();
+    this.setPage_(Math.max(0, info.safePage - 1));
+  }
+
+  protected onNextPageClick_() {
+    const info = this.getGridInfo_();
+    this.setPage_(Math.min(info.totalPages - 1, info.safePage + 1));
+  }
+
+  private setPage_(nextPage: number) {
+    if (nextPage === this.currentPage_) {
+      return;
+    }
+    if (this.config.pageAnimation === 'fade') {
+      this.fadeTrigger_ = false;
+      requestAnimationFrame(() => {
+        this.currentPage_ = nextPage;
+        this.fadeTrigger_ = true;
+      });
+    } else {
+      this.currentPage_ = nextPage;
+    }
   }
 
   handleWheelNavigation(e: WheelEvent): boolean {
@@ -342,7 +390,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       const nextPage =
           Math.min(info.totalPages - 1, Math.max(0, info.safePage + dir));
       if (nextPage !== info.safePage) {
-        this.currentPage_ = nextPage;
+        this.setPage_(nextPage);
       }
     }
     return true;

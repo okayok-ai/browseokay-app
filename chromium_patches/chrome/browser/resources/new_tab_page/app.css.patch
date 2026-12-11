@@ -1,11 +1,13 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index 60b3e6366a6dc..f3703db9bae8e 100644
+index 60b3e6366a6dc..ed32dadee2f2c 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
-@@ -293,9 +293,175 @@ ntp-searchbox[shown] {
+@@ -293,9 +293,306 @@ ntp-searchbox[shown] {
  }
  
  #customizeButtons {
+-  bottom: var(--ntp-bottom-controls-inset_);
+-  inset-inline-end: var(--ntp-bottom-controls-inset_);
 +  position: static;
 +}
 +
@@ -13,7 +15,7 @@ index 60b3e6366a6dc..f3703db9bae8e 100644
 +  inset: 0;
 +  overflow: hidden;
 +  pointer-events: none;
-+  position: fixed;
+   position: fixed;
 +  z-index: 0;
 +}
 +
@@ -102,39 +104,170 @@ index 60b3e6366a6dc..f3703db9bae8e 100644
 +  --most-visited-text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
 +}
 +
-+#boRandomFab {
++#boBottomActions {
 +  align-items: center;
-+  backdrop-filter: blur(16px);
-+  -webkit-backdrop-filter: blur(16px);
-+  background: rgba(255, 255, 255, 0.78);
-+  border: 1px solid rgba(15, 23, 42, 0.12);
-+  border-radius: 50%;
-   bottom: var(--ntp-bottom-controls-inset_);
-+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-+  color: #1f1f1f;
-+  cursor: pointer;
-+  display: inline-flex;
-+  height: 32px;
-   inset-inline-end: var(--ntp-bottom-controls-inset_);
-+  justify-content: center;
-+  opacity: 0.78;
-+  padding: 0;
++  bottom: var(--ntp-bottom-controls-inset_, 18px);
++  display: flex;
++  gap: 8px;
++  inset-inline-end: var(--ntp-bottom-controls-inset_, 18px);
 +  position: fixed;
-+  transition: opacity 140ms ease, transform 140ms ease, background 140ms ease;
-+  width: 32px;
 +  z-index: 6;
 +}
 +
-+#boRandomFab:hover {
-+  background: rgba(255, 255, 255, 0.96);
++.bo-fab-btn {
++  align-items: center;
++  backdrop-filter: blur(16px);
++  -webkit-backdrop-filter: blur(16px);
++  background: rgba(255, 255, 255, 0.84);
++  border: 1px solid rgba(15, 23, 42, 0.1);
++  border-radius: 50%;
++  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
++  color: #1f1f1f;
++  cursor: pointer;
++  display: inline-flex;
++  height: 34px;
++  justify-content: center;
++  opacity: 0.84;
++  padding: 0;
++  transition: opacity 140ms ease, transform 140ms ease, background 140ms ease;
++  width: 34px;
++}
++
++.bo-fab-btn:hover {
++  background: rgba(255, 255, 255, 0.98);
 +  opacity: 1;
 +  transform: translateY(-1px);
 +}
 +
-+:host([browseokay-wallpaper-dark]) #boRandomFab {
-+  background: rgba(24, 24, 27, 0.66);
++:host([browseokay-wallpaper-dark]) .bo-fab-btn {
++  background: rgba(24, 24, 27, 0.68);
 +  border-color: rgba(255, 255, 255, 0.18);
 +  color: #f8fafc;
++}
++
++:host([browseokay-wallpaper-dark]) .bo-fab-btn:hover {
++  background: rgba(24, 24, 27, 0.86);
++}
++
++#boSyncConflictBackdrop {
++  align-items: center;
++  backdrop-filter: blur(8px);
++  -webkit-backdrop-filter: blur(8px);
++  background: rgba(15, 23, 42, 0.36);
++  display: flex;
++  inset: 0;
++  justify-content: center;
++  padding: 20px;
++  position: fixed;
++  z-index: 80;
++}
++
++#boSyncConflictCard {
++  background: #fff;
++  border: 1px solid rgba(15, 23, 42, 0.08);
++  border-radius: 16px;
++  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
++  box-sizing: border-box;
++  color: #18181b;
++  max-width: 420px;
++  padding: 22px;
++  width: 100%;
++}
++
++.bo-sync-modal-head {
++  margin-bottom: 16px;
++}
++
++.bo-sync-modal-title {
++  font-size: 16px;
++  font-weight: 600;
++  line-height: 22px;
++}
++
++.bo-sync-modal-desc {
++  color: #52525b;
++  font-size: 13px;
++  line-height: 19px;
++  margin-top: 6px;
++}
++
++.bo-sync-modal-actions {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.bo-sync-choice {
++  align-items: flex-start;
++  background: #f4f4f5;
++  border: 1px solid rgba(24, 24, 27, 0.08);
++  border-radius: 12px;
++  color: #18181b;
++  cursor: pointer;
++  display: flex;
++  flex-direction: column;
++  font-family: inherit;
++  gap: 2px;
++  padding: 11px 14px;
++  text-align: left;
++  transition: background 120ms ease, border-color 120ms ease;
++  width: 100%;
++}
++
++.bo-sync-choice:hover:not(:disabled) {
++  background: #e4e4e7;
++}
++
++.bo-sync-choice.primary {
++  background: #18181b;
++  border-color: #18181b;
++  color: #fff;
++}
++
++.bo-sync-choice.primary:hover:not(:disabled) {
++  background: #27272a;
++}
++
++.bo-sync-choice-title {
++  font-size: 13px;
++  font-weight: 600;
++}
++
++.bo-sync-choice-sub {
++  font-size: 11.5px;
++  opacity: 0.78;
++}
++
++@media (prefers-color-scheme: dark) {
++  #boSyncConflictCard {
++    background: #1f1f23;
++    border-color: rgba(255, 255, 255, 0.1);
++    color: #f4f4f5;
++  }
++
++  .bo-sync-modal-desc {
++    color: #a1a1aa;
++  }
++
++  .bo-sync-choice {
++    background: #2c2c32;
++    border-color: rgba(255, 255, 255, 0.08);
++    color: #f4f4f5;
++  }
++
++  .bo-sync-choice:hover:not(:disabled) {
++    background: #3a3a42;
++  }
++
++  .bo-sync-choice.primary {
++    background: #f4f4f5;
++    border-color: #f4f4f5;
++    color: #18181b;
++  }
++
++  .bo-sync-choice.primary:hover:not(:disabled) {
++    background: #e4e4e7;
++  }
 +}
 +
 +#boContextMenu {
@@ -146,7 +279,7 @@ index 60b3e6366a6dc..f3703db9bae8e 100644
 +  flex-direction: column;
 +  min-width: 152px;
 +  padding: 5px;
-   position: fixed;
++  position: fixed;
 +  z-index: 50;
 +}
 +
@@ -178,7 +311,7 @@ index 60b3e6366a6dc..f3703db9bae8e 100644
  }
  
  #contentBottomSpacer {
-@@ -627,6 +793,6 @@ ntp-lens-upload-dialog {
+@@ -627,6 +924,6 @@ ntp-lens-upload-dialog {
    z-index: 1;
  }
  
