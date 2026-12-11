@@ -24,7 +24,37 @@
   width: 100%;
 }
 
+.bo-pages-viewport {
+  margin: -10px 0 -4px;
+  overflow: hidden;
+  padding: 10px 0 4px;
+  width: 100%;
+}
+
+.bo-pages-track {
+  display: flex;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  width: 100%;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bo-pages-track {
+    transition: none;
+  }
+}
+
+.bo-page-slide {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 100%;
+  justify-content: center;
+  padding: 0 12px;
+  width: 100%;
+}
+
 .bo-sites-grid {
+  align-content: start;
   align-items: start;
   display: grid;
   justify-items: center;
@@ -178,8 +208,10 @@
   color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
   font-size: 12px;
   font-weight: 400;
+  line-height: 16px;
   margin-top: 9px;
   max-width: 100%;
+  min-height: 16px;
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;

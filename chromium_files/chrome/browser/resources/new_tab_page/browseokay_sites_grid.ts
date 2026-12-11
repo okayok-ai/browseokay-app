@@ -18,6 +18,13 @@ export interface RenderedSiteCell {
   customIconSrc: string;
   glyph: string;
   showFavicon: boolean;
+  isActivePage: boolean;
+}
+
+export interface RenderedPage {
+  pageIndex: number;
+  cells: RenderedSiteCell[];
+  showAddTile: boolean;
 }
 
 export class BrowseokaySitesGridElement extends CrLitElement {
@@ -75,40 +82,56 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     const totalSlots = this.sites.length + 1;
     const totalPages = Math.max(1, Math.ceil(totalSlots / pageSize));
     const safePage = Math.min(this.currentPage_, totalPages - 1);
-    const start = safePage * pageSize;
-    const end = start + pageSize;
-    const visibleSites =
-        this.sites.slice(start, Math.min(end, this.sites.length));
-    const showAddTile = end > this.sites.length;
     return {
       rows: dims.rows,
       cols: dims.cols,
-      start,
       safePage,
       totalPages,
-      visibleSites,
-      showAddTile,
     };
   }
 
-  protected getRenderedCells_(): RenderedSiteCell[] {
+  protected getRenderedPages_(): RenderedPage[] {
+    const dims = getLayoutDims(this.config);
+    const pageSize = dims.rows * dims.cols;
+    const totalSlots = this.sites.length + 1;
+    const totalPages = Math.max(1, Math.ceil(totalSlots / pageSize));
+    const safePage = Math.min(this.currentPage_, totalPages - 1);
+    const pages: RenderedPage[] = [];
+
+    for (let pageIndex = 0; pageIndex < totalPages; pageIndex++) {
+      const start = pageIndex * pageSize;
+      const end = Math.min(start + pageSize, this.sites.length);
+      const isActivePage = pageIndex === safePage;
+      const cells: RenderedSiteCell[] =
+          this.sites.slice(start, end).map((site, localIdx) => {
+            const globalIdx = start + localIdx;
+            const box = this.getIconBoxInfo_(site);
+            return {
+              globalIdx,
+              site,
+              mode: box.mode,
+              preset: box.preset,
+              extraClass: box.extraClass,
+              inlineStyle: box.inlineStyle,
+              favUrl: favicon2Url(site.url),
+              customIconSrc: toWebUiImageUrl(site.customIconUrl),
+              glyph: getSiteGlyphText(site),
+              showFavicon: !this.failedUrls_.includes(site.url),
+              isActivePage,
+            };
+          });
+      pages.push({
+        pageIndex,
+        cells,
+        showAddTile: pageIndex === totalPages - 1,
+      });
+    }
+    return pages;
+  }
+
+  protected getTrackStyle_(): string {
     const info = this.getGridInfo_();
-    return info.visibleSites.map((site, localIdx) => {
-      const globalIdx = info.start + localIdx;
-      const box = this.getIconBoxInfo_(site);
-      return {
-        globalIdx,
-        site,
-        mode: box.mode,
-        preset: box.preset,
-        extraClass: box.extraClass,
-        inlineStyle: box.inlineStyle,
-        favUrl: favicon2Url(site.url),
-        customIconSrc: toWebUiImageUrl(site.customIconUrl),
-        glyph: getSiteGlyphText(site),
-        showFavicon: !this.failedUrls_.includes(site.url),
-      };
-    });
+    return `transform: translate3d(-${info.safePage * 100}%, 0, 0);`;
   }
 
   protected getPageIndices_(): number[] {
@@ -121,15 +144,19 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     const iconSize = this.config.iconSize || 64;
     const cellTarget = Math.max(132, iconSize + 72);
     const gridMaxWidth = Math.min(1140, dims.cols * cellTarget);
-    const gapY = '28px';
+    const rowHeight = iconSize + (this.config.hideIconLabel ? 10 : 35);
+    const gapY = 28;
+    const gridHeight = dims.rows * rowHeight + Math.max(0, dims.rows - 1) * gapY;
     const gapX = 'clamp(16px, 2.4vw, 40px)';
     return [
       `grid-template-columns: repeat(${dims.cols}, minmax(0, 1fr))`,
+      `grid-template-rows: repeat(${dims.rows}, ${rowHeight}px)`,
       `--bo-icon-size: ${iconSize}px`,
       `--bo-icon-radius: ${this.config.iconRadius}%`,
       `max-width: ${gridMaxWidth}px`,
+      `min-height: ${gridHeight}px`,
       'width: 100%',
-      `gap: ${gapY} ${gapX}`,
+      `gap: ${gapY}px ${gapX}`,
     ].join('; ');
   }
 
