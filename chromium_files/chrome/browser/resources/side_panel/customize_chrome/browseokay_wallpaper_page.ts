@@ -13,6 +13,8 @@ import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_wallpaper_page.html.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
+type BusyAction = ''|'daily'|'random'|'search';
+
 export class BrowseokayWallpaperPageElement extends CrLitElement {
   static get is() {
     return 'browseokay-wallpaper-page';
@@ -40,6 +42,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       searchResults_: {type: Array},
       searchEnabled_: {type: Boolean},
       loading_: {type: Boolean},
+      busyAction_: {type: String},
       errorMessage_: {type: String},
     };
   }
@@ -57,6 +60,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   protected accessor searchResults_: BrowseokayWallpaperItem[]|null = null;
   protected accessor searchEnabled_: boolean = true;
   protected accessor loading_: boolean = false;
+  protected accessor busyAction_: BusyAction = '';
   protected accessor errorMessage_: string = '';
 
   private catalogLoaded_: boolean = false;
@@ -70,7 +74,19 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     this.shadowRoot.querySelector('sp-heading')?.focus();
   }
 
+  resetSubView() {
+    this.selectedCollectionId_ = '';
+    this.searchResults_ = null;
+    this.searchQuery_ = '';
+    this.errorMessage_ = '';
+  }
+
   protected onHeadingBackButtonClick_() {
+    if (this.searchResults_ !== null) {
+      this.searchResults_ = null;
+      this.searchQuery_ = '';
+      return;
+    }
     if (this.selectedCollectionId_) {
       this.selectedCollectionId_ = '';
       return;
@@ -79,10 +95,14 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   protected isInGridView_(): boolean {
-    return Boolean(this.selectedCollectionId_ || this.searchResults_);
+    return Boolean(this.selectedCollectionId_ || this.searchResults_ !== null);
   }
 
   protected getHeadingText_(): string {
+    if (this.searchResults_ !== null) {
+      const q = this.searchQuery_.trim();
+      return q ? `搜索「${q}」` : '搜索结果';
+    }
     if (this.selectedCollectionId_) {
       const col =
           this.collections_.find(c => c.id === this.selectedCollectionId_);
@@ -92,13 +112,18 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   protected getDisplayedWallpapers_(): BrowseokayWallpaperItem[] {
-    if (this.searchResults_) {
+    if (this.searchResults_ !== null) {
       return this.searchResults_;
     }
     if (!this.selectedCollectionId_) {
       return [];
     }
     return this.items_.filter(i => i.collection === this.selectedCollectionId_);
+  }
+
+  protected rangeStyle_(value: number, min: number, max: number): string {
+    const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+    return `--range-pct: ${pct.toFixed(1)}%`;
   }
 
   private async ensureCatalogLoaded_() {
@@ -138,7 +163,14 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
 
   protected getCollectionThumbStyle_(col: BrowseokayWallpaperCollection): string {
     const u = toWebUiImageUrl(col.cover_url);
-    return u ? `background-image: url("${u}")` : '';
+    if (u) {
+      return `background-image: url("${u}")`;
+    }
+    const first = this.items_.find(i => i.collection === col.id);
+    if (!first) {
+      return '';
+    }
+    return this.getItemThumbStyle_(first);
   }
 
   protected getItemThumbStyle_(item: BrowseokayWallpaperItem): string {
@@ -166,9 +198,16 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     if (!file) {
       return;
     }
+    this.errorMessage_ = '';
     const reader = new FileReader();
+    reader.onerror = () => {
+      this.errorMessage_ = '无法读取该图片文件';
+    };
     reader.onload = () => {
       const img = new Image();
+      img.onerror = () => {
+        this.errorMessage_ = '不支持该图片格式或文件已损坏';
+      };
       img.onload = () => {
         const maxDim = 1600;
         let w = img.width;
@@ -205,6 +244,10 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   protected async onDailyWallpaperBtnClick_() {
+    if (this.busyAction_) {
+      return;
+    }
+    this.busyAction_ = 'daily';
     this.errorMessage_ = '';
     try {
       const res = await fetchBrowseokayDailyWallpaper();
@@ -223,10 +266,16 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       }
     } catch {
       this.errorMessage_ = '获取今日壁纸失败';
+    } finally {
+      this.busyAction_ = '';
     }
   }
 
   protected async onRandomWallpaperClick_() {
+    if (this.busyAction_) {
+      return;
+    }
+    this.busyAction_ = 'random';
     this.errorMessage_ = '';
     try {
       const res = await fetchBrowseokayRandomWallpaper();
@@ -238,6 +287,8 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       }
     } catch {
       this.errorMessage_ = '获取随机壁纸失败';
+    } finally {
+      this.busyAction_ = '';
     }
   }
 
@@ -297,10 +348,13 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   protected async onSearchSubmit_(e: Event) {
     e.preventDefault();
     const q = this.searchQuery_.trim();
-    if (!q) {
-      this.searchResults_ = null;
+    if (!q || this.busyAction_) {
+      if (!q) {
+        this.searchResults_ = null;
+      }
       return;
     }
+    this.busyAction_ = 'search';
     this.loading_ = true;
     this.errorMessage_ = '';
     try {
@@ -314,6 +368,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       this.errorMessage_ = '搜索请求失败';
     } finally {
       this.loading_ = false;
+      this.busyAction_ = '';
     }
   }
 

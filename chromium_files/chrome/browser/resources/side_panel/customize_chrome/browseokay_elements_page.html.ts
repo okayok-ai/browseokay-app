@@ -26,16 +26,18 @@ export function getHtml(this: BrowseokayElementsPageElement) {
         data-mode="hidden" @click="${this.onHeaderModeClick_}">隐藏</button>
   </div>
 
-  <div class="bo-toggle-row" style="margin-top:12px;">
+  <div class="bo-toggle-row bo-section-spaced">
     <span class="bo-toggle-label">显示右上角 Google 快捷栏</span>
     <cr-toggle ?checked="${this.config.showOneGoogleBar}"
         @change="${this.onOneGoogleBarChange_}"></cr-toggle>
   </div>
-  <div class="bo-toggle-row">
-    <span class="bo-toggle-label">显示「继续浏览」卡片</span>
-    <cr-toggle ?checked="${this.config.showCards}"
-        @change="${this.onShowCardsChange_}"></cr-toggle>
-  </div>
+  ${this.modulesEnabled ? html`
+    <div class="bo-toggle-row">
+      <span class="bo-toggle-label">显示「继续浏览」卡片</span>
+      <cr-toggle ?checked="${this.config.showCards}"
+          @change="${this.onShowCardsChange_}"></cr-toggle>
+    </div>
+  ` : ''}
 </section>
 
 <section class="bo-card">
@@ -46,35 +48,46 @@ export function getHtml(this: BrowseokayElementsPageElement) {
         @change="${this.onShowSearchboxChange_}"></cr-toggle>
   </div>
 
-  <div class="bo-slider-item">
-    <div class="bo-slider-head">
-      <span class="bo-slider-title">搜索框宽度</span>
-      <span class="bo-slider-val">${this.config.searchSize}%</span>
+  ${this.config.showSearchbox ? html`
+    <div class="bo-slider-item">
+      <div class="bo-slider-head">
+        <span class="bo-slider-title">搜索框宽度</span>
+        <span class="bo-slider-val">${this.config.searchSize}%</span>
+      </div>
+      <input class="bo-range" type="range" min="42" max="86" step="1"
+          style="${this.rangeStyle_(this.config.searchSize, 42, 86)}"
+          .value="${String(this.config.searchSize)}"
+          @input="${this.onSearchSizeInput_}">
     </div>
-    <input class="bo-range" type="range" min="42" max="86" step="1"
-        .value="${String(this.config.searchSize)}"
-        @input="${this.onSearchSizeInput_}">
-  </div>
 
-  <div class="bo-slider-item">
-    <div class="bo-slider-head">
-      <span class="bo-slider-title">搜索框圆角</span>
-      <span class="bo-slider-val">${this.config.searchRadius}px</span>
+    <div class="bo-slider-item">
+      <div class="bo-slider-head">
+        <span class="bo-slider-title">搜索框圆角</span>
+        <span class="bo-slider-val">${this.config.searchRadius}px</span>
+      </div>
+      <input class="bo-range" type="range" min="8" max="28" step="1"
+          style="${this.rangeStyle_(this.config.searchRadius, 8, 28)}"
+          .value="${String(this.config.searchRadius)}"
+          @input="${this.onSearchRadiusInput_}">
     </div>
-    <input class="bo-range" type="range" min="8" max="28" step="1"
-        .value="${String(this.config.searchRadius)}"
-        @input="${this.onSearchRadiusInput_}">
-  </div>
 
-  <div class="bo-slider-item">
-    <div class="bo-slider-head">
-      <span class="bo-slider-title">毛玻璃浓度</span>
-      <span class="bo-slider-val">${this.config.searchOpacity}%</span>
+    <div class="bo-slider-item ${this.hasWallpaper ? '' : 'disabled'}">
+      <div class="bo-slider-head">
+        <span class="bo-slider-title">毛玻璃浓度</span>
+        <span class="bo-slider-val">${this.config.searchOpacity}%</span>
+      </div>
+      <input class="bo-range" type="range" min="40" max="100" step="1"
+          ?disabled="${!this.hasWallpaper}"
+          style="${this.rangeStyle_(this.config.searchOpacity, 40, 100)}"
+          .value="${String(this.config.searchOpacity)}"
+          @input="${this.onSearchOpacityInput_}">
     </div>
-    <input class="bo-range" type="range" min="40" max="100" step="1"
-        .value="${String(this.config.searchOpacity)}"
-        @input="${this.onSearchOpacityInput_}">
-  </div>
+    ${!this.hasWallpaper ? html`
+      <div class="bo-notice">毛玻璃浓度仅在使用壁纸时生效</div>
+    ` : ''}
+  ` : html`
+    <div class="bo-notice">已隐藏新标签页搜索框</div>
+  `}
 </section>
 <!--_html_template_end_-->`;
 }

@@ -7,10 +7,10 @@ import '/strings.m.js';
 import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
-import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_layout_page.html.js';
 import type {BrowseokayNtpConfig, IconDensity, ShortcutMode} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, getLayoutDims, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
+import {getCss} from './browseokay_subpage_shared.css.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 import {TileType} from './tile_type.mojom-webui.js';
 
@@ -75,6 +75,12 @@ export class BrowseokayLayoutPageElement extends CrLitElement {
 
   protected onPresetClick_(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset['id'] || '2x5';
+    if (id === 'custom' && this.config.layoutId !== 'custom') {
+      const dims = getLayoutDims(this.config);
+      this.savePatch_(
+          {layoutId: id, customRows: dims.rows, customCols: dims.cols});
+      return;
+    }
     this.savePatch_({layoutId: id});
   }
 
