@@ -7,7 +7,7 @@ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokaySite, IconMode} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_SITES, favicon2Url, fetchBrowseokaySiteTitle, getSiteGlyphText, inferSiteTitleFromUrl, normalizeSiteUrl, resolveBrandPreset, saveBrowseokayNtpState, SOLID_ICON_COLORS, toWebUiImageUrl} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_SITES, extractSiteHostname, favicon2Url, fetchBrowseokaySiteTitle, getSiteGlyphText, inferSiteTitleFromUrl, normalizeSiteUrl, RECOMMENDED_SITES, resolveBrandPreset, saveBrowseokayNtpState, SOLID_ICON_COLORS, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getHtml} from './browseokay_site_editor_page.html.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 
@@ -312,6 +312,38 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
     }
     void saveBrowseokayNtpState({sites: nextSites});
     this.onHeadingBackButtonClick_();
+  }
+
+  protected getRecommendedSites_(): BrowseokaySite[] {
+    const existingHosts = new Set(
+        this.sites.map(s => extractSiteHostname(s.url)).filter(Boolean));
+    return RECOMMENDED_SITES.filter(
+        s => !existingHosts.has(extractSiteHostname(s.url)));
+  }
+
+  protected getRecommendedBadgeStyle_(site: BrowseokaySite): string {
+    const preset = resolveBrandPreset(site);
+    const bg = preset ? preset.bg : '#3f3f46';
+    const fg = preset ? preset.fg : '#ffffff';
+    return `background:${bg};color:${fg};`;
+  }
+
+  protected renderRecommendedPresetSvg_(site: BrowseokaySite) {
+    return resolveBrandPreset(site)?.renderSvg() || null;
+  }
+
+  protected onRecommendedClick_(e: Event) {
+    const url = (e.currentTarget as HTMLElement).dataset['url'];
+    if (!url) {
+      return;
+    }
+    const target = RECOMMENDED_SITES.find(s => s.url === url);
+    if (!target) {
+      return;
+    }
+    const nextSites = [...this.sites, {...target}];
+    this.sites = nextSites;
+    void saveBrowseokayNtpState({sites: nextSites});
   }
 
   protected onDeleteClick_() {

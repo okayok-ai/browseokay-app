@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-index 68773b8a56d47..647fd70ac105b 100644
+index 68773b8a56d47..f1760995a2ab2 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-@@ -12,8 +12,154 @@ export function getHtml(this: AppElement) {
+@@ -12,8 +12,138 @@ export function getHtml(this: AppElement) {
      class="sp-scroller sp-scroller-top-of-page sp-scroller-bottom-of-page"
      selected="${this.page_}" attr-for-selected="page-name">
    <div page-name="overview" id="overviewPage">
@@ -50,23 +50,8 @@ index 68773b8a56d47..647fd70ac105b 100644
 +          </div>
 +        </button>
 +
-+        <button type="button" id="iconsCard" class="bo-nav-row"
-+            @click="${this.onIconsClick_}">
-+          <div class="bo-nav-left">
-+            <span class="bo-nav-badge">
-+              <span class="bo-nav-icon-mini"
-+                  style="${this.getIconPreviewStyle_()}">B</span>
-+            </span>
-+            <span class="bo-nav-title">图标</span>
-+          </div>
-+          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getIconsSummary_()}</span>
-+            <cr-icon icon="cr:chevron-right"></cr-icon>
-+          </div>
-+        </button>
-+
-+        <button type="button" id="layoutCard" class="bo-nav-row"
-+            @click="${this.onLayoutClick_}">
++        <button type="button" id="desktopCard" class="bo-nav-row"
++            @click="${this.onDesktopClick_}">
 +          <div class="bo-nav-left">
 +            <span class="bo-nav-badge">
 +              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -78,10 +63,10 @@ index 68773b8a56d47..647fd70ac105b 100644
 +                <rect x="9" y="9" width="4.8" height="4.8" rx="1.2"></rect>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">布局</span>
++            <span class="bo-nav-title">桌面</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getLayoutSummary_()}</span>
++            <span class="bo-nav-summary">${this.getDesktopSummary_()}</span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
@@ -97,7 +82,7 @@ index 68773b8a56d47..647fd70ac105b 100644
 +                <path d="M10.4 10.4L13.6 13.6"></path>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">搜索与页面</span>
++            <span class="bo-nav-title">顶部与搜索</span>
 +          </div>
 +          <div class="bo-nav-right">
 +            <span class="bo-nav-summary">${this.getElementsSummary_()}</span>
@@ -154,12 +139,11 @@ index 68773b8a56d47..647fd70ac105b 100644
 +  <div page-name="appearance" id="appearancePage">
 +    <div class="section sp-card">
 +      <sp-heading @back-button-click="${this.onAppearanceBackButtonClick_}"
-+          back-button-aria-label="$i18n{backButton}"
-+          back-button-title="$i18n{backButton}">
++          back-button-aria-label="$i18n{backButton}">
          <h2 slot="heading">$i18n{appearanceHeader}</h2>
        </sp-heading>
        <customize-chrome-appearance @edit-theme-click="${this.onEditThemeClick_}"
-@@ -21,75 +167,43 @@ export function getHtml(this: AppElement) {
+@@ -21,75 +151,38 @@ export function getHtml(this: AppElement) {
            id="appearanceElement">
        </customize-chrome-appearance>
      </div>
@@ -243,15 +227,10 @@ index 68773b8a56d47..647fd70ac105b 100644
 +        @back-click="${this.onBackClick_}">
 +    </browseokay-wallpaper-page>
 +
-+    <browseokay-icons-page page-name="icons" id="iconsPage"
++    <browseokay-desktop-page page-name="desktop" id="desktopPage"
 +        .config="${this.boConfig_}"
 +        @back-click="${this.onBackClick_}">
-+    </browseokay-icons-page>
-+
-+    <browseokay-layout-page page-name="layout" id="layoutPage"
-+        .config="${this.boConfig_}"
-+        @back-click="${this.onBackClick_}">
-+    </browseokay-layout-page>
++    </browseokay-desktop-page>
 +
 +    <browseokay-elements-page page-name="elements" id="elementsPage"
 +        .config="${this.boConfig_}"

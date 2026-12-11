@@ -8,9 +8,10 @@
 :host {
   display: flex;
   justify-content: center;
-  margin-top: 12px;
+  margin-top: 28px;
   max-width: 92vw;
   position: relative;
+  width: min(92vw, var(--bo-grid-width, 1140px));
   z-index: 0;
 }
 
@@ -18,11 +19,14 @@
   align-items: center;
   display: flex;
   flex-direction: column;
+  width: 100%;
 }
 
 .bo-sites-grid {
+  align-items: start;
   display: grid;
   justify-items: center;
+  width: 100%;
 }
 
 .bo-tile {
@@ -32,46 +36,50 @@
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  padding: 6px 4px 8px;
+  padding: 4px 2px 6px;
   position: relative;
+  transition: opacity 120ms ease;
   user-select: none;
-  width: calc(var(--bo-icon-size, 52px) + 34px);
+  width: min(100%, calc(var(--bo-icon-size, 64px) + 44px));
 }
 
 .bo-tile:focus-visible {
+  border-radius: 12px;
   outline: 2px solid var(--color-new-tab-page-focus-ring, #0b57d0);
   outline-offset: 2px;
-  border-radius: 12px;
+}
+
+.bo-tile.dragging {
+  opacity: 0.42;
+}
+
+.bo-tile.drag-over .bo-icon {
+  box-shadow: 0 0 0 2px var(--color-sys-primary, #0b57d0),
+              0 6px 16px rgba(0, 0, 0, 0.18);
+  transform: scale(1.04);
 }
 
 .bo-icon {
   align-items: center;
-  background: rgba(241, 243, 244, 0.96);
+  background: rgba(244, 245, 247, 0.96);
   border-radius: var(--bo-icon-radius, 50%);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08),
-              0 3px 10px rgba(0, 0, 0, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+              0 2px 8px rgba(0, 0, 0, 0.09);
   color: #1f1f1f;
   display: flex;
-  height: var(--bo-icon-size, 52px);
+  height: var(--bo-icon-size, 64px);
   justify-content: center;
-  opacity: var(--bo-icon-opacity, 1);
   overflow: hidden;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-              box-shadow 180ms ease,
-              filter 180ms ease,
-              border-radius 120ms ease,
-              opacity 120ms ease;
-  width: var(--bo-icon-size, 52px);
+  transition: transform 120ms ease-out,
+              box-shadow 120ms ease-out,
+              border-radius 120ms ease;
+  width: var(--bo-icon-size, 64px);
 }
 
 :host([is-dark]) .bo-icon,
 :host([has-wallpaper]) .bo-icon {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2),
-              0 5px 16px rgba(0, 0, 0, 0.26);
-}
-
-.bo-icon.no-shadow {
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16),
+              0 4px 14px rgba(0, 0, 0, 0.24);
 }
 
 .bo-icon.add-tile-icon {
@@ -86,7 +94,7 @@
 
 :host([has-wallpaper]) .bo-icon.add-tile-icon {
   backdrop-filter: blur(12px);
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
 
@@ -97,28 +105,27 @@
 }
 
 .bo-icon.style-tinted {
-  background: var(--color-new-tab-page-primary-background, #d3e3fd) !important;
-  color: var(--color-new-tab-page-link, #0b57d0) !important;
+  background: var(--color-sys-tonal-container, #d3e3fd) !important;
+  color: var(--color-sys-on-tonal-container, #0b57d0) !important;
 }
 
 :host([is-dark]) .bo-icon.style-tinted,
 :host([has-wallpaper]) .bo-icon.style-tinted {
-  background: rgba(24, 27, 34, 0.86) !important;
-  color: #d3e3fd !important;
+  background: var(--color-sys-tonal-container, #22303c) !important;
+  color: var(--color-sys-on-tonal-container, #d3e3fd) !important;
 }
 
 .bo-tile:hover .bo-icon {
-  box-shadow: 0 0 0 3px rgba(11, 87, 208, 0.15),
-              0 6px 18px rgba(15, 23, 42, 0.14);
-  transform: translateY(-2px) scale(1.06);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+              0 6px 16px rgba(0, 0, 0, 0.14);
+  transform: scale(1.03);
 }
 
 :host([is-dark]) .bo-tile:hover .bo-icon,
 :host([has-wallpaper]) .bo-tile:hover .bo-icon {
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.24),
-              0 0 20px rgba(255, 255, 255, 0.2),
-              0 8px 22px rgba(0, 0, 0, 0.28);
-  filter: brightness(1.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22),
+              0 8px 22px rgba(0, 0, 0, 0.34);
+  transform: scale(1.03);
 }
 
 .bo-tile:active .bo-icon {
@@ -128,9 +135,9 @@
 .bo-svg-wrap {
   align-items: center;
   display: flex;
-  height: calc(var(--bo-icon-size, 52px) * 0.56);
+  height: calc(var(--bo-icon-size, 64px) * 0.56);
   justify-content: center;
-  width: calc(var(--bo-icon-size, 52px) * 0.56);
+  width: calc(var(--bo-icon-size, 64px) * 0.56);
 }
 
 .bo-svg-wrap svg {
@@ -149,9 +156,9 @@
 .bo-favicon-img {
   border-radius: 6px;
   display: block;
-  height: calc(var(--bo-icon-size, 52px) * 0.54);
+  height: calc(var(--bo-icon-size, 64px) * 0.54);
   object-fit: contain;
-  width: calc(var(--bo-icon-size, 52px) * 0.54);
+  width: calc(var(--bo-icon-size, 64px) * 0.54);
 }
 
 .bo-solid-text,
@@ -162,15 +169,15 @@
 }
 
 .bo-mono-text {
-  font-size: calc(var(--bo-icon-size, 52px) * 0.38);
+  font-size: calc(var(--bo-icon-size, 64px) * 0.38);
 }
 
 .bo-label {
   color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 400;
-  margin-top: 8px;
-  max-width: calc(var(--bo-icon-size, 52px) + 36px);
+  margin-top: 9px;
+  max-width: 100%;
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;
@@ -212,16 +219,16 @@
 }
 
 .bo-tile.editing-active .bo-icon {
-  box-shadow: 0 0 0 2.5px #fff,
-              0 0 0 4.5px #0b57d0,
-              0 6px 18px rgba(0, 0, 0, 0.24);
-  transform: scale(1.04);
+  box-shadow: 0 0 0 2px #fff,
+              0 0 0 4px var(--color-sys-primary, #0b57d0),
+              0 6px 16px rgba(0, 0, 0, 0.22);
+  transform: scale(1.03);
 }
 
 .bo-pagination {
   display: flex;
-  gap: 6px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 22px;
 }
 
 .bo-page-dot {

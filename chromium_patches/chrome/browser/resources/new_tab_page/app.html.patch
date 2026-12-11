@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.html b/chrome/browser/resources/new_tab_page/app.html
-index 349f1471a2e70..6d8eb93de0147 100644
+index 349f1471a2e70..9bd5ec095270c 100644
 --- a/chrome/browser/resources/new_tab_page/app.html
 +++ b/chrome/browser/resources/new_tab_page/app.html
 @@ -1,6 +1,23 @@
@@ -75,13 +75,23 @@ index 349f1471a2e70..6d8eb93de0147 100644
            @focusin="${this.onSearchboxContainerFocusin_}"
            @focusout="${this.onSearchboxContainerFocusout_}">
          <ntp-searchbox id="searchbox" ?is-dark="${this.isThemeDark_()}"
-@@ -124,7 +153,20 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -124,20 +153,19 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          </cr-toast>
        ` : ''}
        ${this.lazyRender_ ? html`
 -        ${this.shortcutsEnabled_ ? html`
-+        ${this.shortcutsEnabled_ && this.boConfig_.showShortcuts &&
-+            this.boConfig_.shortcutMode === 'custom' ? html`
+-          <cr-most-visited id="mostVisited" .theme="${this.theme_?.mostVisited || null}"
+-              single-row reflow-on-overflow
+-              ?expandable-tiles-enabled="${this.ntpNextFeaturesEnabled_}"
+-              max-tiles-in-collapsed-state="${this.maxTilesInCollapsedState_}"
+-              max-shortcuts-in-expanded-state="${this.maxShortcutsInExpandedState_}"
+-              max-most-visited-tiles-in-expanded-state="${this.maxMostVisitedTilesInExpandedState_}"
+-              max-enterprise-shortcuts="${this.maxEnterpriseShortcuts_}"
+-              ?shortcuts-reorder-enabled="${this.shortcutsReorderEnabled_}"
+-              .containerWidth="${this.rhsWidth_}"
+-              @most-visited-auto-removed="${this.onMostVisitedAutoRemoved_}">
+-          </cr-most-visited>
++        ${this.shortcutsEnabled_ && this.boConfig_.showShortcuts ? html`
 +          <browseokay-sites-grid id="browseokaySitesGrid"
 +              .sites="${this.boSites_}"
 +              .config="${this.boConfig_}"
@@ -89,24 +99,16 @@ index 349f1471a2e70..6d8eb93de0147 100644
 +              ?is-dark="${this.isThemeDark_()}"
 +              @bo-edit-site="${this.onBoEditSite_}"
 +              @bo-add-site="${this.onBoAddSite_}"
++              @bo-reorder-sites="${this.onBoReorderSites_}"
 +              @bo-remove-site="${this.onBoRemoveSite_}">
 +          </browseokay-sites-grid>
-+        ` : ''}
-+        ${this.shortcutsEnabled_ && this.boConfig_.showShortcuts &&
-+            this.boConfig_.shortcutMode !== 'custom' ? html`
-           <cr-most-visited id="mostVisited" .theme="${this.theme_?.mostVisited || null}"
-               single-row reflow-on-overflow
-               ?expandable-tiles-enabled="${this.ntpNextFeaturesEnabled_}"
-@@ -137,7 +179,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
-               @most-visited-auto-removed="${this.onMostVisitedAutoRemoved_}">
-           </cr-most-visited>
          ` : ''}
 -        ${this.modulesEnabled_ ? html`
 +        ${this.modulesEnabled_ && this.boConfig_.showCards ? html`
            <ntp-modules id="modules"
                ?modules-shown-to-user="${this.modulesShownToUser}"
                .containerWidth="${this.rhsWidth_}"
-@@ -162,7 +204,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -162,7 +190,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          ${ this.showIndividualPromos_() ? html`
              <individual-promos></individual-promos>
          ` : '' }
@@ -115,7 +117,7 @@ index 349f1471a2e70..6d8eb93de0147 100644
            <a id="backgroundImageAttribution"
                href="${this.backgroundImageAttributionUrl_}"
                ?hidden="${!this.backgroundImageAttribution1_}">
-@@ -177,19 +219,20 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -177,19 +205,20 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
                ${this.backgroundImageAttribution2_}
              </div>
            </a>
@@ -149,7 +151,7 @@ index 349f1471a2e70..6d8eb93de0147 100644
          ` : ''}
          ${this.showThemeAttribution_() ? html`
            <div id="themeAttribution">
-@@ -250,6 +293,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -250,6 +279,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
      </div>
    </div>
  </div>

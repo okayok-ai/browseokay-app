@@ -8,9 +8,8 @@ export function getHtml(this: BrowseokayElementsPageElement) {
   return html`<!--_html_template_start_-->
 <section class="bo-card">
   <sp-heading class="bo-card-head" @back-button-click="${this.onHeadingBackButtonClick_}"
-      back-button-aria-label="$i18n{backButton}"
-      back-button-title="$i18n{backButton}">
-    <h2 slot="heading">搜索与页面</h2>
+      back-button-aria-label="$i18n{backButton}">
+    <h2 slot="heading">顶部与搜索</h2>
   </sp-heading>
 
   <div class="bo-group-title">顶部标识</div>
@@ -71,19 +70,17 @@ export function getHtml(this: BrowseokayElementsPageElement) {
           @input="${this.onSearchRadiusInput_}">
     </div>
 
-    <div class="bo-slider-item ${this.hasWallpaper ? '' : 'disabled'}">
-      <div class="bo-slider-head">
-        <span class="bo-slider-title">毛玻璃浓度</span>
-        <span class="bo-slider-val">${this.config.searchOpacity}%</span>
+    ${this.hasWallpaper ? html`
+      <div class="bo-slider-item">
+        <div class="bo-slider-head">
+          <span class="bo-slider-title">毛玻璃浓度</span>
+          <span class="bo-slider-val">${this.config.searchOpacity}%</span>
+        </div>
+        <input class="bo-range" type="range" min="40" max="100" step="1"
+            style="${this.rangeStyle_(this.config.searchOpacity, 40, 100)}"
+            .value="${String(this.config.searchOpacity)}"
+            @input="${this.onSearchOpacityInput_}">
       </div>
-      <input class="bo-range" type="range" min="40" max="100" step="1"
-          ?disabled="${!this.hasWallpaper}"
-          style="${this.rangeStyle_(this.config.searchOpacity, 40, 100)}"
-          .value="${String(this.config.searchOpacity)}"
-          @input="${this.onSearchOpacityInput_}">
-    </div>
-    ${!this.hasWallpaper ? html`
-      <div class="bo-notice">毛玻璃浓度仅在使用壁纸时生效</div>
     ` : ''}
   ` : html`
     <div class="bo-notice">已隐藏新标签页搜索框</div>

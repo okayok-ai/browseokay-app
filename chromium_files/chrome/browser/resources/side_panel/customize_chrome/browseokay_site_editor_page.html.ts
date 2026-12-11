@@ -10,8 +10,7 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
 <section class="bo-card">
   <sp-heading class="bo-card-head"
       @back-button-click="${this.onHeadingBackButtonClick_}"
-      back-button-aria-label="$i18n{backButton}"
-      back-button-title="$i18n{backButton}">
+      back-button-aria-label="$i18n{backButton}">
     <h2 slot="heading">${this.isEditingExisting_() ? '编辑图标' : '添加图标'}</h2>
   </sp-heading>
 
@@ -143,5 +142,25 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
     </div>
   </form>
 </section>
+
+${!this.isEditingExisting_() && this.getRecommendedSites_().length > 0 ? html`
+  <section class="bo-card">
+    <div class="bo-group-title">常用网站推荐</div>
+    <div class="rec-sites-grid">
+      ${this.getRecommendedSites_().map(item => html`
+        <button type="button" class="rec-site-chip"
+            data-url="${item.url}"
+            @click="${this.onRecommendedClick_}">
+          <span class="rec-site-icon"
+              style="${this.getRecommendedBadgeStyle_(item)}">
+            ${this.renderRecommendedPresetSvg_(item) || item.title.slice(0, 1)}
+          </span>
+          <span class="rec-site-title">${item.title}</span>
+          <span class="rec-site-plus">+</span>
+        </button>
+      `)}
+    </div>
+  </section>
+` : ''}
 <!--_html_template_end_-->`;
 }

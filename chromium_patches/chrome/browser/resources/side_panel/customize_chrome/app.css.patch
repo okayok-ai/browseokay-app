@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.css b/chrome/browser/resources/side_panel/customize_chrome/app.css
-index 7d84305c5889b..2454649414726 100644
+index 7d84305c5889b..c02a6215c5242 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.css
-@@ -59,76 +59,254 @@ sp-heading {
+@@ -59,76 +59,253 @@ sp-heading {
        var(--customize-chrome-max-width) - 2 * var(--sp-body-padding));
  }
  
@@ -282,8 +282,7 @@ index 7d84305c5889b..2454649414726 100644
 +customize-chrome-wallpaper-search,
 +customize-chrome-toolbar,
 +browseokay-wallpaper-page,
-+browseokay-icons-page,
-+browseokay-layout-page,
++browseokay-desktop-page,
 +browseokay-elements-page,
 +browseokay-site-editor-page {
 +  display: block;

@@ -42,6 +42,8 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       currentPage_: {type: Number},
       editMode_: {type: Boolean},
       editingIndex_: {type: Number},
+      draggingIndex_: {type: Number},
+      dragOverIndex_: {type: Number},
       failedUrls_: {type: Array},
     };
   }
@@ -54,6 +56,8 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   private accessor currentPage_: number = 0;
   protected accessor editMode_: boolean = false;
   protected accessor editingIndex_: number = -1;
+  protected accessor draggingIndex_: number = -1;
+  protected accessor dragOverIndex_: number = -1;
   private accessor failedUrls_: string[] = [];
 
   exitEditMode() {
@@ -110,20 +114,17 @@ export class BrowseokaySitesGridElement extends CrLitElement {
 
   protected getGridStyle_(): string {
     const dims = getLayoutDims(this.config);
-    let gapX = '18px';
-    let gapY = '24px';
-    if (this.config.iconDensity === 'compact') {
-      gapX = '12px';
-      gapY = '16px';
-    } else if (this.config.iconDensity === 'relaxed') {
-      gapX = '26px';
-      gapY = '30px';
-    }
+    const iconSize = this.config.iconSize || 64;
+    const cellTarget = Math.max(132, iconSize + 72);
+    const gridMaxWidth = Math.min(1140, dims.cols * cellTarget);
+    const gapY = '28px';
+    const gapX = 'clamp(16px, 2.4vw, 40px)';
     return [
       `grid-template-columns: repeat(${dims.cols}, minmax(0, 1fr))`,
-      `--bo-icon-size: ${this.config.iconSize}px`,
+      `--bo-icon-size: ${iconSize}px`,
       `--bo-icon-radius: ${this.config.iconRadius}%`,
-      `--bo-icon-opacity: ${(this.config.iconOpacity / 100).toFixed(2)}`,
+      `max-width: ${gridMaxWidth}px`,
+      'width: 100%',
       `gap: ${gapY} ${gapX}`,
     ].join('; ');
   }
@@ -164,10 +165,6 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       }
     } else if (style === 'tinted') {
       extraClass += ' style-tinted';
-    }
-
-    if (!this.config.iconShadow) {
-      extraClass += ' no-shadow';
     }
 
     const inlineStyle = (style === 'original' && bg)
@@ -214,6 +211,57 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     this.editMode_ = true;
     this.editingIndex_ = index;
     this.fire('bo-edit-site', {index});
+  }
+
+  protected onTileDragstart_(e: DragEvent) {
+    const idx = Number((e.currentTarget as HTMLElement).dataset['index']);
+    if (Number.isNaN(idx)) {
+      return;
+    }
+    this.draggingIndex_ = idx;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(idx));
+    }
+  }
+
+  protected onTileDragover_(e: DragEvent) {
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'move';
+    }
+    const idx = Number((e.currentTarget as HTMLElement).dataset['index']);
+    if (!Number.isNaN(idx) && idx !== this.draggingIndex_) {
+      this.dragOverIndex_ = idx;
+    }
+  }
+
+  protected onTileDragleave_(e: DragEvent) {
+    const idx = Number((e.currentTarget as HTMLElement).dataset['index']);
+    if (this.dragOverIndex_ === idx) {
+      this.dragOverIndex_ = -1;
+    }
+  }
+
+  protected onTileDrop_(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const toIndex = Number((e.currentTarget as HTMLElement).dataset['index']);
+    const rawFrom = e.dataTransfer?.getData('text/plain');
+    const fromIndex = this.draggingIndex_ >= 0
+        ? this.draggingIndex_
+        : (rawFrom ? Number(rawFrom) : -1);
+    this.draggingIndex_ = -1;
+    this.dragOverIndex_ = -1;
+    if (fromIndex >= 0 && toIndex >= 0 && fromIndex !== toIndex &&
+        fromIndex < this.sites.length && toIndex < this.sites.length) {
+      this.fire('bo-reorder-sites', {fromIndex, toIndex});
+    }
+  }
+
+  protected onTileDragend_() {
+    this.draggingIndex_ = -1;
+    this.dragOverIndex_ = -1;
   }
 
   protected onRemoveBtnClick_(e: Event) {

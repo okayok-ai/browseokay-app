@@ -1,20 +1,19 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.ts b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-index 9ec2ca049b633..28b561e5c8c01 100644
+index 9ec2ca049b633..82f4b2648e064 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-@@ -10,6 +10,11 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+@@ -10,6 +10,10 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
  import 'chrome://resources/cr_elements/cr_page_selector/cr_page_selector.js';
  import 'chrome://resources/cr_elements/icons.html.js';
  import './appearance.js';
++import './browseokay_desktop_page.js';
 +import './browseokay_elements_page.js';
-+import './browseokay_icons_page.js';
-+import './browseokay_layout_page.js';
 +import './browseokay_site_editor_page.js';
 +import './browseokay_wallpaper_page.js';
  import './cards.js';
  import './categories.js';
  import './customize_toolbar/toolbar.js';
-@@ -21,6 +26,9 @@ import './wallpaper_search/wallpaper_search.js';
+@@ -21,6 +25,9 @@ import './wallpaper_search/wallpaper_search.js';
  import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
  import {HelpBubbleMixinLit} from 'chrome://resources/cr_components/help_bubble/help_bubble_mixin_lit.js';
  import {assert, assertNotReached, assertNotReachedCase} from 'chrome://resources/js/assert.js';
@@ -24,7 +23,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
  import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
  import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
-@@ -28,24 +36,24 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+@@ -28,24 +35,23 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import {getCss} from './app.css.js';
  import {getHtml} from './app.html.js';
  import type {AppearanceElement} from './appearance.js';
@@ -52,14 +51,13 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    OVERVIEW = 'overview',
 +  APPEARANCE = 'appearance',
 +  WALLPAPER = 'wallpaper',
-+  ICONS = 'icons',
-+  LAYOUT = 'layout',
++  DESKTOP = 'desktop',
 +  ELEMENTS = 'elements',
 +  SITE_EDITOR = 'site-editor',
    CATEGORIES = 'categories',
    THEMES = 'themes',
    TOOLBAR = 'toolbar',
-@@ -83,6 +91,13 @@ export class AppElement extends AppElementBase {
+@@ -83,6 +89,13 @@ export class AppElement extends AppElementBase {
        showEditTheme_: {type: Boolean},
        showFooter_: {type: Boolean},
        showFooterForManagedBrowser_: {type: Boolean},
@@ -73,7 +71,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
      };
    }
  
-@@ -90,8 +105,6 @@ export class AppElement extends AppElementBase {
+@@ -90,8 +103,6 @@ export class AppElement extends AppElementBase {
    protected readonly modulesEnabled_: boolean =
        loadTimeData.getBoolean('modulesEnabled');
    protected accessor selectedCollection_: BackgroundCollection|null = null;
@@ -82,7 +80,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    private accessor extensionPolicyEnabled_: boolean = false;
    private readonly footerEnabled_: boolean =
        loadTimeData.getBoolean('footerEnabled');
-@@ -100,12 +113,29 @@ export class AppElement extends AppElementBase {
+@@ -100,12 +111,29 @@ export class AppElement extends AppElementBase {
    private accessor newTabPageType_: NewTabPageType =
        NewTabPageType.kFirstPartyWebUI;
    protected accessor showEditTheme_: boolean = true;
@@ -113,7 +111,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    private apiProxy_: BrowserProxy = browserProxyFactory.getInstance();
  
    override connectedCallback() {
-@@ -120,32 +150,24 @@ export class AppElement extends AppElementBase {
+@@ -120,32 +148,24 @@ export class AppElement extends AppElementBase {
            this.onSetThemeEditable_.bind(this)),
        this.apiProxy_.callbackRouter.setFooterSettings.addListener(
            this.onSetFooterSettings_.bind(this)),
@@ -157,7 +155,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
      }, {once: true});
    }
  
-@@ -156,6 +178,10 @@ export class AppElement extends AppElementBase {
+@@ -156,6 +176,10 @@ export class AppElement extends AppElementBase {
        assert(this.apiProxy_.callbackRouter.removeListener(id));
      }
      this.listenerIds_ = [];
@@ -168,7 +166,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    }
  
    override willUpdate(changedProperties: PropertyValues<this>) {
-@@ -177,31 +203,64 @@ export class AppElement extends AppElementBase {
+@@ -177,31 +201,64 @@ export class AppElement extends AppElementBase {
          ['#appearanceElement', '#editThemeButton']);
    }
  
@@ -233,7 +231,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
 +        this.page_ = CustomizeChromePage.APPEARANCE;
 +        return;
 +      case CustomizeChromeSection.kShortcuts:
-+        this.page_ = CustomizeChromePage.LAYOUT;
++        this.page_ = CustomizeChromePage.DESKTOP;
 +        return;
 +      case CustomizeChromeSection.kModules:
 +        this.page_ = CustomizeChromePage.ELEMENTS;
@@ -251,7 +249,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    private onAttachedTabStateUpdated_(newTabPageType: NewTabPageType) {
      if (this.newTabPageType_ === newTabPageType) {
        return;
-@@ -209,8 +268,6 @@ export class AppElement extends AppElementBase {
+@@ -209,8 +266,6 @@ export class AppElement extends AppElementBase {
  
      this.newTabPageType_ = newTabPageType;
  
@@ -260,7 +258,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
      if (!this.isSourceTabFirstPartyNtp_() &&
          !this.pageSupportedOnNonFirstPartyNtps()) {
        this.page_ = CustomizeChromePage.OVERVIEW;
-@@ -224,14 +281,10 @@ export class AppElement extends AppElementBase {
+@@ -224,14 +279,10 @@ export class AppElement extends AppElementBase {
    private onSetFooterSettings_(
        _: boolean, extensionPolicyEnabled: boolean,
        managementNoticeState: ManagementNoticeState) {
@@ -275,7 +273,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    private computeShowFooter_(): boolean {
      return this.footerEnabled_ &&
          ((this.extensionPolicyEnabled_ &&
-@@ -245,18 +298,29 @@ export class AppElement extends AppElementBase {
+@@ -245,18 +296,28 @@ export class AppElement extends AppElementBase {
  
    protected async onBackClick_() {
      switch (this.page_) {
@@ -287,8 +285,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
 +        await this.updateComplete;
 +        break;
 +      case CustomizeChromePage.APPEARANCE:
-+      case CustomizeChromePage.ICONS:
-+      case CustomizeChromePage.LAYOUT:
++      case CustomizeChromePage.DESKTOP:
 +      case CustomizeChromePage.ELEMENTS:
 +      case CustomizeChromePage.SITE_EDITOR:
        case CustomizeChromePage.CATEGORIES:
@@ -307,7 +304,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
          break;
        case CustomizeChromePage.OVERVIEW:
          assertNotReached();
-@@ -265,6 +329,151 @@ export class AppElement extends AppElementBase {
+@@ -265,6 +326,125 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -321,14 +318,9 @@ index 9ec2ca049b633..28b561e5c8c01 100644
 +    this.page_ = CustomizeChromePage.WALLPAPER;
 +  }
 +
-+  protected onIconsClick_() {
++  protected onDesktopClick_() {
 +    this.confirmingReset_ = false;
-+    this.page_ = CustomizeChromePage.ICONS;
-+  }
-+
-+  protected onLayoutClick_() {
-+    this.confirmingReset_ = false;
-+    this.page_ = CustomizeChromePage.LAYOUT;
++    this.page_ = CustomizeChromePage.DESKTOP;
 +  }
 +
 +  protected onElementsClick_() {
@@ -399,21 +391,6 @@ index 9ec2ca049b633..28b561e5c8c01 100644
 +    return 'var(--color-sys-primary, #0b57d0)';
 +  }
 +
-+  protected getIconPreviewStyle_(): string {
-+    const r = this.boConfig_.iconRadius;
-+    const style = this.boConfig_.iconStyle;
-+    let bg = 'var(--cr-primary-text-color, #1f2329)';
-+    let fg = 'var(--color-side-panel-card-background, #fff)';
-+    if (style === 'tinted') {
-+      bg = 'var(--color-sys-primary, #0b57d0)';
-+      fg = 'var(--color-sys-on-primary, #fff)';
-+    } else if (style === 'dark') {
-+      bg = '#27272a';
-+      fg = '#f4f4f5';
-+    }
-+    return `border-radius:${r}%;background:${bg};color:${fg};`;
-+  }
-+
 +  protected getWallpaperSummary_(): string {
 +    return this.boState_.wallpaper?.title || '纯色默认';
 +  }
@@ -430,22 +407,16 @@ index 9ec2ca049b633..28b561e5c8c01 100644
 +    return u ? `background-image: url("${u}")` : '';
 +  }
 +
-+  protected getIconsSummary_(): string {
-+    const shape = this.boConfig_.iconRadius >= 45
-+        ? '圆形'
-+        : (this.boConfig_.iconRadius >= 20 ? '圆角' : '方形');
-+    const styleMap = {original: '原色', dark: '深色', tinted: '主题色'};
-+    return `${shape} · ${styleMap[this.boConfig_.iconStyle] || '原色'} · ${
-+        this.boConfig_.iconSize}px`;
-+  }
-+
-+  protected getLayoutSummary_(): string {
++  protected getDesktopSummary_(): string {
 +    if (!this.boConfig_.showShortcuts) {
 +      return '已隐藏';
 +    }
 +    const dims = getLayoutDims(this.boConfig_);
-+    const src = this.boConfig_.shortcutMode === 'top' ? '最常访问' : '自定义网站';
-+    return `${dims.rows}x${dims.cols} · ${src}`;
++    const styleMap = {original: '原色', dark: '深色', tinted: '主题色'};
++    const shape = this.boConfig_.iconRadius >= 40
++        ? '圆形'
++        : (this.boConfig_.iconRadius >= 20 ? '圆角' : '方形');
++    return `${dims.rows}×${dims.cols} · ${styleMap[this.boConfig_.iconStyle] || '原色'} · ${shape}`;
 +  }
 +
 +  protected getElementsSummary_(): string {
@@ -459,7 +430,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    protected async onEditThemeClick_() {
      this.page_ = CustomizeChromePage.CATEGORIES;
      await this.updateComplete;
-@@ -284,7 +493,6 @@ export class AppElement extends AppElementBase {
+@@ -284,7 +464,6 @@ export class AppElement extends AppElementBase {
    protected async onLocalImageUpload_() {
      this.page_ = CustomizeChromePage.OVERVIEW;
      await this.updateComplete;
@@ -467,7 +438,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    }
  
    protected onWallpaperSearchClick_() {
-@@ -299,32 +507,6 @@ export class AppElement extends AppElementBase {
+@@ -299,32 +478,6 @@ export class AppElement extends AppElementBase {
      page.focusOnBackButton();
    }
  
@@ -500,7 +471,7 @@ index 9ec2ca049b633..28b561e5c8c01 100644
    protected onToolbarCustomizationButtonClick_() {
      this.openToolbarCustomizationPage();
      chrome.metricsPrivate.recordUserAction(
-@@ -340,7 +522,8 @@ export class AppElement extends AppElementBase {
+@@ -340,7 +493,8 @@ export class AppElement extends AppElementBase {
    }
  
    private pageSupportedOnNonFirstPartyNtps() {

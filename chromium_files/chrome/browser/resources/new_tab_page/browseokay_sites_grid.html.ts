@@ -10,11 +10,17 @@ export function getHtml(this: BrowseokaySitesGridElement) {
   <div class="bo-sites-grid ${this.editMode_ ? 'edit-mode' : ''}"
       style="${this.getGridStyle_()}">
     ${this.getRenderedCells_().map(item => html`
-      <div class="bo-tile ${this.editMode_ && this.editingIndex_ === item.globalIdx ? 'editing-active' : ''}"
+      <div class="bo-tile ${this.editMode_ && this.editingIndex_ === item.globalIdx ? 'editing-active' : ''} ${this.draggingIndex_ === item.globalIdx ? 'dragging' : ''} ${this.dragOverIndex_ === item.globalIdx ? 'drag-over' : ''}"
           role="button" tabindex="0" title="${item.site.title}"
+          draggable="true"
           data-index="${item.globalIdx}"
           @click="${this.onTileClick_}"
-          @contextmenu="${this.onTileContextmenu_}">
+          @contextmenu="${this.onTileContextmenu_}"
+          @dragstart="${this.onTileDragstart_}"
+          @dragover="${this.onTileDragover_}"
+          @dragleave="${this.onTileDragleave_}"
+          @drop="${this.onTileDrop_}"
+          @dragend="${this.onTileDragend_}">
         <button type="button" class="bo-edit-remove" aria-label="删除网站"
             data-index="${item.globalIdx}"
             @click="${this.onRemoveBtnClick_}">
@@ -63,7 +69,7 @@ export function getHtml(this: BrowseokaySitesGridElement) {
     ${this.getGridInfo_().showAddTile ? html`
       <div class="bo-tile bo-add-tile" role="button" tabindex="0" title="添加网站"
           @click="${this.onAddTileClick_}">
-        <div class="bo-icon add-tile-icon ${!this.config.iconShadow ? 'no-shadow' : ''}">
+        <div class="bo-icon add-tile-icon">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>

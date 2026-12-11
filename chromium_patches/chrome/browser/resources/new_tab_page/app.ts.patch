@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index 3c29336b824fa..edc5f95b3f4fd 100644
+index 3c29336b824fa..ae10ac1071609 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
 @@ -2,10 +2,12 @@
@@ -25,7 +25,18 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
  import type {CustomizeButtonsDocumentCallbackRouter, CustomizeButtonsHandlerInterface} from './customize_buttons.mojom-webui.js';
  import {browserProxyFactory as customizeButtonsProxyFactory, SidePanelOpenTrigger} from './customize_buttons.mojom-webui.js';
  import {CustomizeChromeSection} from './customize_chrome.mojom-webui.js';
-@@ -347,6 +352,20 @@ export class AppElement extends AppElementBase {
+@@ -299,10 +304,6 @@ export class AppElement extends AppElementBase {
+         reflect: true,
+       },
+ 
+-      maxTilesInCollapsedState_: {type: Number},
+-      maxShortcutsInExpandedState_: {type: Number},
+-      maxMostVisitedTilesInExpandedState_: {type: Number},
+-      maxEnterpriseShortcuts_: {type: Number},
+       containerFocused_: {type: Boolean},
+       composeboxFocused_: {type: Boolean},
+       pageContentHidden_: {
+@@ -347,6 +348,20 @@ export class AppElement extends AppElementBase {
        energyEffectEnabled_: {type: Boolean, reflect: true},
        energyEffectAnimationEnabled_: {type: Boolean, reflect: true},
        energyEffectVariant_: {type: String, reflect: true},
@@ -46,7 +57,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      };
    }
  
-@@ -360,9 +379,9 @@ export class AppElement extends AppElementBase {
+@@ -360,9 +375,9 @@ export class AppElement extends AppElementBase {
    protected accessor oneGoogleBarIframePath_: string|undefined;
    protected accessor oneGoogleBarLoaded_: boolean = false;
    protected accessor theme_: Theme|null = null;
@@ -59,7 +70,16 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
    protected accessor showVoiceSearchOverlay_: boolean = false;
    protected accessor showVoiceSearchScrim_: boolean = false;
    protected readonly voiceSearchCoherenceAnySearchboxExperimentEnabled_:
-@@ -429,11 +448,11 @@ export class AppElement extends AppElementBase {
+@@ -413,8 +428,6 @@ export class AppElement extends AppElementBase {
+       loadTimeData.getBoolean('oneGoogleBarEnabled');
+   protected readonly shortcutsEnabled_: boolean =
+       loadTimeData.getBoolean('shortcutsEnabled');
+-  protected readonly shortcutsReorderEnabled_: boolean =
+-      loadTimeData.getBoolean('ntpShortcutsReorderEnabled');
+   protected readonly modulesEnabled_: boolean =
+       loadTimeData.getBoolean('modulesEnabled');
+   private accessor browserPromoType_: BrowserPromoType =
+@@ -429,11 +442,11 @@ export class AppElement extends AppElementBase {
    protected accessor modulesLoaded_: boolean = false;
    protected accessor lazyRender_: boolean = false;
    protected accessor scrolledToTop_: boolean = true;
@@ -73,7 +93,22 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
    protected readonly isActionChipsVisible_: boolean =
        loadTimeData.getBoolean('actionChipsEnabled');
    protected accessor isFooterVisible_: boolean = false;
-@@ -472,7 +491,7 @@ export class AppElement extends AppElementBase {
+@@ -445,14 +458,6 @@ export class AppElement extends AppElementBase {
+       loadTimeData.getBoolean('ntpNextFeaturesEnabled');
+   protected readonly widgetPlatformEnabled_: boolean =
+       loadTimeData.getBoolean('widgetPlatformEnabled');
+-  protected accessor maxTilesInCollapsedState_: number =
+-      loadTimeData.getInteger('maxTilesInCollapsedState');
+-  protected accessor maxShortcutsInExpandedState_: number =
+-      loadTimeData.getInteger('maxShortcutsInExpandedState');
+-  protected accessor maxMostVisitedTilesInExpandedState_: number =
+-      loadTimeData.getInteger('maxMostVisitedTilesInExpandedState');
+-  protected accessor maxEnterpriseShortcuts_: number =
+-      loadTimeData.getInteger('maxEnterpriseShortcuts');
+   private accessor containerFocused_: boolean = false;
+   protected accessor composeboxFocused_: boolean = false;
+   protected accessor pageContentHidden_: boolean = false;
+@@ -472,7 +477,7 @@ export class AppElement extends AppElementBase {
        loadTimeData.getBoolean('energyEffectAnimationEnabled');
    protected accessor energyEffectVariant_: string =
        loadTimeData.getString('energyEffectVariant');
@@ -82,7 +117,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
        loadTimeData.getBoolean('showCustomizeButton');
    private contextMenuAnimationLimitingEnabled_: boolean =
        loadTimeData.getBoolean('contextMenuAnimationLimitingEnabled');
-@@ -480,6 +499,22 @@ export class AppElement extends AppElementBase {
+@@ -480,6 +485,22 @@ export class AppElement extends AppElementBase {
    protected accessor rhsWidth_: number|null = null;
    protected accessor activePresetId_: string = '';
    protected accessor presets_: PresetItem[] = [];
@@ -105,7 +140,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
  
    private voiceSearchActivatedByKeyboard_: boolean = false;
    private accessor selectedCustomizeDialogPage_: string|null = null;
-@@ -699,10 +734,27 @@ export class AppElement extends AppElementBase {
+@@ -699,10 +720,27 @@ export class AppElement extends AppElementBase {
      }
  
      this.initializeContextMenuAnimationState_();
@@ -133,7 +168,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      realboxCanShowSecondarySideMediaQueryList.removeEventListener(
          'change', this.onRealboxCanShowSecondarySideChanged_);
      this.rhsWrapperResizeObserver_?.disconnect();
-@@ -742,6 +794,9 @@ export class AppElement extends AppElementBase {
+@@ -742,6 +780,9 @@ export class AppElement extends AppElementBase {
        this.colorSourceIsBaseline = this.computeColorSourceIsBaseline();
        this.logoColor_ = this.computeLogoColor_();
        this.singleColoredLogo_ = this.computeSingleColoredLogo_();
@@ -143,7 +178,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      }
  
      // theme_, showLensUploadDialog_
-@@ -888,7 +943,9 @@ export class AppElement extends AppElementBase {
+@@ -888,7 +929,9 @@ export class AppElement extends AppElementBase {
  
      if (changedPrivateProperties.has('oneGoogleBarLoaded_') ||
          changedPrivateProperties.has('theme_') ||
@@ -154,7 +189,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
        this.updateOneGoogleBarAppearance_();
      }
  
-@@ -932,15 +989,20 @@ export class AppElement extends AppElementBase {
+@@ -932,15 +975,20 @@ export class AppElement extends AppElementBase {
  
    // Called to update the OGB of relevant NTP state changes.
    private updateOneGoogleBarAppearance_() {
@@ -168,11 +203,11 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
 -      });
 +    if (!this.oneGoogleBarLoaded_) {
 +      return;
-+    }
+     }
 +    const oneGoogleBar = $$<IframeElement>(this, '#oneGoogleBar');
 +    if (!oneGoogleBar) {
 +      return;
-     }
++    }
 +    const isNtpDarkTheme = this.browseokayWallpaperDark ||
 +        (!!this.theme_ && (!!this.theme_.backgroundImage || this.theme_.isDark));
 +    oneGoogleBar.postMessage({
@@ -183,7 +218,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
    }
  
    private computeShowCustomizeChromeText_(): boolean {
-@@ -1011,7 +1073,8 @@ export class AppElement extends AppElementBase {
+@@ -1011,7 +1059,8 @@ export class AppElement extends AppElementBase {
    }
  
    private maybeRegisterCustomizeButtonHelpBubble_(): boolean {
@@ -193,7 +228,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
        this.registerHelpBubble(
            CUSTOMIZE_CHROME_BUTTON_ELEMENT_ID,
            ['ntp-customize-buttons', '#customizeButton'], {fixed: true});
-@@ -1260,16 +1323,6 @@ export class AppElement extends AppElementBase {
+@@ -1260,16 +1309,6 @@ export class AppElement extends AppElementBase {
      this.showLensUploadDialog_ = false;
    }
  
@@ -210,7 +245,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
    private computeShowWallpaperSearchButton_() {
      if (!this.wallpaperSearchButtonEnabled_) {
        return false;
-@@ -1287,26 +1340,6 @@ export class AppElement extends AppElementBase {
+@@ -1287,26 +1326,6 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -237,7 +272,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
    onVoiceSearchOverlayClose() {
      const dialog =
          this.shadowRoot.querySelector<HTMLDialogElement>('#voiceSearchDialog');
-@@ -1431,6 +1464,12 @@ export class AppElement extends AppElementBase {
+@@ -1431,6 +1450,12 @@ export class AppElement extends AppElementBase {
      // <if expr="is_macosx">
      ctrlKeyPressed = ctrlKeyPressed || e.metaKey;
      // </if>
@@ -250,7 +285,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      if (e.key === 'Escape' &&
          (this.composeboxOutsideClickEnabled_ ? this.composeboxFocused_ :
                                                 this.showComposebox_)) {
-@@ -1528,6 +1567,9 @@ export class AppElement extends AppElementBase {
+@@ -1528,6 +1553,9 @@ export class AppElement extends AppElementBase {
    }
  
    private computeLogoColor_(): SkColor|null {
@@ -260,7 +295,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      if (!this.theme_) {
        return null;
      }
-@@ -1537,6 +1579,9 @@ export class AppElement extends AppElementBase {
+@@ -1537,6 +1565,9 @@ export class AppElement extends AppElementBase {
    }
  
    private computeSingleColoredLogo_(): boolean {
@@ -270,7 +305,7 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      return !!this.theme_ && (!!this.theme_.logoColor || this.theme_.isDark);
    }
  
-@@ -1762,6 +1807,16 @@ export class AppElement extends AppElementBase {
+@@ -1762,6 +1793,16 @@ export class AppElement extends AppElementBase {
    }
  
    private onWindowClick_(e: Event) {
@@ -287,7 +322,19 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
      if (this.ntpRealboxNextEnabled_) {
        const searchbox = this.shadowRoot.querySelector('ntp-searchbox');
        const isClickOnBubble = e.composedPath().some(
-@@ -2012,6 +2067,170 @@ export class AppElement extends AppElementBase {
+@@ -1932,11 +1973,6 @@ export class AppElement extends AppElementBase {
+    * @param undoToastContext - An event that contains the undo toast message and
+    *                           the undo callback function.
+    */
+-  protected onMostVisitedAutoRemoved_(
+-      undoToastContext: CustomEvent<{message: string, undo: () => void}>) {
+-    this.showUndoToast_(undoToastContext);
+-  }
+-
+   protected onModulesAutoRemoved_(
+       undoToastContext: CustomEvent<{message: string, undo: () => void}>) {
+     this.showUndoToast_(undoToastContext);
+@@ -2012,6 +2048,192 @@ export class AppElement extends AppElementBase {
    private hasRealboxOverride(action?: FuseboxAction): boolean {
      return !!action && action?.searchboxOverride === SearchboxOverride.kRealbox;
    }
@@ -358,7 +405,8 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
 +
 +      const today = this.getTodayYmd_();
 +      if (this.boDailyWallpaper_ && state.dailyLastDate !== today) {
-+        const res = await fetchBrowseokayDailyWallpaper();
++        const res =
++            await fetchBrowseokayDailyWallpaper(this.boConfig_.wallpaperSource);
 +        if (res.ok && res.data?.item) {
 +          this.boWallpaper_ = res.data.item;
 +          this.syncBrowseokayHostFlags_();
@@ -401,7 +449,10 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
 +
 +  protected async onBrowseokayPickRandomClick_() {
 +    try {
-+      const res = await fetchBrowseokayRandomWallpaper();
++      const res = await fetchBrowseokayRandomWallpaper({
++        source: this.boConfig_.wallpaperSource,
++        exclude: this.boWallpaper_?.id,
++      });
 +      if (res.ok && res.data?.item) {
 +        this.boWallpaper_ = res.data.item;
 +        this.syncBrowseokayHostFlags_();
@@ -446,6 +497,24 @@ index 3c29336b824fa..edc5f95b3f4fd 100644
 +
 +  protected onBoAddSite_() {
 +    void openBrowseokayCustomize({action: 'add-site', index: -1});
++  }
++
++  protected onBoReorderSites_(
++      e: CustomEvent<{fromIndex: number, toIndex: number}>) {
++    const {fromIndex, toIndex} = e.detail;
++    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex ||
++        fromIndex >= this.boSites_.length || toIndex >= this.boSites_.length) {
++      return;
++    }
++    const nextSites = [...this.boSites_];
++    const [moved] = nextSites.splice(fromIndex, 1);
++    if (!moved) {
++      return;
++    }
++    nextSites.splice(toIndex, 0, moved);
++    this.boLastSitesJson_ = JSON.stringify(nextSites);
++    this.boSites_ = nextSites;
++    void saveBrowseokayNtpState({sites: nextSites});
 +  }
 +
 +  protected onBoRemoveSite_(e: CustomEvent<{index: number}>) {

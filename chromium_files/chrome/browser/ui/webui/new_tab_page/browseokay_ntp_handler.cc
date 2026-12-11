@@ -12,6 +12,7 @@
 #include "base/no_destructor.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
@@ -82,6 +83,30 @@ struct CollectionsCache {
 CollectionsCache& GetCollectionsCache() {
   static base::NoDestructor<CollectionsCache> cache;
   return *cache;
+}
+
+bool IsValidSourceParam(const std::string& source) {
+  return source == "all" || source == "curated" || source == "unsplash" ||
+         source == "pixabay";
+}
+
+bool IsValidToneParam(const std::string& tone) {
+  return tone == "dark" || tone == "light";
+}
+
+void AppendQueryParam(std::string* url,
+                      bool* has_query,
+                      const std::string& key,
+                      const std::string& value,
+                      bool escape_value = true) {
+  if (value.empty()) {
+    return;
+  }
+  base::StrAppend(url, {*has_query ? "&" : "?", key, "=",
+                        escape_value ? base::EscapeQueryParamValue(value,
+                                                                   /*use_plus=*/true)
+                                     : value});
+  *has_query = true;
 }
 
 std::string ExtractHtmlTitle(const std::string& html) {
@@ -422,8 +447,27 @@ void BrowseokayNtpHandler::HandleFetchDaily(const base::ListValue& args) {
   }
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
-  FetchWallpaperJson(callback_id, base::StrCat({kWallpapersBaseUrl, "/daily"}),
-                     /*cache_as_collections=*/false);
+  std::string url = base::StrCat({kWallpapersBaseUrl, "/daily"});
+  bool has_query = false;
+  if (args.size() >= 2) {
+    if (args[1].is_string()) {
+      const std::string& source = args[1].GetString();
+      if (IsValidSourceParam(source)) {
+        AppendQueryParam(&url, &has_query, "source", source, false);
+      }
+    } else if (args[1].is_dict()) {
+      const base::DictValue& opts = args[1].GetDict();
+      if (const std::string* source = opts.FindString("source");
+          source && IsValidSourceParam(*source)) {
+        AppendQueryParam(&url, &has_query, "source", *source, false);
+      }
+      if (const std::string* tone = opts.FindString("tone");
+          tone && IsValidToneParam(*tone)) {
+        AppendQueryParam(&url, &has_query, "tone", *tone, false);
+      }
+    }
+  }
+  FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
 }
 
 void BrowseokayNtpHandler::HandleFetchRandom(const base::ListValue& args) {
@@ -433,10 +477,27 @@ void BrowseokayNtpHandler::HandleFetchRandom(const base::ListValue& args) {
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
   std::string url = base::StrCat({kWallpapersBaseUrl, "/random"});
-  if (args.size() >= 2 && args[1].is_string()) {
-    const std::string& tone = args[1].GetString();
-    if (tone == "dark" || tone == "light") {
-      url = base::StrCat({url, "?tone=", tone});
+  bool has_query = false;
+  if (args.size() >= 2) {
+    if (args[1].is_string()) {
+      const std::string& tone = args[1].GetString();
+      if (IsValidToneParam(tone)) {
+        AppendQueryParam(&url, &has_query, "tone", tone, false);
+      }
+    } else if (args[1].is_dict()) {
+      const base::DictValue& opts = args[1].GetDict();
+      if (const std::string* tone = opts.FindString("tone");
+          tone && IsValidToneParam(*tone)) {
+        AppendQueryParam(&url, &has_query, "tone", *tone, false);
+      }
+      if (const std::string* source = opts.FindString("source");
+          source && IsValidSourceParam(*source)) {
+        AppendQueryParam(&url, &has_query, "source", *source, false);
+      }
+      if (const std::string* exclude = opts.FindString("exclude");
+          exclude && !exclude->empty()) {
+        AppendQueryParam(&url, &has_query, "exclude", *exclude);
+      }
     }
   }
   FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
@@ -444,22 +505,67 @@ void BrowseokayNtpHandler::HandleFetchRandom(const base::ListValue& args) {
 
 void BrowseokayNtpHandler::HandleSearchWallpapers(
     const base::ListValue& args) {
-  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+  if (args.size() < 2 || !args[0].is_string()) {
     return;
   }
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
-  const std::string& query = args[1].GetString();
-  if (query.empty()) {
+
+  std::string query;
+  std::string source;
+  std::string color;
+  std::string category;
+  int page = 1;
+  int per_page = 24;
+
+  if (args[1].is_string()) {
+    query = args[1].GetString();
+  } else if (args[1].is_dict()) {
+    const base::DictValue& params = args[1].GetDict();
+    if (const std::string* q = params.FindString("q")) {
+      query = *q;
+    }
+    if (const std::string* s = params.FindString("source");
+        s && IsValidSourceParam(*s)) {
+      source = *s;
+    }
+    if (const std::string* c = params.FindString("color")) {
+      color = *c;
+    }
+    if (const std::string* cat = params.FindString("category")) {
+      category = *cat;
+    }
+    if (std::optional<int> p = params.FindInt("page")) {
+      page = std::clamp(*p, 1, 20);
+    }
+    if (std::optional<int> pp = params.FindInt("perPage")) {
+      per_page = std::clamp(*pp, 1, 50);
+    }
+  } else {
+    return;
+  }
+
+  base::TrimWhitespaceASCII(query, base::TRIM_ALL, &query);
+  base::TrimWhitespaceASCII(color, base::TRIM_ALL, &color);
+  base::TrimWhitespaceASCII(category, base::TRIM_ALL, &category);
+
+  if (query.empty() && color.empty() && category.empty() && source.empty()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "请输入搜索关键词");
+    res.Set("error", "请输入搜索关键词或选择筛选条件");
     ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
     return;
   }
-  const std::string url = base::StrCat(
-      {kWallpapersBaseUrl, "/search?q=",
-       base::EscapeQueryParamValue(query, /*use_plus=*/true), "&per_page=24"});
+
+  std::string url = base::StrCat({kWallpapersBaseUrl, "/search"});
+  bool has_query = false;
+  AppendQueryParam(&url, &has_query, "q", query);
+  AppendQueryParam(&url, &has_query, "source", source, false);
+  AppendQueryParam(&url, &has_query, "color", color);
+  AppendQueryParam(&url, &has_query, "category", category);
+  AppendQueryParam(&url, &has_query, "page", base::NumberToString(page), false);
+  AppendQueryParam(&url, &has_query, "per_page", base::NumberToString(per_page),
+                   false);
   FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
 }
 
