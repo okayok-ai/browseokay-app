@@ -2008,6 +2008,13 @@ void SpaceOverlayView::SyncFullWindowLayers() {
 
 std::optional<bool> SpaceOverlayView::HeaderDragAtScreenPoint(
     const gfx::Point& screen_point) const {
+  if (global_spaces_button_ && global_spaces_button_->GetVisible()) {
+    gfx::Point in_button = screen_point;
+    views::View::ConvertPointFromScreen(global_spaces_button_, &in_button);
+    if (global_spaces_button_->HitTestPoint(in_button)) {
+      return false;
+    }
+  }
   if (!show_spaces_manager_ || !header_drag_region_set_ || !spaces_view_) {
     return std::nullopt;
   }
@@ -2023,13 +2030,6 @@ std::optional<bool> SpaceOverlayView::HeaderDragAtScreenPoint(
   constexpr int kTrafficLightColumn = 78;
   if (local.x() < kTrafficLightColumn) {
     return std::nullopt;
-  }
-  if (global_spaces_button_ && global_spaces_button_->GetVisible()) {
-    gfx::Point in_button = screen_point;
-    views::View::ConvertPointFromScreen(global_spaces_button_, &in_button);
-    if (global_spaces_button_->HitTestPoint(in_button)) {
-      return false;
-    }
   }
   return header_drag_region_.contains(local.x(), local.y());
 }

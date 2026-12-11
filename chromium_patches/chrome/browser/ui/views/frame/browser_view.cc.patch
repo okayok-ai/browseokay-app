@@ -1,19 +1,20 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 12c6d09eab416..80c9d762cac32 100644
+index 12c6d09eab416..0804367812b33 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -39,6 +39,10 @@
+@@ -39,6 +39,11 @@
  #include "build/build_config.h"
  #include "chrome/app/chrome_command_ids.h"
  #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
 +#include "chrome/browser/browseokay/space/space_service.h"
 +#include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
 +#include "chrome/browser/browseokay/ui/space_overlay_hooks.h"
++#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 +#include "chrome/browser/ui/simple_message_box.h"
  #include "chrome/browser/app_mode/app_mode_utils.h"
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
  #include "chrome/browser/desktop_to_mobile_promos/promos_utils.h"
-@@ -4495,6 +4499,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -4495,6 +4500,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -26,7 +27,38 @@ index 12c6d09eab416..80c9d762cac32 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -5041,6 +5051,34 @@ void BrowserView::AddedToWidget() {
+@@ -4533,6 +4544,10 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+     // content view.
+     gfx::Point screen_point(point);
+     View::ConvertPointToScreen(this, &screen_point);
++    if (const std::optional<bool> spaces_drag =
++            browseokay::SpacesHeaderDragDecision(browser(), screen_point)) {
++      return *spaces_drag ? HTCAPTION : HTCLIENT;
++    }
+     if (tab_overlay_widget() && tab_overlay_widget()->IsVisible() &&
+         tab_overlay_widget()->GetWindowBoundsInScreen().Contains(
+             screen_point)) {
+@@ -4580,6 +4595,19 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+   views::View::ConvertPointToTarget(parent(), this,
+                                     &point_in_browser_view_coords);
+ 
++  // Browseokay: let SpaceOverlayView claim hits on the always-on-top
++  // global Spaces button (whether Spaces is open or closed) and on the
++  // open Spaces header bar.
++  {
++    gfx::Point spaces_screen_point(point_in_browser_view_coords);
++    views::View::ConvertPointToScreen(this, &spaces_screen_point);
++    if (const std::optional<bool> spaces_drag =
++            browseokay::SpacesHeaderDragDecision(browser(),
++                                                 spaces_screen_point)) {
++      return *spaces_drag ? HTCAPTION : HTCLIENT;
++    }
++  }
++
+   // Check if the point is in the web_app_frame_toolbar_. Because this toolbar
+   // can entirely be within the window controls overlay area, this check needs
+   // to be done before the window controls overlay area check below.
+@@ -5041,6 +5069,34 @@ void BrowserView::AddedToWidget() {
    frame_view->UpdateMinimumSize();
    using_native_frame_ = browser_widget_->ShouldUseNativeFrame();
  
