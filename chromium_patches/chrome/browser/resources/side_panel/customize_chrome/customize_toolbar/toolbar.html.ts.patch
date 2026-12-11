@@ -1,0 +1,29 @@
+diff --git a/chrome/browser/resources/side_panel/customize_chrome/customize_toolbar/toolbar.html.ts b/chrome/browser/resources/side_panel/customize_chrome/customize_toolbar/toolbar.html.ts
+index 70cbf7ba330bd..1d7c7d238a70d 100644
+--- a/chrome/browser/resources/side_panel/customize_chrome/customize_toolbar/toolbar.html.ts
++++ b/chrome/browser/resources/side_panel/customize_chrome/customize_toolbar/toolbar.html.ts
+@@ -13,19 +13,12 @@ export function getHtml(this: ToolbarElement) {
+       back-button-aria-label="$i18n{backButton}"
+       back-button-title="$i18n{backButton}">
+     <h2 slot="heading">$i18n{toolbarHeader}</h2>
++    <cr-button id="resetToDefaultButton" slot="metadata"
++        @click="${this.onResetToDefaultClick_}"
++        ?disabled="${this.resetToDefaultDisabled_}">
++      $i18n{resetToDefaultButtonLabel}
++    </cr-button>
+   </sp-heading>
+-  <div id="miniToolbarBackground">
+-    <svg id="miniToolbar" src="icons/mini_toolbar.svg">
+-      <use href="icons/mini_toolbar.svg#miniToolbar"></use>
+-    </svg>
+-  </div>
+-  <div class="intro-text">$i18n{chooseToolbarIconsLabel}</div>
+-  <cr-button id="resetToDefaultButton" class="floating-button"
+-      @click="${this.onResetToDefaultClick_}"
+-      ?disabled="${this.resetToDefaultDisabled_}">
+-    <div id="resetToDefaultIcon" class="cr-icon" slot="prefix-icon"></div>
+-    $i18n{resetToDefaultButtonLabel}
+-  </cr-button>
+ </div>
+ <hr class="sp-cards-separator">
+ <div class="sp-card" id="pinningSelectionCard">

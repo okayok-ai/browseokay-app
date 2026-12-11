@@ -6,9 +6,6 @@ import type {BrowseokaySyncPageElement} from './browseokay_sync_page.js';
 
 export function getHtml(this: BrowseokaySyncPageElement) {
   return html`<!--_html_template_start_-->
-<input id="backupFileInput" type="file" accept="application/json,.json" hidden
-    @change="${this.onBackupFileChange_}">
-
 ${this.viewMode_ === 'main' ? html`
   <section class="bo-card">
     <sp-heading class="bo-card-head"
@@ -68,34 +65,6 @@ ${this.viewMode_ === 'main' ? html`
         登录 Browseokay 账号
       </button>
     `}
-  </section>
-
-  <section class="bo-card">
-    <div class="bo-group-title">备份与恢复</div>
-    <button type="button" class="backup-item-btn"
-        @click="${this.onExportBackupClick_}">
-      <span>
-        <span class="backup-item-title">导出备份数据</span>
-        <span class="backup-item-sub">从当前本地数据导出 JSON 备份</span>
-      </span>
-      <cr-icon icon="cr:chevron-right"></cr-icon>
-    </button>
-    <button type="button" class="backup-item-btn"
-        @click="${this.onImportBackupClick_}">
-      <span>
-        <span class="backup-item-title">导入备份数据</span>
-        <span class="backup-item-sub">从备份文件恢复桌面与网站数据</span>
-      </span>
-      <cr-icon icon="cr:chevron-right"></cr-icon>
-    </button>
-    <button type="button" class="backup-item-btn"
-        @click="${this.onRepairDataClick_}">
-      <span>
-        <span class="backup-item-title">修复数据</span>
-        <span class="backup-item-sub">清理重复项并找回异常或损坏的设置</span>
-      </span>
-      <cr-icon icon="cr:chevron-right"></cr-icon>
-    </button>
 
     ${this.statusMessage_ ? html`
       <div class="sync-toast">${this.statusMessage_}</div>
@@ -110,7 +79,7 @@ ${this.viewMode_ === 'main' ? html`
     </sp-heading>
 
     <div class="bo-subhead">
-      我们至多为您保留 3 个手动备份节点与 3 个自动备份节点
+      最多保留 3 个手动备份节点与 3 个自动备份节点
     </div>
 
     ${this.loadingSnapshots_ ? html`

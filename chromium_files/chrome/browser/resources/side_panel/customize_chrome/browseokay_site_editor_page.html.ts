@@ -141,10 +141,9 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
       ` : ''}
     </div>
   </form>
-</section>
 
 ${!this.isEditingExisting_() && this.getRecommendedSites_().length > 0 ? html`
-  <section class="bo-card">
+    <hr class="bo-divider">
     <div class="bo-group-title">常用网站推荐</div>
     <div class="rec-sites-grid">
       ${this.getRecommendedSites_().map(item => html`
@@ -160,7 +159,7 @@ ${!this.isEditingExisting_() && this.getRecommendedSites_().length > 0 ? html`
         </button>
       `)}
     </div>
-  </section>
 ` : ''}
+</section>
 <!--_html_template_end_-->`;
 }

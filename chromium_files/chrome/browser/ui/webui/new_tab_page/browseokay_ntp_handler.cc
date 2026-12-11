@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -107,7 +108,42 @@ CollectionsCache& GetCollectionsCache() {
 
 bool IsValidSourceParam(const std::string& source) {
   return source == "all" || source == "curated" || source == "unsplash" ||
-         source == "pixabay";
+         source == "pixabay" || source == "wallhaven" || source == "nasa" ||
+         source == "wikimedia";
+}
+
+// Reads a numeric config field that may have been serialized as int or double.
+double ReadConfigNumber(const base::DictValue& dict, std::string_view key) {
+  if (std::optional<double> d = dict.FindDouble(key)) {
+    return *d;
+  }
+  return 0;
+}
+
+// Never let a save with a stale `lastSyncVersion` (e.g. from a side panel that
+// loaded state before the NTP finished a cloud push) move the stored sync
+// version backwards; that produced false self-conflicts on a single device.
+void PreserveMonotonicSyncVersion(PrefService* prefs, base::DictValue& incoming) {
+  const std::string& existing_json =
+      prefs->GetString(browseokay::kNtpConfigJsonPref);
+  if (existing_json.empty()) {
+    return;
+  }
+  std::optional<base::DictValue> existing =
+      base::JSONReader::ReadDict(existing_json, base::JSON_PARSE_RFC);
+  if (!existing) {
+    return;
+  }
+  const base::DictValue& old_dict = *existing;
+  const double old_version = ReadConfigNumber(old_dict, "lastSyncVersion");
+  const double new_version = ReadConfigNumber(incoming, "lastSyncVersion");
+  if (old_version <= new_version) {
+    return;
+  }
+  incoming.Set("lastSyncVersion", old_version);
+  if (const std::string* old_at = old_dict.FindString("lastSyncAt")) {
+    incoming.Set("lastSyncAt", *old_at);
+  }
 }
 
 bool IsValidToneParam(const std::string& tone) {
@@ -233,6 +269,10 @@ void BrowseokayNtpHandler::RegisterMessages() {
   web_ui()->RegisterMessageCallback(
       "browseokayNtpRestoreSnapshot",
       base::BindRepeating(&BrowseokayNtpHandler::HandleRestoreSnapshot,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpTrackWallpaper",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleTrackWallpaper,
                           base::Unretained(this)));
 }
 
@@ -382,8 +422,10 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
     }
     if (const base::Value* config = payload.Find("config")) {
       if (config->is_dict()) {
+        base::DictValue next_config = config->GetDict().Clone();
+        PreserveMonotonicSyncVersion(prefs, next_config);
         std::string serialized;
-        if (base::JSONWriter::Write(*config, &serialized)) {
+        if (base::JSONWriter::Write(next_config, &serialized)) {
           prefs->SetString(browseokay::kNtpConfigJsonPref, serialized);
         }
       } else if (config->is_none()) {
@@ -614,6 +656,25 @@ void BrowseokayNtpHandler::HandleSearchWallpapers(
   AppendQueryParam(&url, &has_query, "page", base::NumberToString(page), false);
   AppendQueryParam(&url, &has_query, "per_page", base::NumberToString(per_page),
                    false);
+  FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
+}
+
+void BrowseokayNtpHandler::HandleTrackWallpaper(const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const std::string& id = args[1].GetString();
+  if (!base::StartsWith(id, "unsplash-") || id.size() > 64) {
+    base::DictValue res;
+    res.Set("ok", false);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+  std::string url = base::StrCat({kWallpapersBaseUrl, "/track"});
+  bool has_query = false;
+  AppendQueryParam(&url, &has_query, "id", id);
   FetchWallpaperJson(callback_id, url, /*cache_as_collections=*/false);
 }
 

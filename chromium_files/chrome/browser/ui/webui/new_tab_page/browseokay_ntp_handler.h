@@ -52,6 +52,7 @@ class BrowseokayNtpHandler : public content::WebUIMessageHandler {
   void HandleListSnapshots(const base::ListValue& args);
   void HandleCreateSnapshot(const base::ListValue& args);
   void HandleRestoreSnapshot(const base::ListValue& args);
+  void HandleTrackWallpaper(const base::ListValue& args);
 
   base::DictValue BuildStateDict();
   void OnNtpPrefChanged();

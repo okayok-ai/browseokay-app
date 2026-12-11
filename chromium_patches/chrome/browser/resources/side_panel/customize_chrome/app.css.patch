@@ -1,23 +1,80 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.css b/chrome/browser/resources/side_panel/customize_chrome/app.css
-index 7d84305c5889b..eee2e6c6cccc0 100644
+index 7d84305c5889b..f63c3c05a2eef 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.css
-@@ -59,76 +59,253 @@ sp-heading {
+@@ -32,17 +32,39 @@
+   /* Gap between grid tiles; always half the inline padding (8px at >= 360px,
+    * 4px at 200px). */
+   --customize-chrome-grid-gap: calc(var(--sp-card-inline-padding) / 2);
++  /* Browseokay design tokens (mirrors browseokay_subpage_shared.css): shadcn
++   * structure with colors taken from the browser theme (--color-sys-*). */
++  --bo-card: var(--color-side-panel-card-background, var(--color-sys-base, #fff));
++  --bo-fg: var(--color-sys-on-surface, var(--cr-primary-text-color, #18181b));
++  --bo-muted-fg: var(--color-sys-on-surface-subtle,
++      var(--cr-secondary-text-color, #71717a));
++  --bo-muted: color-mix(in srgb, var(--bo-fg) 5%, transparent);
++  --bo-muted-strong: color-mix(in srgb, var(--bo-fg) 9%, transparent);
++  --bo-border: color-mix(
++      in srgb, var(--color-sys-outline, var(--bo-muted-fg)) 30%, transparent);
++  --bo-primary: var(--color-sys-primary, var(--bo-fg));
++  --bo-primary-fg: var(--color-sys-on-primary, var(--bo-card));
++  --bo-ring: color-mix(in srgb, var(--bo-primary) 40%, transparent);
++  --bo-danger: var(--color-sys-error, #dc2626);
++  --bo-radius: 12px;
++  --bo-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+ }
+ 
+ #container {
+   box-sizing: border-box;
+-  color: var(--cr-primary-text-color);
++  color: var(--bo-fg);
+   display: block;
+   height: 100%;
+-  padding: var(--sp-body-padding) 0;
++  padding: 0 0 var(--sp-body-padding);
+   position: relative;
+ }
+ 
++#overviewPage,
++#appearancePage,
++#toolbarPage {
++  padding-top: var(--sp-body-padding);
++}
++
+ .section {
+   display: block;
+ }
+@@ -59,76 +81,249 @@ sp-heading {
        var(--customize-chrome-max-width) - 2 * var(--sp-body-padding));
  }
  
 -#toolbarButton {
 +#appearancePage .sp-card {
-+  border: 1px solid
-+      color-mix(in srgb, var(--color-sys-outline, #899390) 16%, transparent);
-+  border-radius: 14px;
++  background: var(--bo-card);
++  border: 1px solid var(--bo-border);
++  border-radius: var(--bo-radius);
++  box-shadow: var(--bo-shadow);
++  padding-top: 0;
 +}
 +
++/* Sticky sub-page heading. */
++#appearancePage sp-heading {
++  background: var(--bo-card);
++  border-bottom: 1px solid var(--bo-border);
++  border-radius: calc(var(--bo-radius) - 1px) calc(var(--bo-radius) - 1px) 0 0;
++  margin: 0 0 8px;
++  padding: 8px 12px 8px var(--sp-card-inline-padding);
++  position: sticky;
++  top: 0;
++  z-index: 5;
++}
++
++/* Overview: one single-row card per section. */
 +.bo-list-card {
-+  background: var(--color-side-panel-card-background);
-+  border: 1px solid
-+      color-mix(in srgb, var(--color-sys-outline, #899390) 16%, transparent);
-+  border-radius: 14px;
++  background: var(--bo-card);
++  border: 1px solid var(--bo-border);
++  border-radius: var(--bo-radius);
++  box-shadow: var(--bo-shadow);
 +  box-sizing: border-box;
 +  margin: 0 var(--sp-body-padding) 8px;
 +  max-width: calc(
@@ -30,80 +87,68 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 +  align-items: center;
 +  background: transparent;
    border: none;
+-  color: var(--cr-primary-text-color);
 +  box-sizing: border-box;
-   color: var(--cr-primary-text-color);
++  color: var(--bo-fg);
 +  cursor: pointer;
    display: flex;
 -  height: 52px;
 +  flex-direction: row;
 +  font-family: inherit;
-+  height: 48px;
++  height: 46px;
    justify-content: space-between;
 -  padding: 8px var(--sp-card-inline-padding);
-+  padding: 0 12px 0 14px;
++  padding: 0 12px;
 +  position: relative;
 +  text-align: left;
 +  transition: background-color 120ms ease;
 +  width: 100%;
 +}
 +
-+.bo-nav-row + .bo-nav-row::before {
-+  background: color-mix(
-+      in srgb, var(--color-sys-divider, rgba(127, 127, 127, 0.2)) 70%,
-+      transparent);
-+  content: '';
-+  height: 1px;
-+  inset-inline-end: 14px;
-+  inset-inline-start: 52px;
-+  position: absolute;
-+  top: 0;
-+}
-+
 +.bo-nav-row:hover {
-+  background: var(
-+      --color-sys-state-hover-on-subtle, rgba(127, 127, 127, 0.08));
++  background: var(--bo-muted);
 +}
 +
 +.bo-nav-row:active {
-+  background: color-mix(
-+      in srgb, var(--color-sys-on-surface, #1f2329) 10%, transparent);
++  background: var(--bo-muted-strong);
 +}
 +
 +.bo-nav-row:focus-visible {
-+  outline: 2px solid var(--cr-focus-outline-color, #0b57d0);
++  outline: 2px solid var(--bo-ring);
 +  outline-offset: -2px;
-+}
-+
+ }
+ 
+-#toolbar-customization-heading {
+-  padding: 0;
 +.bo-nav-left {
 +  align-items: center;
 +  display: flex;
 +  gap: 10px;
 +  min-width: 0;
-+}
-+
+ }
+ 
+-#toolbar-customization-inner-heading {
 +.bo-nav-badge {
 +  align-items: center;
-+  background: color-mix(
-+      in srgb, var(--color-sys-on-surface, #1f2329) 7%, transparent);
++  background: var(--bo-card);
++  border: 1px solid var(--bo-border);
 +  border-radius: 8px;
-+  color: var(--cr-secondary-text-color);
++  box-sizing: border-box;
++  color: var(--bo-fg);
 +  display: inline-flex;
 +  flex-shrink: 0;
 +  height: 28px;
 +  justify-content: center;
 +  overflow: hidden;
 +  width: 28px;
- }
- 
--#toolbar-customization-heading {
--  padding: 0;
++}
++
 +.bo-nav-badge svg {
 +  display: block;
 +  height: 15px;
 +  width: 15px;
- }
- 
--#toolbar-customization-inner-heading {
++}
++
 +.bo-nav-right {
    align-items: center;
    display: flex;
@@ -120,32 +165,35 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 -customize-chrome-wallpaper-search,
 -customize-chrome-toolbar {
 +.bo-nav-right cr-icon {
-+  color: var(--cr-secondary-text-color);
-+  flex-shrink: 0;
-+  opacity: 0.72;
 +  --iron-icon-height: 16px;
 +  --iron-icon-width: 16px;
++  color: var(--bo-muted-fg);
++  flex-shrink: 0;
 +}
 +
 +.bo-nav-title {
-+  color: var(--cr-primary-text-color);
++  color: var(--bo-fg);
 +  font-size: 13px;
 +  font-weight: 500;
 +  white-space: nowrap;
 +}
 +
 +.bo-nav-summary {
-+  color: var(--cr-secondary-text-color);
++  color: var(--bo-muted-fg);
 +  font-size: 11.5px;
 +  font-weight: 400;
-+  max-width: 126px;
++  max-width: 140px;
 +  overflow: hidden;
 +  text-overflow: ellipsis;
 +  white-space: nowrap;
 +}
 +
++.bo-nav-summary.muted {
++  opacity: 0.55;
++}
++
 +.bo-nav-swatch {
-+  border: 1px solid rgba(127, 127, 127, 0.24);
++  border: 1px solid var(--bo-border);
 +  border-radius: 50%;
    display: block;
 -  max-width: var(--customize-chrome-max-width);
@@ -162,17 +210,6 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
  
 -customize-chrome-appearance {
 -  margin-bottom: 0;
-+.bo-nav-icon-mini {
-+  align-items: center;
-+  display: inline-flex;
-+  font-size: 10px;
-+  font-weight: 700;
-+  height: 18px;
-+  justify-content: center;
-+  line-height: 1;
-+  width: 18px;
-+}
-+
 +.bo-reset-footer {
 +  display: flex;
 +  flex-direction: column;
@@ -181,14 +218,15 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
  }
  
 -#extensions .description {
+-  color: var(--cr-secondary-text-color);
+-  font-weight: 400;
+-  padding: 0 var(--sp-card-inline-padding) 4px;
 +.bo-reset-btn {
 +  align-self: center;
 +  background: transparent;
 +  border: none;
 +  border-radius: 8px;
-   color: var(--cr-secondary-text-color);
--  font-weight: 400;
--  padding: 0 var(--sp-card-inline-padding) 4px;
++  color: var(--bo-muted-fg);
 +  cursor: pointer;
 +  font-family: inherit;
 +  font-size: 12px;
@@ -199,17 +237,17 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 -.description a {
 -  color: var(--cr-link-color);
 +.bo-reset-btn:hover {
-+  background: var(--color-sys-state-hover-on-subtle, rgba(127, 127, 127, 0.09));
-+  color: var(--cr-primary-text-color);
++  background: var(--bo-muted);
++  color: var(--bo-fg);
  }
  
 -#buttonContainer {
 +.bo-reset-confirm {
 +  align-items: center;
-+  background: var(--color-side-panel-card-background);
-+  border: 1px solid
-+      color-mix(in srgb, var(--color-sys-outline, #899390) 18%, transparent);
-+  border-radius: 12px;
++  background: var(--bo-card);
++  border: 1px solid var(--bo-border);
++  border-radius: var(--bo-radius);
++  box-shadow: var(--bo-shadow);
 +  box-sizing: border-box;
    display: flex;
 -  flex-wrap: wrap;
@@ -223,7 +261,7 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 -#couponsButton .cr-icon {
 -  --cr-icon-image: url(icons/coupons_old.svg);
 +.bo-reset-confirm-text {
-+  color: var(--cr-secondary-text-color);
++  color: var(--bo-muted-fg);
 +  font-size: 12px;
 +  line-height: 1.3;
  }
@@ -240,7 +278,6 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 -  --cr-icon-image: url(icons/productivity_old.svg);
 +.bo-reset-cancel,
 +.bo-reset-danger {
-+  border: none;
 +  border-radius: 7px;
 +  cursor: pointer;
 +  font-family: inherit;
@@ -248,30 +285,30 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 +  font-weight: 500;
 +  height: 26px;
 +  padding: 0 10px;
-+}
-+
-+.bo-reset-cancel {
-+  background: color-mix(
-+      in srgb, var(--color-sys-on-surface, #1f2329) 8%, transparent);
-+  color: var(--cr-primary-text-color);
  }
  
 -:host-context([webui-rounded-icons]) {
 -  #couponsButton .cr-icon {
 -    --cr-icon-image: url(icons/coupons.svg);
 -  }
-+.bo-reset-danger {
-+  background: color-mix(
-+      in srgb, var(--color-sys-error, #d93025) 14%, transparent);
-+  color: var(--color-sys-error, #d93025);
++.bo-reset-cancel {
++  background: var(--bo-card);
++  border: 1px solid var(--bo-border);
++  color: var(--bo-fg);
 +}
- 
--  #productivityButton .cr-icon {
--    --cr-icon-image: url(icons/productivity.svg);
--  }
++
++.bo-reset-cancel:hover {
++  background: var(--bo-muted);
++}
++
++.bo-reset-danger {
++  background: var(--bo-danger);
++  border: 1px solid var(--bo-danger);
++  color: #fff;
++}
++
 +.bo-reset-danger:hover {
-+  background: color-mix(
-+      in srgb, var(--color-sys-error, #d93025) 22%, transparent);
++  opacity: 0.9;
 +}
 +
 +customize-chrome-appearance,
@@ -289,7 +326,10 @@ index 7d84305c5889b..eee2e6c6cccc0 100644
 +  max-width: var(--customize-chrome-max-width);
 +  width: 100%;
 +}
-+
+ 
+-  #productivityButton .cr-icon {
+-    --cr-icon-image: url(icons/productivity.svg);
+-  }
 +customize-chrome-appearance {
 +  margin-bottom: 0;
  }

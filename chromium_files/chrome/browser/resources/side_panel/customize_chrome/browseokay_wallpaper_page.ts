@@ -3,45 +3,194 @@
 import 'chrome://customize-chrome-side-panel.top-chrome/shared/sp_heading.js';
 import '/strings.m.js';
 
+import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
-import type {BrowseokayNtpConfig, BrowseokayWallpaperItem, BrowseokayWallpaperSourceInfo, WallpaperAutoInterval, WallpaperSource} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, fetchBrowseokayCollections, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, saveBrowseokayNtpState, searchBrowseokayWallpapers, SOLID_AND_GRADIENT_WALLPAPERS, toWebUiImageUrl, WALLPAPER_COLOR_FILTERS, WALLPAPER_TAG_FILTERS} from './browseokay_ntp_shared.js';
+import type {BrowseokayNtpConfig, BrowseokayWallpaperItem, OnlineProviderInfo, OnlineWallpaperProvider, WallpaperAutoInterval, WallpaperSource} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, fetchBrowseokayCollections, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, ONLINE_WALLPAPER_PROVIDERS, saveBrowseokayNtpState, searchBrowseokayWallpapers, SOLID_AND_GRADIENT_WALLPAPERS, toWebUiImageUrl, trackBrowseokayWallpaperUse, WALLPAPER_COLOR_FILTERS} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_wallpaper_page.html.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
-type BusyAction = '' | 'daily' | 'random' | 'search';
+type BusyAction = '' | 'random';
 type ViewMode = 'main' | 'gallery';
 type GalleryTab = 'pick' | 'sources';
-type PickSubTab = 'curated' | 'gradients' | 'local' | 'library';
+type PickSubTab = 'curated' | 'solid' | 'local' | 'recent' | 'favorites';
+type ColorBucket =
+    'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' |
+    'black';
 
-const FALLBACK_SOURCES: BrowseokayWallpaperSourceInfo[] = [
+interface PickSubTabInfo {
+  id: PickSubTab;
+  label: string;
+}
+
+interface CuratedTag {
+  id: string;
+  label: string;
+  // Server-side collection ids that belong to this tag (future-proof: the
+  // manifest currently ships a single 'curated-5k' collection).
+  collections: string[];
+  // Lower-case keywords matched as whole words against the item title.
+  keywords: string[];
+}
+
+interface RotationSourceInfo {
+  id: WallpaperSource;
+  label: string;
+}
+
+const PICK_SUB_TABS: PickSubTabInfo[] = [
+  {id: 'curated', label: '5K 精选'},
+  {id: 'solid', label: '纯色'},
+  {id: 'local', label: '本地'},
+  {id: 'recent', label: '最近'},
+  {id: 'favorites', label: '收藏'},
+];
+
+// The only sources 「自动更换壁纸」 may rotate through. Bing and NASA are excluded.
+const ROTATION_SOURCES: RotationSourceInfo[] = [
+  {id: 'curated', label: '5K 精选'},
+  {id: 'unsplash', label: 'Unsplash'},
+  {id: 'wallhaven', label: 'Wallhaven'},
+  {id: 'wikimedia', label: 'Wikimedia'},
+];
+
+// Client-side tag filters for the curated 5K manifest. Items carry an English
+// title (e.g. "Aerial photography of mountain covered with fog") and a
+// collection id, so tags map onto collections plus title keywords.
+const CURATED_TAGS: CuratedTag[] = [
+  {id: 'all', label: '全部', collections: [], keywords: []},
   {
-    id: 'all',
-    name: '全部精选',
-    description: '5K 精选与 Unsplash 联合浏览',
-    enabled: true,
+    id: 'mountain',
+    label: '山川',
+    collections: ['mountains'],
+    keywords: [
+      'mountain', 'peak', 'hill', 'glacier', 'dune', 'rock', 'cliff',
+      'canyon', 'fuji', 'vestrahorn', 'yosemite', 'moutain',
+    ],
   },
   {
-    id: 'curated',
-    name: '5K 精选',
-    description: '自有 R2 极速 5K 超清摄影壁纸库',
-    enabled: true,
+    id: 'forest',
+    label: '森林',
+    collections: ['forest', 'nature'],
+    keywords: [
+      'forest', 'tree', 'pine', 'leaf', 'leaves', 'leafed', 'plant',
+      'grass', 'bamboo', 'field', 'woods',
+    ],
   },
   {
-    id: 'unsplash',
-    name: 'Unsplash',
-    description: '全球高品质摄影壁纸库',
-    enabled: true,
+    id: 'water',
+    label: '水景',
+    collections: ['ocean', 'water'],
+    keywords: [
+      'water', 'lake', 'sea', 'ocean', 'river', 'waterfall', 'waterfalls',
+      'beach', 'seashore', 'beachline', 'island', 'coast', 'wave', 'fjord',
+      'bay',
+    ],
   },
   {
-    id: 'pixabay',
-    name: 'Pixabay',
-    description: '免费高清摄影与插画壁纸库',
-    enabled: false,
+    id: 'sunset',
+    label: '日落',
+    collections: ['sunset'],
+    keywords: ['sunset', 'sunrise', 'golden', 'dusk', 'yellow sky'],
+  },
+  {
+    id: 'night',
+    label: '夜空',
+    collections: ['night', 'space'],
+    keywords: ['night', 'star', 'stars', 'moon', 'milky way', 'galaxy'],
+  },
+  {
+    id: 'mist',
+    label: '云雾',
+    collections: [],
+    keywords: ['fog', 'foggy', 'mist', 'cloud', 'clouds', 'cloudy'],
+  },
+  {
+    id: 'snow',
+    label: '雪景',
+    collections: ['winter'],
+    keywords: ['snow', 'snowy', 'snow-covered', 'snow-capped', 'glacier', 'ice'],
+  },
+  {
+    id: 'aerial',
+    label: '航拍',
+    collections: [],
+    keywords: ['aerial', 'bird', 'drone'],
+  },
+  {
+    id: 'city',
+    label: '城市',
+    collections: ['city', 'architecture'],
+    keywords: [
+      'city', 'bridge', 'road', 'highway', 'building', 'buildings', 'house',
+      'street', 'san francisco', 'golden gate',
+    ],
+  },
+  {
+    id: 'minimal',
+    label: '极简',
+    collections: ['minimal'],
+    keywords: [
+      'blurry', 'minimal', 'mug', 'grayscale', 'shallow focus', 'closeup',
+      'wall', 'silhouette',
+    ],
   },
 ];
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Buckets a manifest `dominant_color` (#rrggbb) into one of the color dots.
+function classifyDominantColor(hex?: string): ColorBucket|null {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) {
+    return null;
+  }
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (l < 0.06) {
+    return 'black';
+  }
+  if (s < 0.15) {
+    return l < 0.4 ? 'black' : null;
+  }
+  let h = 0;
+  if (max === r) {
+    h = ((g - b) / d) % 6;
+  } else if (max === g) {
+    h = (b - r) / d + 2;
+  } else {
+    h = (r - g) / d + 4;
+  }
+  h = (h * 60 + 360) % 360;
+  if (h < 15 || h >= 330) {
+    return 'red';
+  }
+  if (h < 40) {
+    return 'orange';
+  }
+  if (h < 70) {
+    return 'yellow';
+  }
+  if (h < 160) {
+    return 'green';
+  }
+  if (h < 195) {
+    return 'teal';
+  }
+  if (h < 255) {
+    return 'blue';
+  }
+  return 'purple';
+}
 
 export class BrowseokayWallpaperPageElement extends CrLitElement {
   static get is() {
@@ -67,12 +216,18 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       galleryTab_: {type: String},
       pickSubTab_: {type: String},
       manifestItems_: {type: Array},
-      sources_: {type: Array},
-      cloudItems_: {type: Array},
-      selectedColor_: {type: String},
-      selectedTag_: {type: String},
-      searchQuery_: {type: String},
-      loading_: {type: Boolean},
+      catalogLoading_: {type: Boolean},
+      catalogError_: {type: String},
+      curatedColor_: {type: String},
+      curatedTag_: {type: String},
+      browseProvider_: {type: String},
+      providerQuery_: {type: String},
+      providerColor_: {type: String},
+      providerTag_: {type: String},
+      providerItems_: {type: Array},
+      providerLoading_: {type: Boolean},
+      providerHasMore_: {type: Boolean},
+      providerError_: {type: String},
       busyAction_: {type: String},
       errorMessage_: {type: String},
     };
@@ -88,21 +243,76 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   protected accessor galleryTab_: GalleryTab = 'pick';
   protected accessor pickSubTab_: PickSubTab = 'curated';
   private accessor manifestItems_: BrowseokayWallpaperItem[] = [];
-  private accessor sources_: BrowseokayWallpaperSourceInfo[] = FALLBACK_SOURCES;
-  private accessor cloudItems_: BrowseokayWallpaperItem[] = [];
-  protected accessor selectedColor_: string = '';
-  protected accessor selectedTag_: string = 'all';
-  protected accessor searchQuery_: string = '';
-  protected accessor loading_: boolean = false;
+  protected accessor catalogLoading_: boolean = false;
+  protected accessor catalogError_: string = '';
+  protected accessor curatedColor_: string = '';
+  protected accessor curatedTag_: string = 'all';
+  // Provider currently browsed in the 「壁纸源」 tab. Purely local UI state:
+  // it never writes config.wallpaperSource (the auto-rotation source).
+  protected accessor browseProvider_: OnlineWallpaperProvider = 'unsplash';
+  protected accessor providerQuery_: string = '';
+  protected accessor providerColor_: string = '';
+  protected accessor providerTag_: string = 'all';
+  protected accessor providerItems_: BrowseokayWallpaperItem[] = [];
+  protected accessor providerLoading_: boolean = false;
+  private accessor providerHasMore_: boolean = false;
+  protected accessor providerError_: string = '';
   protected accessor busyAction_: BusyAction = '';
   protected accessor errorMessage_: string = '';
 
   private catalogLoaded_: boolean = false;
-  private sourcesLoadedOnce_: boolean = false;
+  private providerLoadedOnce_: boolean = false;
+  private providerPage_: number = 1;
+  private providerRequestId_: number = 0;
+  private scrollObserver_: IntersectionObserver|null = null;
+  private observedSentinel_: Element|null = null;
 
   override connectedCallback() {
     super.connectedCallback();
     void this.ensureCatalogLoaded_();
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this.teardownScrollObserver_();
+  }
+
+  override updated(changedProperties: PropertyValues<this>) {
+    super.updated(changedProperties);
+    this.syncScrollObserver_();
+  }
+
+  private teardownScrollObserver_() {
+    if (this.scrollObserver_) {
+      this.scrollObserver_.disconnect();
+      this.scrollObserver_ = null;
+      this.observedSentinel_ = null;
+    }
+  }
+
+  private syncScrollObserver_() {
+    const sentinel = this.viewMode_ === 'gallery' &&
+            this.galleryTab_ === 'sources' && this.showLoadMore_()
+        ? this.shadowRoot.querySelector('#providerSentinel')
+        : null;
+    if (!sentinel) {
+      this.teardownScrollObserver_();
+      return;
+    }
+    if (sentinel === this.observedSentinel_ && this.scrollObserver_) {
+      return;
+    }
+    this.teardownScrollObserver_();
+    this.scrollObserver_ = new IntersectionObserver(
+        entries => {
+          if (entries.some(e => e.isIntersecting) && !this.providerLoading_ &&
+              this.providerHasMore_ && !this.providerError_) {
+            void this.loadProviderPage_(true);
+          }
+        },
+        {rootMargin: '260px 0px'});
+    this.scrollObserver_.observe(sentinel);
+    this.observedSentinel_ = sentinel;
   }
 
   focusOnBackButton() {
@@ -123,59 +333,29 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     this.fire('back-click');
   }
 
-  protected getColorFilters_() {
-    return WALLPAPER_COLOR_FILTERS;
+  // ---- Main view helpers ----
+
+  // Dim and blur only make sense on real photos (remote or local), not on
+  // solid/gradient fills.
+  protected isPhotoWallpaper_(): boolean {
+    return !!this.wallpaper && this.wallpaper.type !== 'gradient';
   }
 
-  protected getTagFilters_() {
-    return WALLPAPER_TAG_FILTERS;
+  protected getAutoInterval_(): WallpaperAutoInterval {
+    return this.config.wallpaperAutoInterval || 'never';
   }
 
-  protected getAvailableSources_(): BrowseokayWallpaperSourceInfo[] {
-    return this.sources_.filter(s => s.enabled || s.id === 'all' || s.id === 'curated');
+  protected getRotationSources_(): RotationSourceInfo[] {
+    return ROTATION_SOURCES;
   }
 
-  protected getCurated5kItems_(): BrowseokayWallpaperItem[] {
-    return this.manifestItems_.filter(i => i.type === 'image');
+  private getRotationSource_(): WallpaperSource {
+    const src = this.config.wallpaperSource;
+    return ROTATION_SOURCES.some(s => s.id === src) ? src : 'curated';
   }
 
-  protected getGradientItems_(): BrowseokayWallpaperItem[] {
-    const manifestGrads =
-        this.manifestItems_.filter(i => i.type === 'gradient');
-    const seen = new Set(manifestGrads.map(i => i.id));
-    return [
-      ...manifestGrads,
-      ...SOLID_AND_GRADIENT_WALLPAPERS.filter(i => !seen.has(i.id)),
-    ];
-  }
-
-  protected getSourceBrowseItems_(): BrowseokayWallpaperItem[] {
-    if (this.cloudItems_.length > 0) {
-      return this.cloudItems_;
-    }
-    if ((this.config.wallpaperSource === 'curated' ||
-         this.config.wallpaperSource === 'all') &&
-        !this.searchQuery_.trim() && !this.selectedColor_ &&
-        this.selectedTag_ === 'all') {
-      return this.getCurated5kItems_();
-    }
-    return [];
-  }
-
-  protected getFavoriteWallpapers_(): BrowseokayWallpaperItem[] {
-    return this.config.favoriteWallpapers || [];
-  }
-
-  protected getRecentWallpapers_(): BrowseokayWallpaperItem[] {
-    return this.config.recentWallpapers || [];
-  }
-
-  protected isFavorite_(id: string): boolean {
-    return (this.config.favoriteWallpapers || []).some(w => w.id === id);
-  }
-
-  protected is5kWallpaper_(item: BrowseokayWallpaperItem): boolean {
-    return item.id.startsWith('5k-');
+  protected isRotationSourceActive_(id: WallpaperSource): boolean {
+    return this.getRotationSource_() === id;
   }
 
   protected rangeStyle_(value: number, min: number, max: number): string {
@@ -183,93 +363,11 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     return `--range-pct: ${pct.toFixed(1)}%`;
   }
 
-  private async ensureCatalogLoaded_() {
-    if (this.catalogLoaded_ || this.loading_) {
-      return;
-    }
-    this.loading_ = true;
-    this.errorMessage_ = '';
-    try {
-      const res = await fetchBrowseokayCollections();
-      if (res.ok && res.data) {
-        this.manifestItems_ = res.data.items || [];
-        const serverSources = res.data.sources || [];
-        this.sources_ = FALLBACK_SOURCES.map(fallback => {
-          const match = serverSources.find(s => s.id === fallback.id);
-          if (match) {
-            return match;
-          }
-          if (fallback.id === 'unsplash') {
-            return {
-              ...fallback,
-              enabled: Boolean(res.data?.unsplash_enabled),
-            };
-          }
-          if (fallback.id === 'pixabay') {
-            return {
-              ...fallback,
-              enabled: Boolean(res.data?.pixabay_enabled),
-            };
-          }
-          return fallback;
-        });
-        this.catalogLoaded_ = true;
-      } else {
-        this.errorMessage_ = res.error || '无法加载精选壁纸库';
-      }
-    } catch {
-      this.errorMessage_ = '壁纸服务连接失败';
-    } finally {
-      this.loading_ = false;
-    }
-  }
-
-  private async loadSourceWallpapers_() {
-    const source: WallpaperSource = this.config.wallpaperSource || 'all';
-    if (source === 'curated' && !this.searchQuery_.trim() &&
-        !this.selectedColor_ && this.selectedTag_ === 'all') {
-      await this.ensureCatalogLoaded_();
-      this.cloudItems_ = this.getCurated5kItems_();
-      this.sourcesLoadedOnce_ = true;
-      return;
-    }
-
-    this.busyAction_ = 'search';
-    this.errorMessage_ = '';
-    this.sourcesLoadedOnce_ = true;
-
-    const tagObj = WALLPAPER_TAG_FILTERS.find(t => t.id === this.selectedTag_);
-    const typedQuery = this.searchQuery_.trim();
-    const effectiveQuery = typedQuery || (tagObj ? tagObj.query : '');
-
-    try {
-      const res = await searchBrowseokayWallpapers({
-        q: effectiveQuery,
-        source,
-        color: this.selectedColor_,
-      });
-      if (res.ok && res.data) {
-        this.cloudItems_ = res.data.items || [];
-      } else {
-        this.errorMessage_ = res.error || '加载在线壁纸失败';
-      }
-    } catch {
-      this.errorMessage_ = '壁纸搜索请求失败';
-    } finally {
-      this.busyAction_ = '';
-    }
-  }
-
   protected getPreviewStyle_(): string {
     if (!this.wallpaper) {
       return '';
     }
-    if (this.wallpaper.type === 'gradient' && this.wallpaper.css_background) {
-      return `background: ${this.wallpaper.css_background}`;
-    }
-    const imgUrl =
-        toWebUiImageUrl(this.wallpaper.thumb_url || this.wallpaper.url);
-    return imgUrl ? `background-image: url("${imgUrl}")` : '';
+    return this.getItemThumbStyle_(this.wallpaper);
   }
 
   protected getItemThumbStyle_(item: BrowseokayWallpaperItem): string {
@@ -280,6 +378,200 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     return u ? `background-image: url("${u}")` : '';
   }
 
+  // ---- Gallery: 精选壁纸 ----
+
+  protected getPickSubTabs_(): PickSubTabInfo[] {
+    return PICK_SUB_TABS;
+  }
+
+  protected getColorFilters_() {
+    return WALLPAPER_COLOR_FILTERS;
+  }
+
+  protected getCuratedTags_(): CuratedTag[] {
+    return CURATED_TAGS;
+  }
+
+  private getCurated5kItems_(): BrowseokayWallpaperItem[] {
+    return this.manifestItems_.filter(i => i.type === 'image');
+  }
+
+  private getGradientItems_(): BrowseokayWallpaperItem[] {
+    const manifestGrads =
+        this.manifestItems_.filter(i => i.type === 'gradient');
+    const seen = new Set(manifestGrads.map(i => i.id));
+    return [
+      ...manifestGrads,
+      ...SOLID_AND_GRADIENT_WALLPAPERS.filter(i => !seen.has(i.id)),
+    ];
+  }
+
+  private matchesCuratedTag_(item: BrowseokayWallpaperItem): boolean {
+    const tag = CURATED_TAGS.find(t => t.id === this.curatedTag_);
+    if (!tag || tag.id === 'all') {
+      return true;
+    }
+    if (item.collection && tag.collections.includes(item.collection)) {
+      return true;
+    }
+    const title = (item.title || '').toLowerCase();
+    return tag.keywords.some(
+        kw => new RegExp(`\\b${escapeRegExp(kw)}(s|es)?\\b`).test(title));
+  }
+
+  private getFilteredCuratedItems_(): BrowseokayWallpaperItem[] {
+    return this.getCurated5kItems_().filter(item => {
+      if (this.curatedColor_ &&
+          classifyDominantColor(item.dominant_color) !== this.curatedColor_) {
+        return false;
+      }
+      return this.matchesCuratedTag_(item);
+    });
+  }
+
+  private getFavoriteWallpapers_(): BrowseokayWallpaperItem[] {
+    return this.config.favoriteWallpapers || [];
+  }
+
+  private getRecentWallpapers_(): BrowseokayWallpaperItem[] {
+    return this.config.recentWallpapers || [];
+  }
+
+  // Items for the shared image grid of the current 精选壁纸 sub-tab.
+  protected getPickItems_(): BrowseokayWallpaperItem[] {
+    switch (this.pickSubTab_) {
+      case 'curated':
+        return this.getFilteredCuratedItems_();
+      case 'solid':
+        return this.getGradientItems_();
+      case 'recent':
+        return this.getRecentWallpapers_();
+      case 'favorites':
+        return this.getFavoriteWallpapers_();
+      default:
+        return [];
+    }
+  }
+
+  // True while the curated manifest is loading or failed, in the 5K tab.
+  protected isCatalogPending_(): boolean {
+    return this.pickSubTab_ === 'curated' &&
+        (this.catalogLoading_ || !!this.catalogError_);
+  }
+
+  protected getPickEmptyText_(): string {
+    switch (this.pickSubTab_) {
+      case 'curated':
+        return this.getCurated5kItems_().length === 0 ? '暂无精选壁纸' :
+                                                        '没有符合筛选条件的壁纸';
+      case 'recent':
+        return '使用过的壁纸会出现在这里';
+      case 'favorites':
+        return '暂无收藏，悬停壁纸点击心形即可收藏';
+      default:
+        return '暂无壁纸';
+    }
+  }
+
+  protected isFavorite_(id: string): boolean {
+    return (this.config.favoriteWallpapers || []).some(w => w.id === id);
+  }
+
+  protected isActiveItem_(item: BrowseokayWallpaperItem): boolean {
+    return this.wallpaper?.id === item.id;
+  }
+
+  // ---- Gallery: 壁纸源 ----
+
+  protected getProviders_(): OnlineProviderInfo[] {
+    return ONLINE_WALLPAPER_PROVIDERS;
+  }
+
+  protected getBrowseProviderInfo_(): OnlineProviderInfo {
+    return ONLINE_WALLPAPER_PROVIDERS.find(p => p.id === this.browseProvider_) ||
+        ONLINE_WALLPAPER_PROVIDERS[0]!;
+  }
+
+  protected showProviderEmpty_(): boolean {
+    return !this.providerLoading_ && !this.providerError_ &&
+        this.providerItems_.length === 0;
+  }
+
+  protected showLoadMore_(): boolean {
+    return !this.providerLoading_ && !this.providerError_ &&
+        this.providerHasMore_ && this.providerItems_.length > 0;
+  }
+
+  // ---- Data loading ----
+
+  private async ensureCatalogLoaded_() {
+    if (this.catalogLoaded_ || this.catalogLoading_) {
+      return;
+    }
+    this.catalogLoading_ = true;
+    this.catalogError_ = '';
+    try {
+      const res = await fetchBrowseokayCollections();
+      if (res.ok && res.data) {
+        this.manifestItems_ = res.data.items || [];
+        this.catalogLoaded_ = true;
+      } else {
+        this.catalogError_ = res.error || '无法加载精选壁纸库';
+      }
+    } catch {
+      this.catalogError_ = '壁纸服务连接失败';
+    } finally {
+      this.catalogLoading_ = false;
+    }
+  }
+
+  private async loadProviderPage_(append: boolean) {
+    const requestId = ++this.providerRequestId_;
+    const provider = this.getBrowseProviderInfo_();
+    const page = append ? this.providerPage_ + 1 : 1;
+    const tag = provider.tags.find(t => t.id === this.providerTag_);
+    const query = this.providerQuery_.trim() || (tag ? tag.query : '');
+    const color = provider.supportsColor ? this.providerColor_ : '';
+
+    this.providerLoading_ = true;
+    this.providerError_ = '';
+    this.providerLoadedOnce_ = true;
+    if (!append) {
+      this.providerItems_ = [];
+      this.providerHasMore_ = false;
+    }
+    try {
+      const res = await searchBrowseokayWallpapers(
+          {source: provider.id, q: query, color, page});
+      if (requestId !== this.providerRequestId_) {
+        return;
+      }
+      if (res.ok && res.data) {
+        const incoming = res.data.items || [];
+        const base = append ? this.providerItems_ : [];
+        const seen = new Set(base.map(i => i.id));
+        const merged = [...base, ...incoming.filter(i => !seen.has(i.id))];
+        this.providerItems_ = merged;
+        this.providerPage_ = page;
+        const total = res.data.total_hits;
+        this.providerHasMore_ = incoming.length > 0 &&
+            (typeof total === 'number' ? merged.length < total : true);
+      } else {
+        this.providerError_ = res.error || '加载在线壁纸失败';
+      }
+    } catch {
+      if (requestId === this.providerRequestId_) {
+        this.providerError_ = '壁纸服务连接失败';
+      }
+    } finally {
+      if (requestId === this.providerRequestId_) {
+        this.providerLoading_ = false;
+      }
+    }
+  }
+
+  // ---- Applying ----
+
   private clearChromeNativeBackground_() {
     browserProxyFactory.getInstance().handler.removeBackgroundImage();
   }
@@ -287,8 +579,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   private applyWallpaper_(item: BrowseokayWallpaperItem) {
     this.clearChromeNativeBackground_();
     const isLargeDataUrl =
-        Boolean(item.url && item.url.startsWith('data:') &&
-                item.url.length > 200000);
+        !!item.url && item.url.startsWith('data:') && item.url.length > 200000;
     let nextConfig: BrowseokayNtpConfig = {
       ...this.config,
       localModifiedAt: Date.now(),
@@ -301,26 +592,34 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     }
     this.config = nextConfig;
     void saveBrowseokayNtpState({wallpaper: item, config: nextConfig});
+    // Unsplash download reporting (no-op for other providers).
+    trackBrowseokayWallpaperUse(item);
   }
+
+  private findItem_(id: string): BrowseokayWallpaperItem|undefined {
+    const pools = [
+      this.providerItems_,
+      this.getCurated5kItems_(),
+      this.getGradientItems_(),
+      this.getFavoriteWallpapers_(),
+      this.getRecentWallpapers_(),
+    ];
+    for (const pool of pools) {
+      const found = pool.find(w => w.id === id);
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+
+  // ---- Main view handlers ----
 
   protected onOpenGalleryClick_() {
     this.viewMode_ = 'gallery';
     this.galleryTab_ = 'pick';
     this.pickSubTab_ = 'curated';
     void this.ensureCatalogLoaded_();
-  }
-
-  protected onGalleryTabClick_(e: Event) {
-    const tab = (e.currentTarget as HTMLElement).dataset['tab'] as GalleryTab;
-    this.galleryTab_ = tab;
-    if (tab === 'sources' && !this.sourcesLoadedOnce_) {
-      void this.loadSourceWallpapers_();
-    }
-  }
-
-  protected onPickSubTabClick_(e: Event) {
-    const sub = (e.currentTarget as HTMLElement).dataset['sub'] as PickSubTab;
-    this.pickSubTab_ = sub;
   }
 
   protected onUploadClick_() {
@@ -388,7 +687,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     this.errorMessage_ = '';
     try {
       const res = await fetchBrowseokayRandomWallpaper({
-        source: this.config.wallpaperSource || 'all',
+        source: this.getRotationSource_(),
         exclude: this.wallpaper?.id,
       });
       if (res.ok && res.data?.item) {
@@ -405,6 +704,8 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
 
   protected onClearWallpaperClick_() {
     this.clearChromeNativeBackground_();
+    // Clearing the wallpaper also turns off automatic rotation, otherwise a
+    // new wallpaper would silently come back on the next tick.
     const nextConfig: BrowseokayNtpConfig = {
       ...this.config,
       wallpaperAutoInterval: 'never',
@@ -437,16 +738,29 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       config: nextConfig,
     });
     if (interval !== 'never' && !this.wallpaper) {
-      const res = isDaily
-          ? await fetchBrowseokayDailyWallpaper(
-                this.config.wallpaperSource || 'all')
-          : await fetchBrowseokayRandomWallpaper({
-                source: this.config.wallpaperSource || 'all',
-              });
+      const source = this.getRotationSource_();
+      const res = isDaily ? await fetchBrowseokayDailyWallpaper(source) :
+                            await fetchBrowseokayRandomWallpaper({source});
       if (res.ok && res.data?.item) {
         this.applyWallpaper_(res.data.item);
       }
     }
+  }
+
+  // The rotation-source chips are the ONLY writer of config.wallpaperSource.
+  protected onRotationSourceClick_(e: Event) {
+    const source =
+        (e.currentTarget as HTMLElement).dataset['source'] as WallpaperSource;
+    if (!source || !ROTATION_SOURCES.some(s => s.id === source)) {
+      return;
+    }
+    const nextConfig: BrowseokayNtpConfig = {
+      ...this.config,
+      wallpaperSource: source,
+      localModifiedAt: Date.now(),
+    };
+    this.config = nextConfig;
+    void saveBrowseokayNtpState({config: nextConfig});
   }
 
   protected onDimInput_(e: Event) {
@@ -461,21 +775,98 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     void saveBrowseokayNtpState({blur});
   }
 
+  // ---- Gallery handlers ----
+
+  protected onGalleryTabClick_(e: Event) {
+    const tab = (e.currentTarget as HTMLElement).dataset['tab'] as GalleryTab;
+    this.galleryTab_ = tab;
+    this.parentElement?.scrollTo({top: 0});
+    if (tab === 'sources' && !this.providerLoadedOnce_) {
+      void this.loadProviderPage_(false);
+    } else if (tab === 'pick') {
+      void this.ensureCatalogLoaded_();
+    }
+  }
+
+  protected onPickSubTabClick_(e: Event) {
+    const sub = (e.currentTarget as HTMLElement).dataset['sub'] as PickSubTab;
+    this.pickSubTab_ = sub;
+  }
+
+  protected onCuratedColorClick_(e: Event) {
+    const color = (e.currentTarget as HTMLElement).dataset['color'] || '';
+    this.curatedColor_ = this.curatedColor_ === color ? '' : color;
+  }
+
+  protected onCuratedTagClick_(e: Event) {
+    this.curatedTag_ = (e.currentTarget as HTMLElement).dataset['tag'] || 'all';
+  }
+
+  protected onRetryCatalogClick_() {
+    void this.ensureCatalogLoaded_();
+  }
+
+  protected onProviderClick_(e: Event) {
+    const id = (e.currentTarget as HTMLElement).dataset['provider'] as
+        OnlineWallpaperProvider;
+    if (!id || !ONLINE_WALLPAPER_PROVIDERS.some(p => p.id === id)) {
+      return;
+    }
+    if (id === this.browseProvider_ && this.providerLoadedOnce_) {
+      return;
+    }
+    this.browseProvider_ = id;
+    this.providerTag_ = 'all';
+    this.providerColor_ = '';
+    this.providerQuery_ = '';
+    this.parentElement?.scrollTo({top: 0});
+    void this.loadProviderPage_(false);
+  }
+
+  protected onProviderColorClick_(e: Event) {
+    const color = (e.currentTarget as HTMLElement).dataset['color'] || '';
+    this.providerColor_ = this.providerColor_ === color ? '' : color;
+    void this.loadProviderPage_(false);
+  }
+
+  protected onProviderTagClick_(e: Event) {
+    this.providerTag_ = (e.currentTarget as HTMLElement).dataset['tag'] || 'all';
+    this.providerQuery_ = '';
+    void this.loadProviderPage_(false);
+  }
+
+  protected onProviderSearchInput_(e: Event) {
+    this.providerQuery_ = (e.target as HTMLInputElement).value;
+  }
+
+  protected onProviderSearchSubmit_(e: Event) {
+    e.preventDefault();
+    void this.loadProviderPage_(false);
+  }
+
+  protected onRetryProviderClick_() {
+    // Retry the failed request: append when items are already shown.
+    void this.loadProviderPage_(this.providerItems_.length > 0);
+  }
+
   protected onItemClick_(e: Event) {
     const id = (e.currentTarget as HTMLElement).dataset['id'];
     if (!id) {
       return;
     }
-    const allPools = [
-      ...this.getCurated5kItems_(),
-      ...this.getSourceBrowseItems_(),
-      ...this.getGradientItems_(),
-      ...this.getFavoriteWallpapers_(),
-      ...this.getRecentWallpapers_(),
-    ];
-    const item = allPools.find(w => w.id === id);
+    const item = this.findItem_(id);
     if (item) {
       this.applyWallpaper_(item);
+    }
+  }
+
+  protected onItemKeydown_(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget) {
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      this.onItemClick_(e);
     }
   }
 
@@ -487,18 +878,11 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       return;
     }
     const existing = this.config.favoriteWallpapers || [];
-    const isFav = existing.some(w => w.id === id);
     let nextFavs: BrowseokayWallpaperItem[];
-    if (isFav) {
+    if (existing.some(w => w.id === id)) {
       nextFavs = existing.filter(w => w.id !== id);
     } else {
-      const allPools = [
-        ...this.getCurated5kItems_(),
-        ...this.getSourceBrowseItems_(),
-        ...this.getGradientItems_(),
-        ...this.getRecentWallpapers_(),
-      ];
-      const item = allPools.find(w => w.id === id);
+      const item = this.findItem_(id);
       if (!item) {
         return;
       }
@@ -511,62 +895,6 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     };
     this.config = nextConfig;
     void saveBrowseokayNtpState({config: nextConfig});
-  }
-
-  protected onColorClick_(e: Event) {
-    const color = (e.currentTarget as HTMLElement).dataset['color'] || '';
-    this.selectedColor_ = this.selectedColor_ === color ? '' : color;
-    void this.loadSourceWallpapers_();
-  }
-
-  protected onClearColorClick_() {
-    this.selectedColor_ = '';
-    void this.loadSourceWallpapers_();
-  }
-
-  protected onTagClick_(e: Event) {
-    const tag = (e.currentTarget as HTMLElement).dataset['tag'] || 'all';
-    this.selectedTag_ = tag;
-    void this.loadSourceWallpapers_();
-  }
-
-  protected onSearchInput_(e: Event) {
-    this.searchQuery_ = (e.target as HTMLInputElement).value;
-  }
-
-  protected onSearchSubmit_(e: Event) {
-    e.preventDefault();
-    void this.loadSourceWallpapers_();
-  }
-
-  protected onSourceClick_(e: Event) {
-    const sourceId =
-        (e.currentTarget as HTMLElement).dataset['source'] as WallpaperSource;
-    if (!sourceId) {
-      return;
-    }
-    const nextConfig: BrowseokayNtpConfig = {
-      ...this.config,
-      wallpaperSource: sourceId,
-      localModifiedAt: Date.now(),
-    };
-    this.config = nextConfig;
-    this.cloudItems_ = [];
-    void saveBrowseokayNtpState({config: nextConfig});
-    if (this.viewMode_ === 'gallery' && this.galleryTab_ === 'sources') {
-      void this.loadSourceWallpapers_();
-    }
-  }
-
-  protected onDownloadClick_() {
-    if (!this.wallpaper?.url) {
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = this.wallpaper.url;
-    a.download = `${this.wallpaper.title || 'browseokay-wallpaper'}.webp`;
-    a.target = '_blank';
-    a.click();
   }
 }
 

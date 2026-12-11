@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/ui/views/side_panel/side_panel.h b/chrome/browser/ui/views/side_panel/side_panel.h
+index 1b4dee8d28df6..78fa51417da15 100644
+--- a/chrome/browser/ui/views/side_panel/side_panel.h
++++ b/chrome/browser/ui/views/side_panel/side_panel.h
+@@ -172,6 +172,9 @@ class SidePanel : public views::AccessiblePaneView,
+ 
+   // views::View:
+   void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
++  // Browseokay: paints the header + content area as one bordered card so
++  // every side panel matches the rounded web contents card on the left.
++  void OnPaintBackground(gfx::Canvas* canvas) override;
+ 
+   void OnAnimationProgressed(const BrowserAnimationController* controller,
+                              BrowserAnimationUpdate status);

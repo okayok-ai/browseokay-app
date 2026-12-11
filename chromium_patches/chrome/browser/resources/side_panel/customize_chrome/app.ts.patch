@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.ts b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-index 9ec2ca049b633..1ea8a49a83189 100644
+index 9ec2ca049b633..da9859b84beb8 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.ts
 @@ -10,6 +10,11 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
@@ -62,8 +62,8 @@ index 9ec2ca049b633..1ea8a49a83189 100644
    WALLPAPER_SEARCH = 'wallpaper-search',
  }
  
-+export type DesktopSubSection =
-+    'layout' | 'icon' | 'font' | 'animation' | 'open-target';
++// 'animation' is the merged 「动画与打开方式」 section.
++export type DesktopSubSection = 'layout' | 'icon' | 'font' | 'animation';
 +export type ElementsSubSection = 'search' | 'view';
 +
  const AppElementBase = HelpBubbleMixinLit(CrLitElement);
@@ -298,21 +298,18 @@ index 9ec2ca049b633..1ea8a49a83189 100644
    private computeShowFooter_(): boolean {
      return this.footerEnabled_ &&
          ((this.extensionPolicyEnabled_ &&
-@@ -245,18 +315,35 @@ export class AppElement extends AppElementBase {
+@@ -245,18 +315,32 @@ export class AppElement extends AppElementBase {
  
    protected async onBackClick_() {
      switch (this.page_) {
 +      case CustomizeChromePage.WALLPAPER:
-+        (this.shadowRoot.querySelector('#wallpaperPage') as
-+             {resetSubView?: () => void} | null)
-+            ?.resetSubView?.();
++        this.shadowRoot.querySelector('browseokay-wallpaper-page')
++            ?.resetSubView();
 +        this.page_ = CustomizeChromePage.OVERVIEW;
 +        await this.updateComplete;
 +        break;
 +      case CustomizeChromePage.SYNC:
-+        (this.shadowRoot.querySelector('#syncPage') as
-+             {resetSubView?: () => void} | null)
-+            ?.resetSubView?.();
++        this.shadowRoot.querySelector('browseokay-sync-page')?.resetSubView();
 +        this.page_ = CustomizeChromePage.OVERVIEW;
 +        await this.updateComplete;
 +        break;
@@ -336,7 +333,7 @@ index 9ec2ca049b633..1ea8a49a83189 100644
          break;
        case CustomizeChromePage.OVERVIEW:
          assertNotReached();
-@@ -265,6 +352,168 @@ export class AppElement extends AppElementBase {
+@@ -265,6 +349,179 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -431,7 +428,7 @@ index 9ec2ca049b633..1ea8a49a83189 100644
 +        return `rgb(${r}, ${g}, ${b})`;
 +      }
 +    }
-+    return 'var(--color-sys-primary, #0b57d0)';
++    return 'var(--color-sys-primary)';
 +  }
 +
 +  protected getWallpaperSummary_(): string {
@@ -450,7 +447,16 @@ index 9ec2ca049b633..1ea8a49a83189 100644
 +    return u ? `background-image: url("${u}")` : '';
 +  }
 +
++  // Layout / icon / font settings have no effect while all icons are hidden;
++  // their overview summaries read a greyed 「已隐藏」 instead.
++  protected isShortcutsHidden_(): boolean {
++    return !this.boConfig_.showShortcuts;
++  }
++
 +  protected getLayoutSummary_(): string {
++    if (this.isShortcutsHidden_()) {
++      return '已隐藏';
++    }
 +    const dims = getLayoutDims(this.boConfig_);
 +    return this.boConfig_.layoutId === 'custom'
 +        ? `自定义 (${dims.rows}×${dims.cols})`
@@ -458,41 +464,43 @@ index 9ec2ca049b633..1ea8a49a83189 100644
 +  }
 +
 +  protected getIconSummary_(): string {
-+    const styleMap = {original: '原色', dark: '深色', tinted: '主题色'};
-+    return `${styleMap[this.boConfig_.iconStyle] || '原色'} · ${this.boConfig_.iconSize}px`;
++    if (this.isShortcutsHidden_()) {
++      return '已隐藏';
++    }
++    return `${this.boConfig_.iconSize || 64}px · 圆角 ${
++        this.boConfig_.iconRadius}%`;
 +  }
 +
 +  protected getFontSummary_(): string {
++    if (this.isShortcutsHidden_()) {
++      return '已隐藏';
++    }
 +    if (this.boConfig_.hideIconLabel) {
 +      return '已隐藏名称';
 +    }
-+    return `${this.boConfig_.labelSize || 12}px · ${this.boConfig_.labelShadow ? '阴影' : '常规'}`;
++    return `${this.boConfig_.labelSize || 12}px · ${
++        this.boConfig_.labelColor ? '自定义颜色' : '自动颜色'}`;
++  }
++
++  protected isSearchboxHidden_(): boolean {
++    return !this.boConfig_.showSearchbox;
 +  }
 +
 +  protected getSearchSummary_(): string {
-+    return this.boConfig_.showSearchbox ? '显示搜索框' : '已隐藏';
++    return this.boConfig_.showSearchbox ? '显示' : '已隐藏';
 +  }
 +
 +  protected getViewSummary_(): string {
-+    const hdr = this.boConfig_.headerMode === 'clock'
-+        ? '时钟'
-+        : (this.boConfig_.headerMode === 'hidden' ? '无标题' : 'Google');
++    const hdr = this.boConfig_.showHeader ? '显示标识' : '无标识';
 +    return `${hdr} · ${this.boConfig_.desktopZoom || 100}%`;
 +  }
 +
-+  protected getAnimationSummary_(): string {
++  protected getMotionSummary_(): string {
 +    const map = {slide: '默认', bounce: '回弹', fade: '淡入'};
-+    return map[this.boConfig_.pageAnimation || 'slide'] || '默认';
-+  }
-+
-+  protected getOpenTargetSummary_(): string {
-+    if (this.boConfig_.openSiteNewTab && this.boConfig_.openSearchNewTab) {
-+      return '均在新标签页打开';
-+    }
-+    if (this.boConfig_.openSiteNewTab || this.boConfig_.openSearchNewTab) {
-+      return '部分新标签页打开';
-+    }
-+    return '当前标签页';
++    const anim = map[this.boConfig_.pageAnimation || 'slide'] || '默认';
++    const newTab =
++        this.boConfig_.openSiteNewTab || this.boConfig_.openSearchNewTab;
++    return `${anim} · ${newTab ? '新标签页' : '当前标签页'}`;
 +  }
 +
 +  protected getSyncSummary_(): string {
@@ -505,7 +513,7 @@ index 9ec2ca049b633..1ea8a49a83189 100644
    protected async onEditThemeClick_() {
      this.page_ = CustomizeChromePage.CATEGORIES;
      await this.updateComplete;
-@@ -284,7 +533,6 @@ export class AppElement extends AppElementBase {
+@@ -284,7 +541,6 @@ export class AppElement extends AppElementBase {
    protected async onLocalImageUpload_() {
      this.page_ = CustomizeChromePage.OVERVIEW;
      await this.updateComplete;
@@ -513,7 +521,7 @@ index 9ec2ca049b633..1ea8a49a83189 100644
    }
  
    protected onWallpaperSearchClick_() {
-@@ -299,32 +547,6 @@ export class AppElement extends AppElementBase {
+@@ -299,32 +555,6 @@ export class AppElement extends AppElementBase {
      page.focusOnBackButton();
    }
  
@@ -546,7 +554,7 @@ index 9ec2ca049b633..1ea8a49a83189 100644
    protected onToolbarCustomizationButtonClick_() {
      this.openToolbarCustomizationPage();
      chrome.metricsPrivate.recordUserAction(
-@@ -340,7 +562,8 @@ export class AppElement extends AppElementBase {
+@@ -340,7 +570,8 @@ export class AppElement extends AppElementBase {
    }
  
    private pageSupportedOnNonFirstPartyNtps() {

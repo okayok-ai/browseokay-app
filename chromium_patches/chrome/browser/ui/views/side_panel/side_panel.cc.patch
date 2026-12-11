@@ -1,0 +1,79 @@
+diff --git a/chrome/browser/ui/views/side_panel/side_panel.cc b/chrome/browser/ui/views/side_panel/side_panel.cc
+index 47c0674daf815..e8be5c76c0188 100644
+--- a/chrome/browser/ui/views/side_panel/side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/side_panel.cc
+@@ -16,6 +16,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/notreached.h"
+ #include "base/values.h"
++#include "cc/paint/paint_flags.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/animation/browser_animation_controller.h"
+ #include "chrome/browser/ui/animation/browser_animation_types.h"
+@@ -47,6 +48,7 @@
+ #include "ui/base/ui_base_features.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
++#include "ui/gfx/canvas.h"
+ #include "ui/gfx/color_palette.h"
+ #include "ui/gfx/geometry/dip_util.h"
+ #include "ui/gfx/geometry/insets_conversions.h"
+@@ -438,6 +440,7 @@ void SidePanel::AddHeaderView(std::unique_ptr<views::View> view) {
+   AddChildView(std::move(view));
+   header_view_->InsertAfterInFocusList(resize_area_);
+   header_view_->DeprecatedLayoutImmediately();
++  SchedulePaint();
+   // Update the border so that the insets include space for the header to be
+   // placed on top of the border area.
+   int top_inset = header_view_->height() - GetBorderInsets().top();
+@@ -469,6 +472,50 @@ void SidePanel::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+   }
+ }
+ 
++void SidePanel::OnPaintBackground(gfx::Canvas* canvas) {
++  views::AccessiblePaneView::OnPaintBackground(canvas);
++  if (!content_parent_view_ || !content_parent_view_->GetVisible() ||
++      !GetColorProvider()) {
++    return;
++  }
++  // Browseokay: one card spanning the optional header and the content area.
++  gfx::Rect card = content_parent_view_->bounds();
++  if (header_view_ && header_view_->GetVisible()) {
++    card.Union(header_view_->bounds());
++  }
++  if (card.IsEmpty()) {
++    return;
++  }
++  const float radius =
++      GetLayoutProvider()
++          ? GetLayoutProvider()->GetCornerRadiusMetric(kSidePanelContentRadius)
++          : 0.f;
++  const gfx::RectF card_f(card);
++  {
++    gfx::ScopedCanvas scoped(canvas);
++    canvas->ClipPath(SkPath::RRect(gfx::RectFToSkRect(card_f), radius, radius),
++                     /*do_anti_alias=*/true);
++    ThemedBackground::PaintBackground(canvas, this, browser_view_);
++  }
++  const SkColor stroke =
++      GetColorProvider()->GetColor(kColorSidePanelContentAreaSeparator);
++  cc::PaintFlags flags;
++  flags.setAntiAlias(true);
++  flags.setStyle(cc::PaintFlags::kStroke_Style);
++  flags.setStrokeWidth(1.f);
++  flags.setColor(stroke);
++  // The content WebView paints over the card interior, so the outline sits in
++  // the 1px ring just outside it (inside the panel's border margin).
++  gfx::RectF stroke_rect = card_f;
++  stroke_rect.Outset(0.5f);
++  canvas->DrawRoundRect(stroke_rect, radius + 0.5f, flags);
++  if (header_view_ && header_view_->GetVisible()) {
++    const float y = header_view_->bounds().bottom() - 0.5f;
++    canvas->DrawLine(gfx::PointF(card_f.x() + 1.f, y),
++                     gfx::PointF(card_f.right() - 1.f, y), flags);
++  }
++}
++
+ double SidePanel::GetAnimationValue() const {
+   return GetAnimationValueFor(SidePanelAnimations::kPanelWidth);
+ }

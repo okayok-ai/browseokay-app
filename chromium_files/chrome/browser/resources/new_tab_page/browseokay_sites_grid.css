@@ -299,6 +299,12 @@
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
 }
 
+/* Light wallpaper (after dim): ink labels with a soft light halo. */
+:host([has-wallpaper][ink-foreground]) .bo-label {
+  color: var(--bo-label-color, #18181b);
+  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.45);
+}
+
 .bo-sites-stage.no-label-shadow .bo-label {
   text-shadow: none !important;
 }
@@ -344,6 +350,16 @@
   margin-top: 22px;
 }
 
+/* Keep the dots at a fixed spot at the bottom when there are several pages. */
+:host([anchor-pagination]) .bo-pagination {
+  bottom: 26px;
+  left: 50%;
+  margin-top: 0;
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+
 .bo-page-dot {
   background: rgba(127, 127, 127, 0.42);
   border: none;
@@ -364,4 +380,8 @@
 :host([is-dark]) .bo-page-dot.active,
 :host([has-wallpaper]) .bo-page-dot.active {
   background: #fff;
+}
+
+:host([has-wallpaper][ink-foreground]) .bo-page-dot.active {
+  background: #18181b;
 }

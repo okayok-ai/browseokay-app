@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/appearance.css b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
-index 96530ba24075a..9c60ea0e6f094 100644
+index 96530ba24075a..00df412214d67 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/appearance.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
 @@ -12,18 +12,16 @@
@@ -25,3 +25,46 @@ index 96530ba24075a..9c60ea0e6f094 100644
  }
  
  #thirdPartyManageLinkButton {
+@@ -185,3 +183,42 @@ cr-theme-color-picker {
+     margin-top: 16px;
+   }
+ }
++
++/* Browseokay: align the upstream appearance page with the shadcn-style
++ * panel (1px hairlines, high-contrast switch, theme-following accents). */
++:host {
++  --bo-fg: var(--color-sys-on-surface, var(--cr-primary-text-color));
++  --bo-muted-fg: var(--color-sys-on-surface-subtle,
++      var(--cr-secondary-text-color));
++  --bo-border: color-mix(
++      in srgb, var(--color-sys-outline, var(--bo-muted-fg)) 30%, transparent);
++  --bo-primary: var(--color-sys-primary, var(--bo-fg));
++  --bo-primary-fg: var(--color-sys-on-primary,
++      var(--color-side-panel-card-background));
++  --cr-toggle-checked-bar-color: var(--bo-primary);
++  --cr-toggle-checked-button-color: var(--bo-primary-fg);
++  --cr-toggle-unchecked-bar-color: color-mix(
++      in srgb, var(--bo-fg) 18%, transparent);
++  --cr-toggle-unchecked-button-color: #fff;
++  color: var(--bo-fg);
++}
++
++:host .sp-hr {
++  background: var(--bo-border);
++}
++
++:host customize-color-scheme-mode {
++  margin-top: 4px;
++}
++
++:host #followThemeToggle {
++  font-size: 12.5px;
++  font-weight: 500;
++  margin: 4px 0;
++}
++
++:host #setClassicChromeButton {
++  border: 1px solid var(--bo-border);
++  border-radius: 8px;
++  box-shadow: none;
++}

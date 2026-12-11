@@ -10,7 +10,16 @@ export type ShortcutMode = 'custom' | 'top';
 export type IconDensity = 'compact' | 'normal' | 'relaxed';
 export type IconStyle = 'original' | 'dark' | 'tinted';
 export type IconMode = 'default' | 'solid' | 'mono' | 'custom';
-export type WallpaperSource = 'all' | 'curated' | 'unsplash' | 'pixabay';
+export type WallpaperSource = 'all' | 'curated' | 'unsplash' | 'pixabay' |
+    'wallhaven' | 'nasa' | 'wikimedia';
+// Online third-party providers browsable in the 「壁纸源」 tab (never Bing,
+// never the curated set).
+export type OnlineWallpaperProvider = 'unsplash' | 'wallhaven' | 'wikimedia';
+// Search engine used by the Browseokay NTP search box only. 'default' follows
+// the browser's default search provider; other values never touch Chrome's
+// global default search engine setting.
+export type SearchEngineId =
+    'default' | 'google' | 'bing' | 'baidu' | 'duckduckgo' | 'perplexity';
 export type IconSizePreset = 'small' | 'medium' | 'large';
 export type PageAnimation = 'slide' | 'bounce' | 'fade';
 export type WallpaperAutoInterval = 'never' | 'hourly' | 'daily' | 'weekly';
@@ -97,6 +106,9 @@ export interface BrowseokayNtpConfig {
   lastSyncVersion: number;
   lastSyncAt: string;
   localModifiedAt: number;
+  showHeader: boolean;
+  searchEngine: SearchEngineId;
+  showCornerButton: boolean;
 }
 
 export interface BrowseokayAccountStatus {
@@ -216,6 +228,81 @@ export const WALLPAPER_TAG_FILTERS = [
   {id: 'art', label: '艺术', query: 'abstract art'},
   {id: 'street', label: '街头', query: 'urban street'},
 ];
+
+export interface OnlineProviderInfo {
+  id: OnlineWallpaperProvider;
+  name: string;
+  description: string;
+  supportsColor: boolean;
+  tags: Array<{id: string, label: string, query: string}>;
+}
+
+export const ONLINE_WALLPAPER_PROVIDERS: OnlineProviderInfo[] = [
+  {
+    id: 'unsplash',
+    name: 'Unsplash',
+    description: '全球高品质摄影',
+    supportsColor: true,
+    tags: WALLPAPER_TAG_FILTERS,
+  },
+  {
+    id: 'wallhaven',
+    name: 'Wallhaven',
+    description: '2K/4K 桌面壁纸',
+    supportsColor: true,
+    tags: WALLPAPER_TAG_FILTERS,
+  },
+  {
+    id: 'wikimedia',
+    name: 'Wikimedia',
+    description: '维基共享特色图片',
+    supportsColor: false,
+    tags: [
+      {id: 'all', label: '全部', query: ''},
+      {id: 'mountain', label: '山川', query: 'mountain'},
+      {id: 'ocean', label: '海洋', query: 'sea coast'},
+      {id: 'architecture', label: '建筑', query: 'architecture'},
+      {id: 'city', label: '城市', query: 'city skyline'},
+      {id: 'forest', label: '森林', query: 'forest'},
+    ],
+  },
+];
+
+export interface SearchEngineInfo {
+  id: SearchEngineId;
+  name: string;
+  // `%s` is replaced by the URL-encoded query. Empty for 'default'.
+  searchUrl: string;
+}
+
+export const SEARCH_ENGINES: SearchEngineInfo[] = [
+  {id: 'default', name: '浏览器默认', searchUrl: ''},
+  {id: 'google', name: 'Google', searchUrl: 'https://www.google.com/search?q=%s'},
+  {id: 'bing', name: 'Bing', searchUrl: 'https://www.bing.com/search?q=%s'},
+  {id: 'baidu', name: '百度', searchUrl: 'https://www.baidu.com/s?wd=%s'},
+  {
+    id: 'duckduckgo',
+    name: 'DuckDuckGo',
+    searchUrl: 'https://duckduckgo.com/?q=%s',
+  },
+  {
+    id: 'perplexity',
+    name: 'Perplexity',
+    searchUrl: 'https://www.perplexity.ai/search?q=%s',
+  },
+];
+
+export function getSearchEngine(id?: SearchEngineId): SearchEngineInfo {
+  return SEARCH_ENGINES.find(e => e.id === id) || SEARCH_ENGINES[0]!;
+}
+
+export function buildEngineSearchUrl(id: SearchEngineId, query: string): string {
+  const engine = getSearchEngine(id);
+  if (!engine.searchUrl) {
+    return '';
+  }
+  return engine.searchUrl.replace('%s', encodeURIComponent(query));
+}
 
 export const SOLID_AND_GRADIENT_WALLPAPERS: BrowseokayWallpaperItem[] = [
   {
@@ -369,6 +456,9 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   lastSyncVersion: 0,
   lastSyncAt: '',
   localModifiedAt: 0,
+  showHeader: true,
+  searchEngine: 'default',
+  showCornerButton: true,
 };
 
 export interface BrandPreset {
@@ -882,9 +972,26 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
   if (!Array.isArray(merged.recentWallpapers)) {
     merged.recentWallpapers = [];
   }
-  if (!['all', 'curated', 'unsplash', 'pixabay'].includes(merged.wallpaperSource)) {
-    merged.wallpaperSource = 'all';
+  // Migrations for fields kept only for backward compatibility with older
+  // clients syncing through the cloud: never delete them, just derive.
+  if (typeof raw?.showHeader !== 'boolean') {
+    merged.showHeader = (raw?.headerMode ?? 'logo') !== 'hidden';
   }
+  // Legacy 'all', retired 'nasa', and unknown sources rotate through 5K curated.
+  if (!['curated', 'unsplash', 'pixabay', 'wallhaven', 'wikimedia']
+           .includes(merged.wallpaperSource)) {
+    merged.wallpaperSource = 'curated';
+  }
+  if (!SEARCH_ENGINES.some(e => e.id === merged.searchEngine)) {
+    merged.searchEngine = 'default';
+  }
+  if (typeof merged.showCornerButton !== 'boolean') {
+    merged.showCornerButton = true;
+  }
+  // Deprecated knobs: kept in the schema, no longer user-configurable.
+  merged.iconStyle = 'original';
+  merged.labelShadow = true;
+  merged.showOneGoogleBar = false;
   if (!['slide', 'bounce', 'fade'].includes(merged.pageAnimation)) {
     merged.pageAnimation = 'slide';
   }
@@ -986,6 +1093,16 @@ export function searchBrowseokayWallpapers(params: string | {
   data?: {items?: BrowseokayWallpaperItem[], total_hits?: number},
 }> {
   return sendWithPromise('browseokayNtpSearchWallpapers', params);
+}
+
+// Reports an applied Unsplash photo to Unsplash's download endpoint, as
+// required by the Unsplash API guidelines. No-op for other providers.
+export function trackBrowseokayWallpaperUse(
+    item: BrowseokayWallpaperItem|null|undefined): void {
+  if (!item || !item.id.startsWith('unsplash-')) {
+    return;
+  }
+  void sendWithPromise('browseokayNtpTrackWallpaper', item.id).catch(() => {});
 }
 
 export function openBrowseokayCustomize(

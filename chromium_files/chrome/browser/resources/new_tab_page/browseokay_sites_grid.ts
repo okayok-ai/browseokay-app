@@ -46,6 +46,10 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       config: {type: Object},
       hasWallpaper: {type: Boolean, reflect: true},
       isDark: {type: Boolean, reflect: true},
+      // Bare label text over a light wallpaper (tone + dim) uses ink.
+      inkForeground: {type: Boolean, reflect: true},
+      // Pin the pagination dots to the bottom of the viewport.
+      anchorPagination: {type: Boolean, reflect: true},
       currentPage_: {type: Number},
       editMode_: {type: Boolean},
       editingIndex_: {type: Number},
@@ -60,6 +64,8 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   accessor config: BrowseokayNtpConfig = DEFAULT_BO_CONFIG;
   accessor hasWallpaper: boolean = false;
   accessor isDark: boolean = false;
+  accessor inkForeground: boolean = false;
+  accessor anchorPagination: boolean = false;
 
   private accessor currentPage_: number = 0;
   protected accessor editMode_: boolean = false;

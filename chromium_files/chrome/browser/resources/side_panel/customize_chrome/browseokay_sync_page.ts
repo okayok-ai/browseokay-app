@@ -8,8 +8,8 @@ import '/strings.m.js';
 import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
-import type {BrowseokayAccountStatus, BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySnapshotSummary, BrowseokaySyncPayload} from './browseokay_ntp_shared.js';
-import {buildSyncPayload, createBrowseokaySnapshot, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, listBrowseokaySnapshots, mergeBoConfig, pushBrowseokayCloudState, repairBrowseokayState, restoreBrowseokaySnapshot, saveBrowseokayNtpState, startBrowseokaySignIn} from './browseokay_ntp_shared.js';
+import type {BrowseokayAccountStatus, BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySnapshotSummary} from './browseokay_ntp_shared.js';
+import {buildSyncPayload, createBrowseokaySnapshot, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, listBrowseokaySnapshots, mergeBoConfig, pushBrowseokayCloudState, restoreBrowseokaySnapshot, saveBrowseokayNtpState, startBrowseokaySignIn} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_sync_page.html.js';
 
@@ -227,80 +227,6 @@ export class BrowseokaySyncPageElement extends CrLitElement {
     } finally {
       this.busy_ = false;
     }
-  }
-
-  protected onExportBackupClick_() {
-    const payload: BrowseokaySyncPayload & {exportedAt: string, format: string} =
-        {
-          format: 'browseokay-ntp-backup-v1',
-          exportedAt: new Date().toISOString(),
-          ...buildSyncPayload(this.boState),
-        };
-    const blob = new Blob(
-        [JSON.stringify(payload, null, 2)], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    a.href = url;
-    a.download = `browseokay-ntp-backup-${today}.json`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.statusMessage_ = '已导出备份文件';
-  }
-
-  protected onImportBackupClick_() {
-    this.shadowRoot.querySelector<HTMLInputElement>('#backupFileInput')?.click();
-  }
-
-  protected onBackupFileChange_(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) {
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as
-            Partial<BrowseokaySyncPayload>;
-        if (!parsed || typeof parsed !== 'object' ||
-            (!parsed.config && !parsed.sites)) {
-          this.statusMessage_ = '备份文件格式无效';
-          return;
-        }
-        const nextConfig = mergeBoConfig({
-          ...(parsed.config || {}),
-          cloudSyncEnabled: this.config.cloudSyncEnabled,
-          localModifiedAt: Date.now(),
-        });
-        await saveBrowseokayNtpState({
-          wallpaper: parsed.wallpaper ?? null,
-          dim: typeof parsed.dim === 'number' ? parsed.dim : 18,
-          blur: typeof parsed.blur === 'number' ? parsed.blur : 0,
-          minimalMode: Boolean(parsed.minimalMode),
-          showClock: nextConfig.headerMode === 'clock',
-          dailyWallpaper: Boolean(parsed.dailyWallpaper),
-          dailyLastDate: parsed.dailyLastDate || '',
-          config: nextConfig,
-          sites: Array.isArray(parsed.sites) && parsed.sites.length > 0
-              ? parsed.sites
-              : DEFAULT_BO_SITES,
-        });
-        this.statusMessage_ = '已从备份文件恢复桌面数据';
-      } catch {
-        this.statusMessage_ = '无法解析备份 JSON 文件';
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  protected async onRepairDataClick_() {
-    const result = repairBrowseokayState(this.boState);
-    await saveBrowseokayNtpState(result.patch);
-    this.statusMessage_ = result.removedDuplicates > 0
-        ? `已整理 ${result.repairedSitesCount} 个网站并清理 ${result.removedDuplicates} 项重复或异常数据`
-        : `数据校验完成，${result.repairedSitesCount} 个网站状态正常`;
   }
 }
 

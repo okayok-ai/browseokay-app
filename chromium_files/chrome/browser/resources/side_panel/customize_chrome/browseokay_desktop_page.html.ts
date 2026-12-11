@@ -13,7 +13,16 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
     <h2 slot="heading">${this.getSectionHeading_()}</h2>
   </sp-heading>
 
+  ${this.section !== 'animation' && this.isShortcutsHidden_() ? html`
+    <div class="bo-notice-bar">
+      <span>已隐藏全部图标，以下设置暂不生效</span>
+      <button type="button" class="bo-notice-btn"
+          @click="${this.onShowShortcutsClick_}">显示图标</button>
+    </div>
+  ` : ''}
+
   ${this.section === 'layout' ? html`
+  <div class="${this.isShortcutsHidden_() ? 'bo-section-disabled' : ''}">
     <div class="layout-visual-grid">
       ${this.getLayoutPresetCards_().map(preset => html`
         <button type="button"
@@ -71,37 +80,12 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         </div>
       </div>
     ` : ''}
+  </div>
   ` : ''}
 
   ${this.section === 'icon' ? html`
-    <div class="icon-preview-strip" aria-hidden="true">
-      ${this.getPreviewSamples_().map(item => html`
-        <div class="icon-preview-item">
-          <div class="icon-preview-tile"
-              style="${this.previewTileStyle_(item.bg, item.fg)}">
-            ${item.glyph}
-          </div>
-          ${!this.config.hideIconLabel ? html`
-            <span class="icon-preview-name">${item.name}</span>
-          ` : ''}
-        </div>
-      `)}
-    </div>
-
-    <div class="bo-group-title">图标风格</div>
-    <div class="bo-seg bo-seg-3">
-      <button type="button"
-          class="bo-seg-btn ${this.config.iconStyle === 'original' ? 'active' : ''}"
-          data-style="original" @click="${this.onStyleClick_}">原色</button>
-      <button type="button"
-          class="bo-seg-btn ${this.config.iconStyle === 'dark' ? 'active' : ''}"
-          data-style="dark" @click="${this.onStyleClick_}">深色</button>
-      <button type="button"
-          class="bo-seg-btn ${this.config.iconStyle === 'tinted' ? 'active' : ''}"
-          data-style="tinted" @click="${this.onStyleClick_}">主题色</button>
-    </div>
-
-    <div class="bo-toggle-row bo-section-spaced">
+  <div class="${this.isShortcutsHidden_() ? 'bo-section-disabled' : ''}">
+    <div class="bo-toggle-row">
       <span class="bo-toggle-label">隐藏图标名称</span>
       <cr-toggle ?checked="${this.config.hideIconLabel}"
           @change="${this.onHideLabelChange_}"></cr-toggle>
@@ -149,15 +133,11 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
           .value="${String(this.config.iconSize)}"
           @input="${this.onIconSizeInput_}">
     </div>
+  </div>
   ` : ''}
 
   ${this.section === 'font' ? html`
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">字体阴影</span>
-      <cr-toggle ?checked="${this.config.labelShadow !== false}"
-          @change="${this.onLabelShadowChange_}"></cr-toggle>
-    </div>
-
+  <div class="${this.isShortcutsHidden_() ? 'bo-section-disabled' : ''}">
     <div class="bo-slider-item">
       <div class="bo-slider-head">
         <span class="bo-slider-title">字体大小</span>
@@ -204,11 +184,12 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         </label>
       </div>
     </div>
+  </div>
   ` : ''}
 
   ${this.section === 'animation' ? html`
-    <div class="bo-subhead">作用于新标签页桌面翻页模块</div>
-    <div class="anim-grid">
+    <div class="bo-group-title">翻页动画</div>
+    <div class="anim-grid ${this.isShortcutsHidden_() ? 'bo-section-disabled' : ''}">
       <button type="button"
           class="anim-card ${(this.config.pageAnimation || 'slide') === 'slide' ? 'active' : ''}"
           data-anim="slide" @click="${this.onPageAnimationClick_}">
@@ -245,18 +226,31 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         <span>淡入</span>
       </button>
     </div>
-  ` : ''}
+    ${this.isShortcutsHidden_() ? html`
+      <div class="bo-caption">已隐藏全部图标，翻页动画暂不生效</div>
+    ` : ''}
 
-  ${this.section === 'open-target' ? html`
-    <div class="bo-subhead">仅作用于新标签页内部模块</div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">在新标签页中打开网站</span>
+    <div class="bo-group-title bo-section-spaced">打开方式</div>
+    <div class="bo-toggle-row ${this.isShortcutsHidden_() ? 'disabled' : ''}">
+      <div class="bo-toggle-text">
+        <span class="bo-toggle-label">在新标签页中打开网站</span>
+        ${this.isShortcutsHidden_() ? html`
+          <span class="bo-toggle-hint">已隐藏全部图标</span>
+        ` : ''}
+      </div>
       <cr-toggle ?checked="${this.config.openSiteNewTab}"
+          ?disabled="${this.isShortcutsHidden_()}"
           @change="${this.onOpenSiteNewTabChange_}"></cr-toggle>
     </div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">在新标签页中打开搜索结果</span>
+    <div class="bo-toggle-row ${this.isSearchboxHidden_() ? 'disabled' : ''}">
+      <div class="bo-toggle-text">
+        <span class="bo-toggle-label">在新标签页中打开搜索结果</span>
+        ${this.isSearchboxHidden_() ? html`
+          <span class="bo-toggle-hint">已隐藏搜索框</span>
+        ` : ''}
+      </div>
       <cr-toggle ?checked="${this.config.openSearchNewTab}"
+          ?disabled="${this.isSearchboxHidden_()}"
           @change="${this.onOpenSearchNewTabChange_}"></cr-toggle>
     </div>
   ` : ''}

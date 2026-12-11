@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-index 68773b8a56d47..76d93048da151 100644
+index 68773b8a56d47..630ac5e5c7d0e 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-@@ -12,84 +12,317 @@ export function getHtml(this: AppElement) {
+@@ -12,84 +12,305 @@ export function getHtml(this: AppElement) {
      class="sp-scroller sp-scroller-top-of-page sp-scroller-bottom-of-page"
      selected="${this.page_}" attr-for-selected="page-name">
    <div page-name="overview" id="overviewPage">
@@ -103,7 +103,9 @@ index 68773b8a56d47..76d93048da151 100644
 +            <span class="bo-nav-title">布局</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getLayoutSummary_()}</span>
++            <span class="bo-nav-summary ${this.isShortcutsHidden_() ? 'muted' : ''}">
++              ${this.getLayoutSummary_()}
++            </span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
@@ -124,7 +126,9 @@ index 68773b8a56d47..76d93048da151 100644
 +            <span class="bo-nav-title">图标</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getIconSummary_()}</span>
++            <span class="bo-nav-summary ${this.isShortcutsHidden_() ? 'muted' : ''}">
++              ${this.getIconSummary_()}
++            </span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
@@ -146,7 +150,9 @@ index 68773b8a56d47..76d93048da151 100644
 +            <span class="bo-nav-title">字体</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getFontSummary_()}</span>
++            <span class="bo-nav-summary ${this.isShortcutsHidden_() ? 'muted' : ''}">
++              ${this.getFontSummary_()}
++            </span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
@@ -167,7 +173,9 @@ index 68773b8a56d47..76d93048da151 100644
 +            <span class="bo-nav-title">搜索框</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getSearchSummary_()}</span>
++            <span class="bo-nav-summary ${this.isSearchboxHidden_() ? 'muted' : ''}">
++              ${this.getSearchSummary_()}
++            </span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>
@@ -202,35 +210,15 @@ index 68773b8a56d47..76d93048da151 100644
 +              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
 +                  stroke-width="1.4" stroke-linecap="round"
 +                  stroke-linejoin="round" aria-hidden="true">
-+                <path d="M3 10.5c2-5 4-5 5 0s3 5 5 0"></path>
++                <path d="M2.5 10.5c1.6-4.2 3.2-4.2 4.2 0s2.6 4.2 4.2 0"></path>
++                <path d="M10.5 2.8h2.7v2.7"></path>
++                <path d="M9.6 6.4l3.6-3.6"></path>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">动画</span>
++            <span class="bo-nav-title">动画与打开方式</span>
 +          </div>
 +          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getAnimationSummary_()}</span>
-+            <cr-icon icon="cr:chevron-right"></cr-icon>
-+          </div>
-+        </button>
-+      </div>
-+
-+      <div class="bo-list-card">
-+        <button type="button" id="openTargetCard" class="bo-nav-row"
-+            data-section="open-target" @click="${this.onDesktopSectionClick_}">
-+          <div class="bo-nav-left">
-+            <span class="bo-nav-badge">
-+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
-+                  stroke-width="1.4" stroke-linecap="round"
-+                  stroke-linejoin="round" aria-hidden="true">
-+                <path d="M9.5 3h3.5v3.5"></path>
-+                <path d="M7.5 8.5L13 3"></path>
-+                <path d="M12.5 9.2V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1h2.8"></path>
-+              </svg>
-+            </span>
-+            <span class="bo-nav-title">目标打开方式</span>
-+          </div>
-+          <div class="bo-nav-right">
-+            <span class="bo-nav-summary">${this.getOpenTargetSummary_()}</span>
++            <span class="bo-nav-summary">${this.getMotionSummary_()}</span>
 +            <cr-icon icon="cr:chevron-right"></cr-icon>
 +          </div>
 +        </button>

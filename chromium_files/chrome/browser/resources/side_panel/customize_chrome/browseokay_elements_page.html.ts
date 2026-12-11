@@ -19,18 +19,30 @@ export function getHtml(this: BrowseokayElementsPageElement) {
       <cr-toggle ?checked="${!this.config.showSearchbox}"
           @change="${this.onHideSearchboxChange_}"></cr-toggle>
     </div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">保留搜索框内容</span>
-      <cr-toggle ?checked="${this.config.keepSearchText}"
-          @change="${this.onKeepSearchTextChange_}"></cr-toggle>
-    </div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">隐藏搜索按钮</span>
-      <cr-toggle ?checked="${this.config.hideSearchButtons}"
-          @change="${this.onHideSearchButtonsChange_}"></cr-toggle>
-    </div>
 
     ${this.config.showSearchbox ? html`
+      <div class="bo-group-title bo-section-spaced">搜索引擎</div>
+      <div class="bo-chip-grid">
+        ${this.getSearchEngines_().map(item => html`
+          <button type="button"
+              class="bo-chip ${this.isEngineSelected_(item.id) ? 'active' : ''}"
+              data-engine="${item.id}" title="${item.name}"
+              @click="${this.onSearchEngineClick_}">${item.name}</button>
+        `)}
+      </div>
+      <div class="bo-caption">仅影响新标签页</div>
+
+      <div class="bo-toggle-row bo-section-spaced">
+        <span class="bo-toggle-label">保留搜索框内容</span>
+        <cr-toggle ?checked="${this.config.keepSearchText}"
+            @change="${this.onKeepSearchTextChange_}"></cr-toggle>
+      </div>
+      <div class="bo-toggle-row">
+        <span class="bo-toggle-label">隐藏搜索按钮</span>
+        <cr-toggle ?checked="${this.config.hideSearchButtons}"
+            @change="${this.onHideSearchButtonsChange_}"></cr-toggle>
+      </div>
+
       <div class="bo-slider-item">
         <div class="bo-slider-head">
           <span class="bo-slider-title">搜索框大小</span>
@@ -64,23 +76,16 @@ export function getHtml(this: BrowseokayElementsPageElement) {
             @input="${this.onSearchOpacityInput_}">
       </div>
     ` : html`
-      <div class="bo-notice">已隐藏新标签页搜索框</div>
+      <div class="bo-notice">已隐藏新标签页搜索框，关闭上方开关即可恢复并调整其余选项。</div>
     `}
   ` : html`
-    <div class="bo-group-title">顶部标识</div>
-    <div class="bo-seg bo-seg-3">
-      <button type="button"
-          class="bo-seg-btn ${this.config.headerMode === 'logo' ? 'active' : ''}"
-          data-mode="logo" @click="${this.onHeaderModeClick_}">Google</button>
-      <button type="button"
-          class="bo-seg-btn ${this.config.headerMode === 'clock' ? 'active' : ''}"
-          data-mode="clock" @click="${this.onHeaderModeClick_}">时钟</button>
-      <button type="button"
-          class="bo-seg-btn ${this.config.headerMode === 'hidden' ? 'active' : ''}"
-          data-mode="hidden" @click="${this.onHeaderModeClick_}">隐藏</button>
+    <div class="bo-toggle-row">
+      <span class="bo-toggle-label">显示顶部标识</span>
+      <cr-toggle ?checked="${this.config.showHeader}"
+          @change="${this.onShowHeaderChange_}"></cr-toggle>
     </div>
 
-    <div class="bo-slider-item">
+    <div class="bo-slider-item bo-section-spaced">
       <div class="bo-slider-head">
         <span class="bo-slider-title">屏幕缩放</span>
         <span class="bo-slider-val">${this.config.desktopZoom || 100}%</span>
@@ -92,24 +97,33 @@ export function getHtml(this: BrowseokayElementsPageElement) {
     </div>
 
     <div class="bo-toggle-row bo-section-spaced">
-      <span class="bo-toggle-label">在右下角显示随机壁纸按钮</span>
-      <cr-toggle ?checked="${this.config.showRandomFab}"
-          @change="${this.onShowRandomFabChange_}"></cr-toggle>
-    </div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">显示右上角 Google 快捷栏</span>
-      <cr-toggle ?checked="${this.config.showOneGoogleBar}"
-          @change="${this.onOneGoogleBarChange_}"></cr-toggle>
-    </div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">翻页按钮</span>
-      <cr-toggle ?checked="${this.config.showPageArrows}"
-          @change="${this.onShowPageArrowsChange_}"></cr-toggle>
-    </div>
-    <div class="bo-toggle-row">
       <span class="bo-toggle-label">隐藏全部图标</span>
       <cr-toggle ?checked="${!this.config.showShortcuts}"
           @change="${this.onHideShortcutsChange_}"></cr-toggle>
+    </div>
+    <div class="bo-toggle-row ${this.config.showShortcuts ? '' : 'disabled'}">
+      <div class="bo-toggle-text">
+        <span class="bo-toggle-label">翻页按钮</span>
+        <span class="bo-toggle-hint">多于一页时显示</span>
+      </div>
+      <cr-toggle ?checked="${this.config.showPageArrows}"
+          ?disabled="${!this.config.showShortcuts}"
+          @change="${this.onShowPageArrowsChange_}"></cr-toggle>
+    </div>
+    <div class="bo-toggle-row">
+      <div class="bo-toggle-text">
+        <span class="bo-toggle-label">显示右下角按钮</span>
+        ${!this.config.showCornerButton ? html`
+          <span class="bo-toggle-hint">空白处右键可随时打开自定义</span>
+        ` : ''}
+      </div>
+      <cr-toggle ?checked="${this.config.showCornerButton}"
+          @change="${this.onShowCornerButtonChange_}"></cr-toggle>
+    </div>
+    <div class="bo-toggle-row">
+      <span class="bo-toggle-label">在右下角显示随机壁纸按钮</span>
+      <cr-toggle ?checked="${this.config.showRandomFab}"
+          @change="${this.onShowRandomFabChange_}"></cr-toggle>
     </div>
     ${this.modulesEnabled ? html`
       <div class="bo-toggle-row">

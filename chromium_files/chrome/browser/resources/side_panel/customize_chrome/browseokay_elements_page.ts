@@ -8,8 +8,8 @@ import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getHtml} from './browseokay_elements_page.html.js';
-import type {BrowseokayNtpConfig, HeaderMode} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
+import type {BrowseokayNtpConfig, SearchEngineId, SearchEngineInfo} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState, SEARCH_ENGINES} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
@@ -69,9 +69,36 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     void saveBrowseokayNtpState({config: next});
   }
 
-  protected onHeaderModeClick_(e: Event) {
-    const mode = (e.currentTarget as HTMLElement).dataset['mode'] as HeaderMode;
-    this.savePatch_({headerMode: mode});
+  protected getSearchEngines_(): SearchEngineInfo[] {
+    return SEARCH_ENGINES;
+  }
+
+  protected isEngineSelected_(id: SearchEngineId): boolean {
+    return (this.config.searchEngine || 'default') === id;
+  }
+
+  protected onSearchEngineClick_(e: Event) {
+    const id =
+        (e.currentTarget as HTMLElement).dataset['engine'] as SearchEngineId;
+    if (!id) {
+      return;
+    }
+    // Only affects the Browseokay NTP search box; Chrome's default search
+    // provider is never touched (a non-Google default would replace the NTP).
+    this.savePatch_({searchEngine: id});
+  }
+
+  protected onShowHeaderChange_(e: Event) {
+    const checked = (e.target as CrToggleElement).checked;
+    // Keep the legacy headerMode in sync for older clients reading it.
+    this.savePatch_({
+      showHeader: checked,
+      headerMode: checked ? 'clock' : 'hidden',
+    });
+  }
+
+  protected onShowCornerButtonChange_(e: Event) {
+    this.savePatch_({showCornerButton: (e.target as CrToggleElement).checked});
   }
 
   protected onDesktopZoomInput_(e: Event) {
@@ -81,10 +108,6 @@ export class BrowseokayElementsPageElement extends CrLitElement {
 
   protected onShowRandomFabChange_(e: Event) {
     this.savePatch_({showRandomFab: (e.target as CrToggleElement).checked});
-  }
-
-  protected onOneGoogleBarChange_(e: Event) {
-    this.savePatch_({showOneGoogleBar: (e.target as CrToggleElement).checked});
   }
 
   protected onShowPageArrowsChange_(e: Event) {
