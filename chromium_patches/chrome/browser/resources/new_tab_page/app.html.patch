@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.html b/chrome/browser/resources/new_tab_page/app.html
-index 349f1471a2e70..ba25b78c65c3a 100644
+index 349f1471a2e70..67faa3a2cbc74 100644
 --- a/chrome/browser/resources/new_tab_page/app.html
 +++ b/chrome/browser/resources/new_tab_page/app.html
-@@ -1,6 +1,23 @@
+@@ -1,6 +1,24 @@
  <!-- #html_wrapper_imports_start
  import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/common.js';
  #html_wrapper_imports_end -->
@@ -17,6 +17,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
 +      <img id="browseokayWallpaperImg"
 +          src="${this.getBrowseokayWallpaperImgSrc_()}"
 +          alt="${this.boWallpaper_.title || 'Browseokay Wallpaper'}"
++          @error="${this.onBoWallpaperImgError_}"
 +          style="filter: blur(${this.boBlur_}px); transform: scale(${this.boBlur_ > 0 ? 1.06 : 1});">
 +    ` : ''}
 +    <div id="browseokayWallpaperScrim"
@@ -26,7 +27,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
  <div id="content">
    ${this.enableThreadsRail_ ? html`
      <cr-left-hand-side id="lhsWrapper"
-@@ -12,27 +29,13 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -12,27 +30,13 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          data-position-x="${this.theme_?.backgroundImage?.positionX || ''}">
        <slot name="backgroundImage"></slot>
      </div>
@@ -58,7 +59,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
        ${this.lazyRender_ && this.widgetPlatformEnabled_ ? html`
          <ntp-preset-chip id="presetChip"
              .presets="${this.presets_}"
-@@ -41,23 +44,77 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -41,23 +45,77 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
              @preset-selected="${this.onPresetSelected_}">
          </ntp-preset-chip>
        ` : ''}
@@ -143,7 +144,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
              ?color-source-is-baseline="${this.colorSourceIsBaseline}"
              @open-composebox="${this.onOpenComposebox_}"
              @open-lens-search="${this.onOpenLensSearch_}"
-@@ -71,11 +128,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -71,11 +129,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
              searchbox-layout-mode="${this.ntpRealboxNextEnabled_ ? 'Compact' : ''}"
              .inVoiceSearchMode="${this.showVoiceSearchOverlay_}"
              ?ntp-realbox-next-enabled="${this.ntpRealboxNextEnabled_}"
@@ -160,7 +161,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
              ?inert="${!this.realboxShown_}">
          </ntp-searchbox>
          <div id="dialogAnchor"></div>
-@@ -124,20 +185,27 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -124,20 +186,29 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          </cr-toast>
        ` : ''}
        ${this.lazyRender_ ? html`
@@ -178,7 +179,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
 -          </cr-most-visited>
 +        ${this.shortcutsEnabled_ && this.boConfig_.showShortcuts ? html`
 +          <browseokay-sites-grid id="browseokaySitesGrid"
-+              .sites="${this.boSites_}"
++              .sites="${this.getEffectiveBoSites_()}"
 +              .config="${this.boConfig_}"
 +              ?has-wallpaper="${this.hasBrowseokayWallpaper}"
 +              ?is-dark="${this.isThemeDark_()}"
@@ -192,7 +193,9 @@ index 349f1471a2e70..ba25b78c65c3a 100644
 +              @bo-group-sites="${this.onBoGroupSites_}"
 +              @bo-rename-folder="${this.onBoRenameFolder_}"
 +              @bo-dissolve-folder="${this.onBoDissolveFolder_}"
++              @bo-folder-contextmenu="${this.onBoFolderContextmenu_}"
 +              @bo-reorder-folder-child="${this.onBoReorderFolderChild_}"
++              @bo-remove-folder-child="${this.onBoRemoveFolderChild_}"
 +              @bo-extract-from-folder="${this.onBoExtractFromFolder_}">
 +          </browseokay-sites-grid>
          ` : ''}
@@ -201,7 +204,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
            <ntp-modules id="modules"
                ?modules-shown-to-user="${this.modulesShownToUser}"
                .containerWidth="${this.rhsWidth_}"
-@@ -162,7 +230,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -162,7 +233,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          ${ this.showIndividualPromos_() ? html`
              <individual-promos></individual-promos>
          ` : '' }
@@ -210,7 +213,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
            <a id="backgroundImageAttribution"
                href="${this.backgroundImageAttributionUrl_}"
                ?hidden="${!this.backgroundImageAttribution1_}">
-@@ -177,19 +245,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -177,19 +248,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
                ${this.backgroundImageAttribution2_}
              </div>
            </a>
@@ -230,7 +233,7 @@ index 349f1471a2e70..ba25b78c65c3a 100644
          ` : ''}
          ${this.showThemeAttribution_() ? html`
            <div id="themeAttribution">
-@@ -250,6 +305,115 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -250,6 +308,122 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
      </div>
    </div>
  </div>
@@ -256,10 +259,17 @@ index 349f1471a2e70..ba25b78c65c3a 100644
 +${this.boContextMenuOpen_ ? html`
 +  <div id="boContextMenu" role="menu"
 +      style="left:${this.boContextMenuX_}px;top:${this.boContextMenuY_}px;">
-+    <button type="button" class="bo-ctx-item" role="menuitem"
-+        @click="${this.onBoContextCustomizeClick_}">自定义 Browseokay</button>
-+    <button type="button" class="bo-ctx-item" role="menuitem"
-+        @click="${this.onBoContextRandomClick_}">随机切换壁纸</button>
++    ${this.boContextMenuFolderIndex_ >= 0 ? html`
++      <button type="button" class="bo-ctx-item" role="menuitem"
++          @click="${this.onBoContextRenameFolderClick_}">重命名分组</button>
++      <button type="button" class="bo-ctx-item" role="menuitem"
++          @click="${this.onBoContextDissolveFolderClick_}">解散分组</button>
++    ` : html`
++      <button type="button" class="bo-ctx-item" role="menuitem"
++          @click="${this.onBoContextCustomizeClick_}">自定义 Browseokay</button>
++      <button type="button" class="bo-ctx-item" role="menuitem"
++          @click="${this.onBoContextRandomClick_}">随机切换壁纸</button>
++    `}
 +  </div>
 +` : ''}
 +<div id="boBottomActions">

@@ -4,11 +4,12 @@ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokayNtpConfig, BrowseokaySite, BrandPreset} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, favicon2Url, getSiteFallbackGradient, getSiteGlyphText, isSiteFolder, normalizeSiteUrl, resolveBrandPreset, resolveLobeIcon, resolveSimpleIcon, toWebUiImageUrl} from './browseokay_ntp_shared.js';
+import {computeCanvasScale, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, favicon2Url, getSiteFallbackGradient, getSiteGlyphText, isSiteFolder, normalizeSiteUrl, resolveBrandPreset, resolveLobeIcon, resolveSimpleIcon, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_sites_grid.css.js';
 import {getHtml} from './browseokay_sites_grid.html.js';
 
 export interface RenderedChildPreview {
+  globalChildIdx: number;
   site: BrowseokaySite;
   mode: string;
   preset: BrandPreset|null;
@@ -44,6 +45,12 @@ export interface RenderedPage {
   showAddTile: boolean;
 }
 
+export interface PaginationDotItem {
+  page: number;
+  active: boolean;
+  edge: boolean;
+}
+
 export class BrowseokaySitesGridElement extends CrLitElement {
   static get is() {
     return 'browseokay-sites-grid';
@@ -67,9 +74,12 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       inkForeground: {type: Boolean, reflect: true},
       // Pin the pagination dots to the bottom of the viewport.
       anchorPagination: {type: Boolean, reflect: true},
+      // Elevate host stacking context above searchbox when a folder is open.
+      folderOpen: {type: Boolean, reflect: true},
       currentPage_: {type: Number},
       editMode_: {type: Boolean},
       editingIndex_: {type: Number},
+      editingChildIndex_: {type: Number},
       draggingIndex_: {type: Number},
       dragOverIndex_: {type: Number},
       failedUrls_: {type: Array},
@@ -77,12 +87,17 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       dragOffsetPx_: {type: Number},
       isDraggingTrack_: {type: Boolean},
       openFolderIndex_: {type: Number},
+      folderVisible_: {type: Boolean},
+      folderPage_: {type: Number},
       folderTitleDraft_: {type: String},
       dragMode_: {type: String},
+      childDragMode_: {type: String},
       draggingChildIndex_: {type: Number},
       dragOverChildIndex_: {type: Number},
       viewportW_: {type: Number},
       viewportH_: {type: Number},
+      canvasW_: {type: Number},
+      canvasH_: {type: Number},
     };
   }
 
@@ -92,10 +107,12 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   accessor isDark: boolean = false;
   accessor inkForeground: boolean = false;
   accessor anchorPagination: boolean = false;
+  accessor folderOpen: boolean = false;
 
   private accessor currentPage_: number = 0;
   protected accessor editMode_: boolean = false;
   protected accessor editingIndex_: number = -1;
+  protected accessor editingChildIndex_: number = -1;
   protected accessor draggingIndex_: number = -1;
   protected accessor dragOverIndex_: number = -1;
   private accessor failedUrls_: string[] = [];
@@ -103,12 +120,19 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   private accessor dragOffsetPx_: number = 0;
   protected accessor isDraggingTrack_: boolean = false;
   private accessor openFolderIndex_: number = -1;
+  protected accessor folderVisible_: boolean = false;
+  private accessor folderPage_: number = 0;
+  private folderClosing_: boolean = false;
+  private folderCloseTimer_: number = 0;
   protected accessor folderTitleDraft_: string = '';
   protected accessor dragMode_: '' | 'merge' | 'before' | 'after' = '';
+  protected accessor childDragMode_: '' | 'before' | 'after' = '';
   protected accessor draggingChildIndex_: number = -1;
   protected accessor dragOverChildIndex_: number = -1;
   private accessor viewportW_: number = 1280;
   private accessor viewportH_: number = 600;
+  private accessor canvasW_: number = 1440;
+  private accessor canvasH_: number = 900;
   private resizeObserver_: ResizeObserver|null = null;
 
   private wheelAccum_: number = 0;
@@ -144,6 +168,9 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     window.addEventListener('resize', this.boundResize_);
     this.resizeObserver_ = new ResizeObserver(() => this.measureViewport_());
     this.resizeObserver_.observe(this);
+    if (this.parentElement) {
+      this.resizeObserver_.observe(this.parentElement);
+    }
     requestAnimationFrame(() => this.measureViewport_());
   }
 
@@ -163,11 +190,34 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       window.clearTimeout(this.wheelSettleTimer_);
       this.wheelSettleTimer_ = 0;
     }
+    if (this.folderCloseTimer_) {
+      window.clearTimeout(this.folderCloseTimer_);
+      this.folderCloseTimer_ = 0;
+    }
+  }
+
+  override willUpdate(changedProperties: PropertyValues<this>) {
+    super.willUpdate(changedProperties);
+    const open = this.openFolderIndex_ >= 0 && !!this.getOpenFolder_();
+    if (!open && this.openFolderIndex_ >= 0) {
+      if (this.folderCloseTimer_) {
+        window.clearTimeout(this.folderCloseTimer_);
+        this.folderCloseTimer_ = 0;
+      }
+      this.openFolderIndex_ = -1;
+      this.folderVisible_ = false;
+      this.folderClosing_ = false;
+      this.folderPage_ = 0;
+    }
+    if (this.folderOpen !== open) {
+      this.folderOpen = open;
+    }
   }
 
   override updated(changedProperties: PropertyValues<this>) {
     super.updated(changedProperties);
-    if (changedProperties.has('config')) {
+    if (changedProperties.has('config') ||
+        changedProperties.has('anchorPagination')) {
       requestAnimationFrame(() => this.measureViewport_());
     }
   }
@@ -175,18 +225,67 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   private measureViewport_() {
     const rect = this.getBoundingClientRect();
     const w = Math.max(320, Math.round(rect.width || window.innerWidth || 1280));
-    const top = Math.max(0, Math.round(rect.top || 220));
-    const h = Math.max(120, Math.round((window.innerHeight || 800) - top - 68));
+    const parent = this.parentElement;
+    const hostStyle = getComputedStyle(this);
+    const gridMarginTop = parseFloat(hostStyle.marginTop) || 0;
+    const hostPadTop = parseFloat(hostStyle.paddingTop) || 0;
+    const hostPadBottom = parseFloat(hostStyle.paddingBottom) || 0;
+    let containerH = window.innerHeight || 800;
+    let h: number;
+    if (parent) {
+      const pStyle = getComputedStyle(parent);
+      const padTop = parseFloat(pStyle.paddingTop) || 0;
+      const padBottom = parseFloat(pStyle.paddingBottom) || 0;
+      containerH = parent.clientHeight || containerH;
+      let aboveH = padTop + gridMarginTop + hostPadTop;
+      for (const child of Array.from(parent.children)) {
+        if (child === this) {
+          break;
+        }
+        const el = child as HTMLElement;
+        if (el.hidden) {
+          continue;
+        }
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.position === 'fixed' ||
+            cs.position === 'absolute') {
+          continue;
+        }
+        const cr = el.getBoundingClientRect();
+        if (cr.height > 0) {
+          aboveH += cr.height + (parseFloat(cs.marginTop) || 0) +
+              (parseFloat(cs.marginBottom) || 0);
+        }
+      }
+      const bottomReserve = this.anchorPagination
+          ? Math.max(padBottom, 40) + hostPadBottom
+          : padBottom + hostPadBottom + 40;
+      h = Math.max(64, Math.floor(containerH - aboveH - bottomReserve));
+    } else {
+      const top = Math.max(0, Math.round(rect.top || 220));
+      h = Math.max(64, Math.round(containerH - top - 56));
+    }
+    const cw = Math.max(320, Math.round((parent?.clientWidth) || w));
+    const ch = Math.max(240, Math.round(containerH));
     if (Math.abs(w - this.viewportW_) >= 2 ||
-        Math.abs(h - this.viewportH_) >= 2) {
+        Math.abs(h - this.viewportH_) >= 2 ||
+        Math.abs(cw - this.canvasW_) >= 2 ||
+        Math.abs(ch - this.canvasH_) >= 2) {
       this.viewportW_ = w;
       this.viewportH_ = h;
+      this.canvasW_ = cw;
+      this.canvasH_ = ch;
     }
+  }
+
+  isInEditMode(): boolean {
+    return this.editMode_;
   }
 
   exitEditMode() {
     this.editMode_ = false;
     this.editingIndex_ = -1;
+    this.editingChildIndex_ = -1;
   }
 
   openFolder(index: number, focusTitle = false) {
@@ -194,49 +293,213 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     if (!folder || !isSiteFolder(folder)) {
       return;
     }
+    if (this.folderCloseTimer_) {
+      window.clearTimeout(this.folderCloseTimer_);
+      this.folderCloseTimer_ = 0;
+    }
+    this.folderClosing_ = false;
+    this.folderVisible_ = false;
     this.openFolderIndex_ = index;
+    this.folderOpen = true;
+    this.folderPage_ = 0;
+    this.editingChildIndex_ = -1;
     this.folderTitleDraft_ = folder.title || '新建文件夹';
+    this.childDragMode_ = '';
     this.draggingChildIndex_ = -1;
     this.dragOverChildIndex_ = -1;
-    if (focusTitle) {
-      void this.updateComplete.then(() => {
+    void this.updateComplete.then(() => {
+      void this.offsetWidth;
+      requestAnimationFrame(() => {
+        if (this.openFolderIndex_ === index && !this.folderClosing_) {
+          this.folderVisible_ = true;
+        }
+      });
+      if (focusTitle) {
         const input = this.shadowRoot.querySelector<HTMLInputElement>(
             '.bo-folder-title-input');
         input?.focus();
         input?.select();
-      });
-    }
+      }
+    });
   }
 
-  closeFolder(): boolean {
-    if (this.openFolderIndex_ < 0) {
+  closeFolder(immediate = false): boolean {
+    if (this.openFolderIndex_ < 0 || (!immediate && this.folderClosing_)) {
+      if (immediate) {
+        this.folderOpen = false;
+      }
       return false;
     }
-    this.openFolderIndex_ = -1;
-    this.draggingChildIndex_ = -1;
-    this.dragOverChildIndex_ = -1;
+    if (this.folderCloseTimer_) {
+      window.clearTimeout(this.folderCloseTimer_);
+      this.folderCloseTimer_ = 0;
+    }
+    this.editMode_ = false;
+    this.editingIndex_ = -1;
+    this.editingChildIndex_ = -1;
+    if (immediate) {
+      this.openFolderIndex_ = -1;
+      this.folderOpen = false;
+      this.folderVisible_ = false;
+      this.folderClosing_ = false;
+      this.folderPage_ = 0;
+      this.childDragMode_ = '';
+      this.draggingChildIndex_ = -1;
+      this.dragOverChildIndex_ = -1;
+      return true;
+    }
+    this.folderVisible_ = false;
+    this.folderClosing_ = true;
+    this.folderCloseTimer_ = window.setTimeout(() => {
+      this.folderCloseTimer_ = 0;
+      this.openFolderIndex_ = -1;
+      this.folderOpen = false;
+      this.folderClosing_ = false;
+      this.folderPage_ = 0;
+      this.childDragMode_ = '';
+      this.draggingChildIndex_ = -1;
+      this.dragOverChildIndex_ = -1;
+    }, 200);
     return true;
   }
 
-  protected getOpenFolder_(): BrowseokaySite|null {
-    if (this.openFolderIndex_ < 0 || this.openFolderIndex_ >= this.sites.length) {
-      return null;
-    }
-    const item = this.sites[this.openFolderIndex_];
-    return isSiteFolder(item) ? item! : null;
+  private computeFolderMetrics_() {
+    const m = this.computeFluidMetrics_();
+    const scale = computeCanvasScale(this.canvasW_, this.canvasH_);
+    const folder = this.getOpenFolder_();
+    const childCount = folder?.children?.length || 0;
+    const tileW = m.effectiveIconSize + 16;
+    const labelH = this.config.hideIconLabel ? 0 : (m.labelSize + 4 + 9);
+    const tileH = m.effectiveIconSize + labelH + 10;
+    const folderGapX = Math.round(Math.min(48 * scale, Math.max(18, m.gapX * 0.58)));
+    const folderGapY = Math.round(Math.min(36 * scale, Math.max(16, m.gapY * 0.44)));
+    const maxInnerW = Math.min(
+        m.gridW,
+        Math.max(tileW, Math.floor((window.innerWidth || this.viewportW_) * 0.86) - 104));
+    const maxCols = Math.max(
+        1, Math.min(6, Math.floor((maxInnerW + folderGapX) / (tileW + folderGapX))));
+    const cols = Math.max(1, Math.min(maxCols, childCount || 1));
+    const ch = this.canvasH_ || window.innerHeight || 800;
+    const maxGridH = Math.max(
+        tileH, Math.min(Math.floor(ch * 0.58), Math.floor(ch - 200)));
+    const rows = Math.max(
+        1, Math.min(6, Math.floor((maxGridH + folderGapY) / (tileH + folderGapY))));
+    const pageSize = Math.max(1, cols * rows);
+    const totalPages = Math.max(1, Math.ceil(childCount / pageSize));
+    const safePage = Math.min(this.folderPage_, totalPages - 1);
+    const gridW = cols * tileW + Math.max(0, cols - 1) * folderGapX;
+    const fullGridH = rows * tileH + Math.max(0, rows - 1) * folderGapY;
+    const dialogW = Math.min(
+        Math.floor((window.innerWidth || this.viewportW_) * 0.90),
+        gridW + (totalPages > 1 ? 104 : 64));
+    return {
+      cols,
+      rows,
+      pageSize,
+      totalPages,
+      safePage,
+      gridW,
+      fullGridH,
+      dialogW,
+      gapX: folderGapX,
+      gapY: folderGapY,
+      effectiveIconSize: m.effectiveIconSize,
+      labelSize: m.labelSize,
+    };
   }
 
-  protected getOpenFolderCells_(): RenderedChildPreview[] {
+  protected getFolderInfo_() {
+    const fm = this.computeFolderMetrics_();
+    return {
+      cols: fm.cols,
+      rows: fm.rows,
+      safePage: fm.safePage,
+      totalPages: fm.totalPages,
+    };
+  }
+
+  protected getFolderPages_(): Array<{pageIndex: number, cells: RenderedChildPreview[]}> {
     const folder = this.getOpenFolder_();
     if (!folder || !folder.children) {
       return [];
     }
-    return folder.children.map(child => this.buildChildPreview_(child));
+    const fm = this.computeFolderMetrics_();
+    const pages: Array<{pageIndex: number, cells: RenderedChildPreview[]}> = [];
+    for (let pageIndex = 0; pageIndex < fm.totalPages; pageIndex++) {
+      const start = pageIndex * fm.pageSize;
+      const end = Math.min(start + fm.pageSize, folder.children.length);
+      const cells = folder.children.slice(start, end).map(
+          (child, localIdx) => this.buildChildPreview_(child, start + localIdx));
+      pages.push({pageIndex, cells});
+    }
+    return pages;
   }
 
-  private buildChildPreview_(child: BrowseokaySite): RenderedChildPreview {
+  private buildPaginationDots_(
+      totalPages: number, safePage: number, maxDots = 9): PaginationDotItem[] {
+    if (totalPages <= 0) {
+      return [];
+    }
+    if (totalPages <= maxDots) {
+      return Array.from({length: totalPages}, (_, i) => ({
+        page: i,
+        active: i === safePage,
+        edge: false,
+      }));
+    }
+    const half = Math.floor(maxDots / 2);
+    const start = Math.max(0, Math.min(safePage - half, totalPages - maxDots));
+    const end = start + maxDots - 1;
+    const dots: PaginationDotItem[] = [];
+    for (let i = start; i <= end; i++) {
+      dots.push({
+        page: i,
+        active: i === safePage,
+        edge: (i === start && start > 0) || (i === end && end < totalPages - 1),
+      });
+    }
+    return dots;
+  }
+
+  protected getVisibleFolderPageDots_(): PaginationDotItem[] {
+    const fm = this.computeFolderMetrics_();
+    return this.buildPaginationDots_(fm.totalPages, fm.safePage, 9);
+  }
+
+  protected getFolderDialogStyle_(): string {
+    const fm = this.computeFolderMetrics_();
+    return `width: ${fm.dialogW}px;`;
+  }
+
+  protected getFolderGridStyle_(): string {
+    const fm = this.computeFolderMetrics_();
+    const styles = [
+      `grid-template-columns: repeat(${fm.cols}, minmax(0, 1fr))`,
+      `grid-template-rows: repeat(${fm.rows}, auto)`,
+      `--bo-icon-size: ${fm.effectiveIconSize}px`,
+      `--bo-label-size: ${fm.labelSize}px`,
+      `--bo-label-line-height: ${fm.labelSize + 4}px`,
+      `--bo-icon-radius: ${this.config.iconRadius}%`,
+      `width: ${fm.gridW}px`,
+      `column-gap: ${fm.gapX}px`,
+      `row-gap: ${fm.gapY}px`,
+    ];
+    if (fm.totalPages > 1) {
+      styles.push(`min-height: ${fm.fullGridH}px`);
+    }
+    return styles.join('; ');
+  }
+
+  protected getFolderTrackStyle_(): string {
+    const fm = this.computeFolderMetrics_();
+    return `transform: translate3d(-${fm.safePage * 100}%, 0, 0);`;
+  }
+
+  private buildChildPreview_(
+      child: BrowseokaySite, globalChildIdx: number): RenderedChildPreview {
     const box = this.getIconBoxInfo_(child);
     return {
+      globalChildIdx,
       site: child,
       mode: box.mode,
       preset: box.preset,
@@ -251,31 +514,58 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   }
 
   private computeFluidMetrics_() {
-    const iconSize = Math.min(96, Math.max(48, Math.round(this.config.iconSize || 72)));
-    const gapX = Math.min(72, Math.max(16, Math.round(this.config.gridColGap ?? 36)));
-    const gapY = Math.min(72, Math.max(16, Math.round(this.config.gridRowGap ?? 36)));
+    const scale = computeCanvasScale(this.canvasW_, this.canvasH_);
+    const rawIcon = Math.min(200, Math.max(48, Math.round(this.config.iconSize || 72)));
+    const rawGapX = Math.min(100, Math.max(16, Math.round(this.config.gridColGap ?? 36)));
+    const rawGapY = Math.min(100, Math.max(16, Math.round(this.config.gridRowGap ?? 36)));
+    const rawLabel = Math.min(20, Math.max(10, Math.round(this.config.labelSize || 12)));
+
+    const iconSize = Math.round(Math.min(180, Math.max(38, rawIcon * scale)));
+    const gapX = Math.round(Math.min(110, Math.max(10, rawGapX * scale)));
+    const gapY = Math.round(Math.min(110, Math.max(12, rawGapY * scale)));
     const gridWidthPct =
         Math.min(100, Math.max(50, Math.round(this.config.gridWidthPct || 84)));
-    const labelSize = Math.min(20, Math.max(10, Math.round(this.config.labelSize || 12)));
-    const sidePad = Math.round(Math.min(84, Math.max(40, this.viewportW_ * 0.048)));
+    const labelSize = Math.round(
+        Math.min(20, Math.max(10, rawLabel * (0.78 + 0.22 * scale))));
+    const sidePad = Math.round(Math.min(88, Math.max(60, this.viewportW_ * 0.05)));
     const maxInnerW = Math.max(180, this.viewportW_ - sidePad * 2);
     const gridW = Math.max(180, Math.floor(maxInnerW * (gridWidthPct / 100)));
-    const effectiveIconSize = Math.max(
-        40, Math.min(iconSize, Math.floor((gridW - gapX) / 2) - 16));
-    const tileW = effectiveIconSize + 16;
     const labelH = this.config.hideIconLabel ? 0 : (labelSize + 4 + 9);
+    const maxIconByWidth = Math.floor((gridW - gapX) / 2) - 16;
+    const maxIconByHeight = Math.floor(this.viewportH_ - labelH - 10);
+    const effectiveIconSize = Math.max(
+        36, Math.min(iconSize, maxIconByWidth, maxIconByHeight));
+    const tileW = effectiveIconSize + 16;
     const tileH = effectiveIconSize + labelH + 10;
     const cols = Math.max(
-        2, Math.min(12, Math.floor((gridW + gapX) / (tileW + gapX))));
-    const rows = Math.max(
-        1, Math.min(8, Math.floor((this.viewportH_ + gapY) / (tileH + gapY))));
+        2, Math.min(16, Math.floor((gridW + gapX) / (tileW + gapX))));
+    const baseRows = Math.max(
+        1, Math.min(10, Math.floor((this.viewportH_ + gapY) / (tileH + gapY))));
+    let rows = baseRows;
+    let effectiveGapY = gapY;
+    if (baseRows < 10) {
+      const nextRows = baseRows + 1;
+      const needed = nextRows * tileH + (nextRows - 1) * gapY;
+      if (needed > this.viewportH_ && needed <= this.viewportH_ * 1.10) {
+        const tightened =
+            Math.floor((this.viewportH_ - nextRows * tileH) / (nextRows - 1));
+        const minAllowed = Math.max(14, Math.round(gapY * 0.65));
+        if (tightened >= minAllowed) {
+          rows = nextRows;
+          effectiveGapY = tightened;
+        }
+      }
+    }
+    const fullGridH = rows * tileH + Math.max(0, rows - 1) * effectiveGapY;
     return {
       cols,
       rows,
       gridW,
       effectiveIconSize,
       gapX,
-      gapY,
+      gapY: effectiveGapY,
+      tileH,
+      fullGridH,
       labelSize,
     };
   }
@@ -312,7 +602,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
             const folder = isSiteFolder(site);
             const folderPreviews = folder
                 ? (site.children || []).slice(0, 9).map(
-                      child => this.buildChildPreview_(child))
+                      (child, ci) => this.buildChildPreview_(child, ci))
                 : [];
             const box = this.getIconBoxInfo_(site);
             return {
@@ -353,6 +643,8 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     const iconOpacity = Math.min(100, Math.max(30, this.config.iconOpacity ?? 100)) / 100;
     const m = this.computeFluidMetrics_();
     const parts = [
+      `--bo-icon-size: ${m.effectiveIconSize}px`,
+      `--bo-icon-radius: ${this.config.iconRadius}%`,
       `--bo-icon-opacity: ${iconOpacity.toFixed(2)}`,
       `--bo-label-size: ${m.labelSize}px`,
       `--bo-label-line-height: ${m.labelSize + 4}px`,
@@ -363,20 +655,21 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     return parts.join('; ');
   }
 
-  protected getPageIndices_(): number[] {
+  protected getVisiblePageDots_(): PaginationDotItem[] {
     const info = this.getGridInfo_();
-    return Array.from({length: info.totalPages}, (_, i) => i);
+    return this.buildPaginationDots_(info.totalPages, info.safePage, 9);
   }
 
   protected getGridStyle_(): string {
     const m = this.computeFluidMetrics_();
     const pageSize = m.rows * m.cols;
     const totalSlots = this.sites.length + 1;
+    const totalPages = Math.max(1, Math.ceil(totalSlots / pageSize));
     const singleSparse = totalSlots <= pageSize && totalSlots < m.cols;
     const trackCols = singleSparse
         ? `repeat(${Math.max(1, totalSlots)}, minmax(0, ${m.effectiveIconSize + 32}px))`
         : `repeat(${m.cols}, minmax(0, 1fr))`;
-    return [
+    const styles = [
       `grid-template-columns: ${trackCols}`,
       `grid-template-rows: repeat(${m.rows}, auto)`,
       `justify-content: ${singleSparse ? 'center' : 'stretch'}`,
@@ -387,7 +680,11 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       `width: ${m.gridW}px`,
       `column-gap: ${m.gapX}px`,
       `row-gap: ${m.gapY}px`,
-    ].join('; ');
+    ];
+    if (totalPages > 1) {
+      styles.push(`min-height: ${m.fullGridH}px`);
+    }
+    return styles.join('; ');
   }
 
   protected getSolidTextStyle_(site: BrowseokaySite, glyph: string): string {
@@ -544,7 +841,11 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     const index = Number((e.currentTarget as HTMLElement).dataset['index']);
     const site = this.sites[index];
     if (site && isSiteFolder(site)) {
-      this.openFolder(index, true);
+      this.fire('bo-folder-contextmenu', {
+        index,
+        x: e.clientX,
+        y: e.clientY,
+      });
       return;
     }
     this.editMode_ = true;
@@ -644,6 +945,43 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     this.fire('bo-remove-site', {index});
   }
 
+  protected getOpenFolder_(): BrowseokaySite|null {
+    if (this.openFolderIndex_ < 0 || this.openFolderIndex_ >= this.sites.length) {
+      return null;
+    }
+    const item = this.sites[this.openFolderIndex_];
+    return isSiteFolder(item) ? item! : null;
+  }
+
+  protected onFolderPageDotClick_(e: Event) {
+    const target = Number((e.currentTarget as HTMLElement).dataset['page']) || 0;
+    this.folderPage_ = target;
+  }
+
+  protected isPageLoop_(): boolean {
+    return this.config.pageLoop !== false;
+  }
+
+  private stepPage_(current: number, dir: number, totalPages: number): number {
+    if (totalPages <= 1) {
+      return 0;
+    }
+    if (this.isPageLoop_()) {
+      return ((current + dir) % totalPages + totalPages) % totalPages;
+    }
+    return Math.min(totalPages - 1, Math.max(0, current + dir));
+  }
+
+  protected onFolderPrevPageClick_() {
+    const info = this.getFolderInfo_();
+    this.folderPage_ = this.stepPage_(info.safePage, -1, info.totalPages);
+  }
+
+  protected onFolderNextPageClick_() {
+    const info = this.getFolderInfo_();
+    this.folderPage_ = this.stepPage_(info.safePage, 1, info.totalPages);
+  }
+
   protected onFolderBackdropClick_(e: Event) {
     if (e.target === e.currentTarget) {
       this.closeFolder();
@@ -719,13 +1057,23 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     }
   }
 
-  protected onFolderDissolveClick_() {
-    if (this.openFolderIndex_ < 0) {
+  protected onFolderDialogClick_(e: Event) {
+    if (!this.editMode_) {
       return;
     }
-    const folderIndex = this.openFolderIndex_;
-    this.closeFolder();
-    this.fire('bo-dissolve-folder', {folderIndex});
+    const path = e.composedPath();
+    const onInteractive = path.some(node => {
+      if (!(node instanceof Element)) {
+        return false;
+      }
+      return node.classList.contains('bo-tile') ||
+          node.classList.contains('bo-folder-title-input') ||
+          node.classList.contains('bo-page-arrow') ||
+          node.classList.contains('bo-page-dot');
+    });
+    if (!onInteractive) {
+      this.exitEditMode();
+    }
   }
 
   protected onChildTileClick_(e: Event) {
@@ -738,6 +1086,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     }
     if (this.editMode_) {
       e.preventDefault();
+      this.editingChildIndex_ = childIndex;
       this.fire('bo-edit-site', {index: folderIndex, childIndex});
       return;
     }
@@ -745,7 +1094,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     if (!target) {
       return;
     }
-    this.closeFolder();
+    this.closeFolder(true);
     if (this.config.openSiteNewTab) {
       window.open(target, '_blank', 'noopener');
     } else {
@@ -760,6 +1109,8 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     if (this.openFolderIndex_ < 0 || Number.isNaN(childIndex)) {
       return;
     }
+    this.editMode_ = true;
+    this.editingChildIndex_ = childIndex;
     this.fire('bo-edit-site', {
       index: this.openFolderIndex_,
       childIndex,
@@ -772,6 +1123,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       return;
     }
     this.draggingChildIndex_ = childIndex;
+    this.childDragMode_ = '';
     if (e.dataTransfer) {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', String(childIndex));
@@ -781,34 +1133,79 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   protected onChildTileDragover_(e: DragEvent) {
     e.preventDefault();
     e.stopPropagation();
-    const childIndex = Number((e.currentTarget as HTMLElement).dataset['childIndex']);
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'move';
+    }
+    const el = e.currentTarget as HTMLElement;
+    const childIndex = Number(el.dataset['childIndex']);
     if (!Number.isNaN(childIndex) && childIndex !== this.draggingChildIndex_) {
       this.dragOverChildIndex_ = childIndex;
+      const rect = el.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      this.childDragMode_ = relX < 0.5 ? 'before' : 'after';
+    }
+  }
+
+  protected onChildTileDragleave_(e: DragEvent) {
+    const childIndex = Number((e.currentTarget as HTMLElement).dataset['childIndex']);
+    if (this.dragOverChildIndex_ === childIndex) {
+      this.dragOverChildIndex_ = -1;
+      this.childDragMode_ = '';
     }
   }
 
   protected onChildTileDrop_(e: DragEvent) {
     e.preventDefault();
     e.stopPropagation();
-    const toChildIndex =
-        Number((e.currentTarget as HTMLElement).dataset['childIndex']);
-    const fromChildIndex = this.draggingChildIndex_;
+    const el = e.currentTarget as HTMLElement;
+    const toChildIndex = Number(el.dataset['childIndex']);
+    const rawFrom = e.dataTransfer?.getData('text/plain');
+    const fromChildIndex = this.draggingChildIndex_ >= 0
+        ? this.draggingChildIndex_
+        : (rawFrom ? Number(rawFrom) : -1);
+    const mode = this.childDragMode_;
     this.draggingChildIndex_ = -1;
     this.dragOverChildIndex_ = -1;
+    this.childDragMode_ = '';
+    const folder = this.getOpenFolder_();
+    const len = folder?.children?.length || 0;
     if (this.openFolderIndex_ < 0 || fromChildIndex < 0 || toChildIndex < 0 ||
-        fromChildIndex === toChildIndex) {
+        fromChildIndex === toChildIndex || len <= 0) {
       return;
     }
-    this.fire('bo-reorder-folder-child', {
-      folderIndex: this.openFolderIndex_,
-      fromChildIndex,
-      toChildIndex,
-    });
+    let insertIdx = toChildIndex + (mode === 'after' ? 1 : 0);
+    if (fromChildIndex < insertIdx) {
+      insertIdx--;
+    }
+    insertIdx = Math.max(0, Math.min(len - 1, insertIdx));
+    if (insertIdx !== fromChildIndex) {
+      this.fire('bo-reorder-folder-child', {
+        folderIndex: this.openFolderIndex_,
+        fromChildIndex,
+        toChildIndex: insertIdx,
+      });
+    }
   }
 
   protected onChildTileDragend_() {
     this.draggingChildIndex_ = -1;
     this.dragOverChildIndex_ = -1;
+    this.childDragMode_ = '';
+  }
+
+  protected onChildRemoveClick_(e: Event) {
+    e.stopPropagation();
+    e.preventDefault();
+    const childIndex = Number((e.currentTarget as HTMLElement).dataset['childIndex']);
+    const folderIndex = this.openFolderIndex_;
+    if (folderIndex < 0 || Number.isNaN(childIndex)) {
+      return;
+    }
+    const folder = this.sites[folderIndex];
+    this.fire('bo-remove-folder-child', {folderIndex, childIndex});
+    if (!folder || (folder.children?.length || 0) <= 2) {
+      this.closeFolder();
+    }
   }
 
   protected onChildExtractClick_(e: Event) {
@@ -838,12 +1235,12 @@ export class BrowseokaySitesGridElement extends CrLitElement {
 
   protected onPrevPageClick_() {
     const info = this.getGridInfo_();
-    this.setPage_(Math.max(0, info.safePage - 1));
+    this.setPage_(this.stepPage_(info.safePage, -1, info.totalPages));
   }
 
   protected onNextPageClick_() {
     const info = this.getGridInfo_();
-    this.setPage_(Math.min(info.totalPages - 1, info.safePage + 1));
+    this.setPage_(this.stepPage_(info.safePage, 1, info.totalPages));
   }
 
   private setPage_(nextPage: number) {
@@ -863,6 +1260,12 @@ export class BrowseokaySitesGridElement extends CrLitElement {
 
   private applyRubberBand_(rawPx: number, safePage: number, totalPages: number):
       number {
+    if (this.isPageLoop_() && totalPages > 1) {
+      const atWrapEdge =
+          (safePage <= 0 && rawPx > 0) ||
+          (safePage >= totalPages - 1 && rawPx < 0);
+      return atWrapEdge ? rawPx * 0.85 : rawPx;
+    }
     const atStart = safePage <= 0 && rawPx > 0;
     const atEnd = safePage >= totalPages - 1 && rawPx < 0;
     if (!atStart && !atEnd) {
@@ -899,8 +1302,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     this.rawTrackDragPx_ = 0;
     this.lastWheelDx_ = 0;
     if (dir !== 0) {
-      const nextPage =
-          Math.min(info.totalPages - 1, Math.max(0, info.safePage + dir));
+      const nextPage = this.stepPage_(info.safePage, dir, info.totalPages);
       if (nextPage !== info.safePage) {
         this.wheelSnapDir_ = dir;
         this.wheelLockedUntil_ = Date.now() + 340;
@@ -990,16 +1392,41 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   }
 
   private onWindowKeyDown_(e: KeyboardEvent) {
-    if (e.key === 'Escape' && this.openFolderIndex_ >= 0) {
-      this.closeFolder();
-      e.preventDefault();
-      return;
-    }
-    if (this.openFolderIndex_ >= 0) {
-      return;
+    if (e.key === 'Escape') {
+      if (this.editMode_) {
+        this.exitEditMode();
+        e.preventDefault();
+        return;
+      }
+      if (this.openFolderIndex_ >= 0) {
+        this.closeFolder();
+        e.preventDefault();
+        return;
+      }
     }
     if (e.metaKey || e.ctrlKey || e.altKey ||
         (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) {
+      return;
+    }
+    if (this.openFolderIndex_ >= 0) {
+      const fInfo = this.getFolderInfo_();
+      if (fInfo.totalPages <= 1) {
+        return;
+      }
+      for (const node of e.composedPath()) {
+        if (node instanceof Element) {
+          const tag = node.tagName.toLowerCase();
+          if (tag === 'input' || tag === 'textarea') {
+            return;
+          }
+        }
+      }
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      const next = this.stepPage_(fInfo.safePage, dir, fInfo.totalPages);
+      if (next !== fInfo.safePage) {
+        e.preventDefault();
+        this.folderPage_ = next;
+      }
       return;
     }
     const info = this.getGridInfo_();
@@ -1017,8 +1444,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       }
     }
     const dir = e.key === 'ArrowRight' ? 1 : -1;
-    const nextPage =
-        Math.min(info.totalPages - 1, Math.max(0, info.safePage + dir));
+    const nextPage = this.stepPage_(info.safePage, dir, info.totalPages);
     if (nextPage !== info.safePage) {
       e.preventDefault();
       this.setPage_(nextPage);
@@ -1027,7 +1453,35 @@ export class BrowseokaySitesGridElement extends CrLitElement {
 
   handleWheelNavigation(e: WheelEvent): boolean {
     if (this.openFolderIndex_ >= 0) {
-      return false;
+      const fInfo = this.getFolderInfo_();
+      if (fInfo.totalPages <= 1 || e.ctrlKey) {
+        return false;
+      }
+      const useX = Math.abs(e.deltaX) >= Math.abs(e.deltaY);
+      const delta = useX ? e.deltaX : e.deltaY;
+      if (Math.abs(delta) < 1.5) {
+        return false;
+      }
+      e.preventDefault();
+      const now = Date.now();
+      if (now < this.wheelLockedUntil_) {
+        return true;
+      }
+      if (now - this.wheelLastTs_ > 180) {
+        this.wheelAccum_ = 0;
+      }
+      this.wheelAccum_ += delta;
+      this.wheelLastTs_ = now;
+      if (Math.abs(this.wheelAccum_) >= 40) {
+        const dir = this.wheelAccum_ > 0 ? 1 : -1;
+        this.wheelAccum_ = 0;
+        this.wheelLockedUntil_ = now + 320;
+        const next = this.stepPage_(fInfo.safePage, dir, fInfo.totalPages);
+        if (next !== fInfo.safePage) {
+          this.folderPage_ = next;
+        }
+      }
+      return true;
     }
     const info = this.getGridInfo_();
     if (info.totalPages <= 1 || e.ctrlKey) {
@@ -1090,8 +1544,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       this.wheelAccum_ = 0;
       this.wheelSnapDir_ = dir;
       this.wheelLockedUntil_ = now + 380;
-      const nextPage =
-          Math.min(info.totalPages - 1, Math.max(0, info.safePage + dir));
+      const nextPage = this.stepPage_(info.safePage, dir, info.totalPages);
       if (nextPage !== info.safePage) {
         this.setPage_(nextPage);
       }

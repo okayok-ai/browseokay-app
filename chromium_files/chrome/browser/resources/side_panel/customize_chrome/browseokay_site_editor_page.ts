@@ -7,7 +7,7 @@ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokaySite, IconMode} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_SITES, extractSiteHostname, favicon2Url, fetchBrowseokaySiteTitle, flattenAllSites, getSiteFallbackGradient, getSiteGlyphText, inferSiteTitleFromUrl, isSiteFolder, normalizeSiteUrl, RECOMMENDED_SITES, resolveBrandPreset, resolveLobeIcon, resolveSimpleIcon, saveBrowseokayNtpState, SOLID_ICON_COLORS, toWebUiImageUrl} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_SITES, extractSiteHostname, favicon2Url, fetchBrowseokaySiteTitle, flattenAllSites, getSiteFallbackGradient, getSiteGlyphText, inferSiteTitleFromUrl, isSiteFolder, normalizeSiteUrl, RECOMMENDED_SITES, resolveBrandPreset, resolveLobeIcon, resolveSimpleIcon, saveBrowseokayLocalAsset, saveBrowseokayNtpState, sendBrowseokaySitePreview, SOLID_ICON_COLORS, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getHtml} from './browseokay_site_editor_page.html.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 
@@ -64,6 +64,11 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
   private titleDirty_: boolean = false;
   private iconTextDirty_: boolean = false;
 
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    sendBrowseokaySitePreview(null);
+  }
+
   override willUpdate(changedProperties: PropertyValues<this>) {
     super.willUpdate(changedProperties);
     if (changedProperties.has('editNonce') ||
@@ -93,6 +98,7 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
   }
 
   private syncFromEditingTarget_() {
+    sendBrowseokaySitePreview(null);
     this.simpleFailed_ = false;
     this.lobeFailed_ = false;
     this.faviconFailed_ = false;
@@ -156,7 +162,47 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
   }
 
   protected onHeadingBackButtonClick_() {
+    sendBrowseokaySitePreview(null);
     this.fire('back-click');
+  }
+
+  private buildDraftSite_(): BrowseokaySite|null {
+    const rawUrl = normalizeSiteUrl(this.urlValue_) ||
+        this.resolveTargetSite_()?.url || '';
+    if (!rawUrl) {
+      return null;
+    }
+    const title = this.titleValue_.trim() || inferSiteTitleFromUrl(rawUrl) ||
+        rawUrl;
+    const preset = resolveBrandPreset({url: rawUrl});
+    return {
+      title,
+      url: rawUrl,
+      iconMode: this.iconMode_,
+      solidColor: this.solidColor_,
+      iconText: (this.iconText_ || title.slice(0, 2)).trim(),
+      iconFontSize: this.iconFontSize_,
+      customIconUrl: this.customIconUrl_ || undefined,
+      brandKey: preset?.key,
+      bg: preset?.bg,
+      fg: preset?.fg,
+      darkFg: preset?.darkFg,
+    };
+  }
+
+  private emitLivePreview_() {
+    if (!this.isEditingExisting_()) {
+      return;
+    }
+    const draft = this.buildDraftSite_();
+    if (!draft) {
+      return;
+    }
+    sendBrowseokaySitePreview({
+      index: this.editingIndex,
+      childIndex: this.editingChildIndex,
+      site: draft,
+    });
   }
 
   protected onUrlInput_(e: Event) {
@@ -172,6 +218,7 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
     if (!this.iconTextDirty_) {
       this.iconText_ = inferred ? inferred.slice(0, 2) : '';
     }
+    this.emitLivePreview_();
   }
 
   protected async onUrlBlur_() {
@@ -187,11 +234,15 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
     if (!this.titleDirty_) {
       try {
         const res = await fetchBrowseokaySiteTitle(normalized);
+        if (!this.isConnected) {
+          return;
+        }
         if (res.ok && res.title && !this.titleDirty_) {
           this.titleValue_ = res.title;
           if (!this.iconTextDirty_) {
             this.iconText_ = res.title.slice(0, 2);
           }
+          this.emitLivePreview_();
         }
       } catch {
         // Ignore network errors cleanly.
@@ -205,6 +256,7 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
     if (!this.iconTextDirty_) {
       this.iconText_ = this.titleValue_.trim().slice(0, 2);
     }
+    this.emitLivePreview_();
   }
 
   protected onModeClick_(e: Event) {
@@ -214,11 +266,13 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
       this.iconText_ =
           getSiteGlyphText({title: this.titleValue_, url: this.urlValue_});
     }
+    this.emitLivePreview_();
   }
 
   protected onCustomChoiceClick_() {
     if (this.customIconUrl_ && this.iconMode_ !== 'custom') {
       this.iconMode_ = 'custom';
+      this.emitLivePreview_();
       return;
     }
     this.onUploadClick_();
@@ -244,8 +298,12 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
       img.onerror = () => {
         this.urlError_ = '不支持该图标图片格式';
       };
-      img.onload = () => {
+      img.onload = async () => {
         const size = 128;
+        if (!img.width || !img.height) {
+          this.urlError_ = '不支持该图标图片格式';
+          return;
+        }
         const side = Math.min(img.width, img.height);
         const sx = Math.max(0, Math.floor((img.width - side) / 2));
         const sy = Math.max(0, Math.floor((img.height - side) / 2));
@@ -257,8 +315,25 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
           return;
         }
         ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        this.customIconUrl_ = canvas.toDataURL('image/png');
+        let dataUrl = canvas.toDataURL('image/webp', 0.92);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/png');
+        }
+        let storedUrl = dataUrl;
+        try {
+          const saved = await saveBrowseokayLocalAsset('icon', dataUrl);
+          if (saved.ok && saved.url) {
+            storedUrl = saved.url;
+          }
+        } catch {
+          // Fall back to dataUrl if asset persistence fails.
+        }
+        if (!this.isConnected) {
+          return;
+        }
+        this.customIconUrl_ = storedUrl;
         this.iconMode_ = 'custom';
+        this.emitLivePreview_();
       };
       img.src = String(reader.result || '');
     };
@@ -268,21 +343,32 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
   protected onIconTextInput_(e: Event) {
     this.iconText_ = (e.target as HTMLInputElement).value;
     this.iconTextDirty_ = Boolean(this.iconText_.trim());
+    this.emitLivePreview_();
+  }
+
+  protected onFontSizeDblclick_(e: Event) {
+    e.preventDefault();
+    (e.currentTarget as HTMLInputElement).value = '22';
+    this.iconFontSize_ = 22;
+    this.emitLivePreview_();
   }
 
   protected onFontSizeInput_(e: Event) {
     this.iconFontSize_ = Number((e.target as HTMLInputElement).value);
+    this.emitLivePreview_();
   }
 
   protected onColorClick_(e: Event) {
     const color = (e.currentTarget as HTMLElement).dataset['color'];
     if (color) {
       this.solidColor_ = color;
+      this.emitLivePreview_();
     }
   }
 
   protected onColorPickerInput_(e: Event) {
     this.solidColor_ = (e.target as HTMLInputElement).value;
+    this.emitLivePreview_();
   }
 
   protected getCustomIconSrc_(): string {
@@ -416,6 +502,7 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
     } else {
       nextSites.push(nextSite);
     }
+    sendBrowseokaySitePreview(null);
     void saveBrowseokayNtpState({sites: nextSites});
     this.onHeadingBackButtonClick_();
   }

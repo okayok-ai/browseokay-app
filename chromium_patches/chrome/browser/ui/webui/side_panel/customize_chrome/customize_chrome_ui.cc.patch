@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/side_panel/customize_chrome/customize_chrome_ui.cc b/chrome/browser/ui/webui/side_panel/customize_chrome/customize_chrome_ui.cc
-index 5fd3ee1f9f0ff..fb352182dcd37 100644
+index 5fd3ee1f9f0ff..9776eae4b0bd0 100644
 --- a/chrome/browser/ui/webui/side_panel/customize_chrome/customize_chrome_ui.cc
 +++ b/chrome/browser/ui/webui/side_panel/customize_chrome/customize_chrome_ui.cc
 @@ -18,6 +18,8 @@
@@ -52,8 +52,8 @@ index 5fd3ee1f9f0ff..fb352182dcd37 100644
 +  source->OverrideContentSecurityPolicy(
 +      network::mojom::CSPDirectiveName::ImgSrc,
 +      "img-src chrome://resources chrome://theme chrome://image "
-+      "chrome://favicon2 https://models.okayok.ai https://cdn.pixabay.com "
-+      "https://pixabay.com blob: data: 'self';");
++      "chrome://browseokay-asset chrome://favicon2 https://models.okayok.ai "
++      "https://cdn.pixabay.com https://pixabay.com blob: data: 'self';");
 +#if !BUILDFLAG(IS_ANDROID)
 +  InstallBrowseokayIconRequestFilter(profile_, source);
 +#endif

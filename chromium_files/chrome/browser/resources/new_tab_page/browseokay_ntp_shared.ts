@@ -10,8 +10,9 @@ export type ShortcutMode = 'custom' | 'top';
 export type IconDensity = 'compact' | 'normal' | 'relaxed';
 export type IconStyle = 'original' | 'dark' | 'tinted';
 export type IconMode = 'default' | 'lobe' | 'favicon' | 'mono' | 'solid' | 'custom';
-export type WallpaperSource = 'all' | 'curated' | 'unsplash' | 'pixabay' |
-    'wallhaven' | 'nasa' | 'wikimedia';
+export type WallpaperSource = 'all' | 'curated' | 'studio' | 'solid' |
+    'favorites' | 'local' | 'unsplash' | 'pixabay' | 'wallhaven' | 'nasa' |
+    'wikimedia';
 // Online third-party providers browsable in the 「壁纸源」 tab (never Bing,
 // never the curated set).
 export type OnlineWallpaperProvider = 'unsplash' | 'wallhaven' | 'wikimedia';
@@ -34,6 +35,7 @@ export interface BrowseokayWallpaperItem {
   dominant_color?: string;
   url?: string;
   thumb_url?: string;
+  local_url?: string;
   css_background?: string;
   source_page_url?: string;
 }
@@ -98,6 +100,7 @@ export interface BrowseokayNtpConfig {
   labelSize: number;
   labelColor: string;
   pageAnimation: PageAnimation;
+  pageLoop: boolean;
   keepSearchText: boolean;
   hideSearchButtons: boolean;
   wallpaperAutoInterval: WallpaperAutoInterval;
@@ -113,6 +116,12 @@ export interface BrowseokayNtpConfig {
   showHeader: boolean;
   searchEngine: SearchEngineId;
   showCornerButton: boolean;
+}
+
+export interface BrowseokaySitePreview {
+  index: number;
+  childIndex: number;
+  site: BrowseokaySite;
 }
 
 export interface BrowseokayAccountStatus {
@@ -465,6 +474,7 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   labelSize: 12,
   labelColor: '',
   pageAnimation: 'slide',
+  pageLoop: true,
   keepSearchText: false,
   hideSearchButtons: false,
   wallpaperAutoInterval: 'never',
@@ -481,6 +491,17 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   searchEngine: 'default',
   showCornerButton: true,
 };
+
+/**
+ * Unified responsive scale factor for the Browseokay NTP canvas.
+ * Baseline 1440x900 = 1.0, smoothly clamped to [0.62, 1.65] so small/split
+ * windows stay spacious and 2.5K/4K screens never look tiny.
+ */
+export function computeCanvasScale(canvasW: number, canvasH: number): number {
+  const w = Math.max(320, canvasW || 1440);
+  const h = Math.max(240, canvasH || 900);
+  return Math.min(1.65, Math.max(0.45, Math.min(w / 1440, h / 900)));
+}
 
 export interface BrandPreset {
   key: string;
@@ -1504,7 +1525,8 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
     merged.showHeader = (src['headerMode'] ?? 'logo') !== 'hidden';
   }
   // Legacy 'all', retired 'nasa', and unknown sources rotate through 5K curated.
-  if (!['curated', 'unsplash', 'pixabay', 'wallhaven', 'wikimedia']
+  if (!['all', 'curated', 'studio', 'solid', 'favorites', 'local',
+        'unsplash', 'pixabay', 'wallhaven', 'wikimedia']
            .includes(merged.wallpaperSource)) {
     merged.wallpaperSource = 'curated';
   }
@@ -1521,6 +1543,7 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
   if (!['slide', 'bounce', 'fade'].includes(merged.pageAnimation)) {
     merged.pageAnimation = 'slide';
   }
+  merged.pageLoop = merged.pageLoop !== false;
   if (!['never', 'hourly', 'daily', 'weekly'].includes(
           merged.wallpaperAutoInterval)) {
     merged.wallpaperAutoInterval = 'never';
@@ -1532,11 +1555,11 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
   merged.gridWidthPct =
       Math.min(100, Math.max(50, Math.round(merged.gridWidthPct || 84)));
   merged.gridColGap =
-      Math.min(72, Math.max(16, Math.round(merged.gridColGap ?? 36)));
+      Math.min(100, Math.max(16, Math.round(merged.gridColGap ?? 36)));
   merged.gridRowGap =
-      Math.min(72, Math.max(16, Math.round(merged.gridRowGap ?? 36)));
+      Math.min(100, Math.max(16, Math.round(merged.gridRowGap ?? 36)));
   merged.iconSize =
-      Math.min(96, Math.max(48, Math.round(merged.iconSize || 72)));
+      Math.min(200, Math.max(48, Math.round(merged.iconSize || 72)));
   merged.desktopZoom = Math.min(120, Math.max(80, Math.round(merged.desktopZoom || 100)));
   merged.labelSize = Math.min(20, Math.max(10, Math.round(merged.labelSize || 12)));
   return merged;
@@ -1602,6 +1625,91 @@ export function fetchBrowseokayRandomWallpaper(opts?: string | {
       : sendWithPromise('browseokayNtpFetchRandom');
 }
 
+function pickRandomWallpaperFromPool(
+    pool: BrowseokayWallpaperItem[],
+    excludeId?: string): BrowseokayWallpaperItem | null {
+  if (pool.length === 0) {
+    return null;
+  }
+  const candidates = excludeId && pool.length > 1
+      ? pool.filter(w => w.id !== excludeId)
+      : pool;
+  const list = candidates.length > 0 ? candidates : pool;
+  return list[Math.floor(Math.random() * list.length)] || null;
+}
+
+export async function pickNextRotationWallpaper(params: {
+  source: WallpaperSource,
+  config: BrowseokayNtpConfig,
+  currentWallpaper?: BrowseokayWallpaperItem | null,
+  daily?: boolean,
+}): Promise<{ok: boolean, item?: BrowseokayWallpaperItem, error?: string}> {
+  const {source, config, currentWallpaper, daily} = params;
+  const excludeId = currentWallpaper?.id;
+
+  if (source === 'favorites') {
+    const favs = config.favoriteWallpapers || [];
+    const picked = pickRandomWallpaperFromPool(favs, excludeId);
+    return picked
+        ? {ok: true, item: picked}
+        : {ok: false, error: '还没有收藏壁纸，请先收藏喜欢的壁纸'};
+  }
+
+  if (source === 'local') {
+    const seen = new Set<string>();
+    const locals: BrowseokayWallpaperItem[] = [];
+    for (const item of [
+           ...(currentWallpaper?.type === 'local' ? [currentWallpaper] : []),
+           ...(config.favoriteWallpapers || []),
+           ...(config.recentWallpapers || []),
+         ]) {
+      if (item.type === 'local' && !seen.has(item.id)) {
+        seen.add(item.id);
+        locals.push(item);
+      }
+    }
+    const picked = pickRandomWallpaperFromPool(locals, excludeId);
+    return picked
+        ? {ok: true, item: picked}
+        : {ok: false, error: '还没有上传本地壁纸，请先上传本地图片'};
+  }
+
+  if (source === 'solid') {
+    const picked =
+        pickRandomWallpaperFromPool(SOLID_AND_GRADIENT_WALLPAPERS, excludeId);
+    return picked ? {ok: true, item: picked} : {ok: false, error: '暂无纯色壁纸'};
+  }
+
+  let resolvedSource: WallpaperSource = source;
+  if (resolvedSource === 'all') {
+    const onlineSources: WallpaperSource[] =
+        ['curated', 'studio', 'unsplash', 'wallhaven', 'wikimedia'];
+    resolvedSource =
+        onlineSources[Math.floor(Math.random() * onlineSources.length)]!;
+  }
+
+  if (resolvedSource === 'studio') {
+    const res = await fetchBrowseokayCollections();
+    const studioItems = (res.data?.items || []).filter(
+        i => i.type === 'image' && i.id.startsWith('studio-'));
+    const picked = pickRandomWallpaperFromPool(studioItems, excludeId);
+    return picked
+        ? {ok: true, item: picked}
+        : {ok: false, error: res.error || '获取设计精选壁纸失败'};
+  }
+
+  const res = daily
+      ? await fetchBrowseokayDailyWallpaper(resolvedSource)
+      : await fetchBrowseokayRandomWallpaper({
+          source: resolvedSource,
+          exclude: excludeId,
+        });
+  if (res.ok && res.data?.item) {
+    return {ok: true, item: res.data.item};
+  }
+  return {ok: false, error: res.error || '获取壁纸失败'};
+}
+
 export function searchBrowseokayWallpapers(params: string | {
   q?: string,
   source?: WallpaperSource,
@@ -1633,6 +1741,12 @@ export function openBrowseokayCustomize(
       : sendWithPromise('browseokayNtpOpenCustomize');
 }
 
+export function saveBrowseokayLocalAsset(
+    kind: 'wallpaper' | 'icon',
+    dataUrl: string): Promise<{ok: boolean, url?: string, error?: string}> {
+  return sendWithPromise('browseokayNtpSaveLocalAsset', kind, dataUrl);
+}
+
 export function clearBrowseokayPendingAction(): Promise<{ok: boolean}> {
   return sendWithPromise('browseokayNtpClearPendingAction');
 }
@@ -1644,6 +1758,43 @@ export function fetchBrowseokaySiteTitle(
 
 export function getBrowseokayAccountStatus(): Promise<BrowseokayAccountStatus> {
   return sendWithPromise('browseokayNtpGetAccountStatus');
+}
+
+export function listenBrowseokayAccountStatus(
+    callback: (acct: BrowseokayAccountStatus) => void): () => void {
+  const listener = addWebUiListener('browseokay-account-changed', callback);
+  return () => {
+    removeWebUiListener(listener);
+  };
+}
+
+export function sendBrowseokaySitePreview(
+    preview: BrowseokaySitePreview | null): void {
+  const ch = (globalThis as {
+    chrome?: {send?: (msg: string, args: unknown[]) => void},
+  }).chrome;
+  if (!ch?.send) {
+    return;
+  }
+  if (preview) {
+    ch.send(
+        'browseokayNtpPreviewSite',
+        [preview.index, preview.childIndex, preview.site]);
+  } else {
+    ch.send('browseokayNtpPreviewSite', [-1, -1, null]);
+  }
+}
+
+export function listenBrowseokaySitePreview(
+    callback: (preview: BrowseokaySitePreview | null) => void): () => void {
+  const listener = addWebUiListener(
+      'browseokay-ntp-site-preview',
+      (payload: BrowseokaySitePreview | null) => {
+        callback(payload && typeof payload === 'object' ? payload : null);
+      });
+  return () => {
+    removeWebUiListener(listener);
+  };
 }
 
 export function startBrowseokaySignIn(): Promise<{ok: boolean}> {
@@ -1686,11 +1837,18 @@ export function buildSyncPayload(state: BrowseokayNtpState): BrowseokaySyncPaylo
     wallpaperLastRotatedAt: _r,
     ...syncCfg
   } = cfg;
-  let wallpaper = state.wallpaper;
-  if (wallpaper?.type === 'local' &&
-      ((wallpaper.url || '').length > 220000 || wallpaper.url?.startsWith('data:'))) {
-    // Do not bloat cloud JSON with huge local upload data URIs.
-    wallpaper = null;
+  let wallpaper: BrowseokayWallpaperItem|null = state.wallpaper;
+  if (wallpaper) {
+    if (wallpaper.type === 'local' &&
+        ((wallpaper.url || '').length > 220000 ||
+         wallpaper.url?.startsWith('data:') ||
+         wallpaper.url?.startsWith('chrome://browseokay-asset/'))) {
+      // Do not bloat cloud JSON with local upload blobs or machine-local URLs.
+      wallpaper = null;
+    } else if (wallpaper.local_url !== undefined) {
+      const {local_url: _lu, ...rest} = wallpaper;
+      wallpaper = rest;
+    }
   }
   const sites = (Array.isArray(state.sites) ? state.sites : DEFAULT_BO_SITES)
       .slice(0, 120);

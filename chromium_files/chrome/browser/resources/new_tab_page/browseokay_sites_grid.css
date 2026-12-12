@@ -8,12 +8,32 @@
 :host {
   display: flex;
   justify-content: center;
-  margin-top: clamp(16px, 2.8cqh, 30px);
+  margin-top: clamp(24px, 3.8cqh, 42px);
   max-width: none;
   overscroll-behavior-x: contain;
   position: relative;
   width: 100%;
   z-index: 0;
+}
+
+:host([folder-open]) {
+  z-index: 500;
+}
+
+:host([anchor-pagination]) {
+  align-items: center;
+  box-sizing: border-box;
+  flex: 1;
+  margin-top: 0;
+  min-height: 0;
+  padding-bottom: clamp(6px, 1.6cqh, 22px);
+  padding-top: clamp(24px, 3.8cqh, 42px);
+}
+
+@container rhsWrapper (max-height: 420px) {
+  :host([anchor-pagination]) {
+    padding-top: clamp(16px, 3.4cqh, 24px);
+  }
 }
 
 .bo-sites-stage {
@@ -95,11 +115,11 @@
 }
 
 .bo-page-arrow.prev {
-  inset-inline-start: clamp(14px, 2vw, 28px);
+  inset-inline-start: clamp(12px, 1.5cqw, 24px);
 }
 
 .bo-page-arrow.next {
-  inset-inline-end: clamp(14px, 2vw, 28px);
+  inset-inline-end: clamp(12px, 1.5cqw, 24px);
 }
 
 .bo-page-arrow:hover:not(:disabled) {
@@ -130,7 +150,7 @@
   display: flex;
   flex: 0 0 100%;
   justify-content: center;
-  padding: 0 clamp(40px, 4.8cqw, 84px);
+  padding: 0 clamp(60px, 5cqw, 88px);
   width: 100%;
 }
 
@@ -330,7 +350,8 @@
   z-index: 3;
 }
 
-.bo-sites-grid.edit-mode .bo-edit-remove {
+.bo-sites-grid.edit-mode .bo-edit-remove,
+.bo-folder-grid.edit-mode .bo-edit-remove {
   display: inline-flex;
 }
 
@@ -347,16 +368,18 @@
 }
 
 .bo-pagination {
+  align-items: center;
   display: flex;
   gap: 8px;
   margin-top: 22px;
 }
 
 /* Keep the dots at a fixed spot at the bottom when there are several pages. */
-:host([anchor-pagination]) .bo-pagination {
-  bottom: 26px;
+:host([anchor-pagination]) .bo-sites-stage > .bo-pagination {
+  bottom: clamp(10px, 2.6cqh, 26px);
   left: 50%;
   margin-top: 0;
+  max-width: calc(100cqw - 340px);
   position: fixed;
   transform: translateX(-50%);
   z-index: 3;
@@ -367,16 +390,42 @@
   border: none;
   border-radius: 50%;
   cursor: pointer;
+  flex-shrink: 0;
   height: 6px;
   padding: 0;
-  transition: width 160ms ease, background 160ms ease;
+  transition: width 160ms ease, height 160ms ease, opacity 160ms ease, background 160ms ease;
   width: 6px;
+}
+
+.bo-page-dot.edge {
+  height: 4px;
+  opacity: 0.55;
+  width: 4px;
 }
 
 .bo-page-dot.active {
   background: var(--color-new-tab-page-primary-foreground, #1f1f1f);
   border-radius: 999px;
   width: 18px;
+}
+
+.bo-page-counter {
+  color: var(--color-new-tab-page-secondary-foreground, #5f6368);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  margin-inline-start: 4px;
+  opacity: 0.72;
+  user-select: none;
+}
+
+:host([is-dark]) .bo-page-counter,
+:host([has-wallpaper]) .bo-page-counter {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+:host([has-wallpaper][ink-foreground]) .bo-page-counter {
+  color: rgba(24, 24, 27, 0.72);
 }
 
 :host([is-dark]) .bo-page-dot.active,
@@ -491,48 +540,49 @@
 /* Expanded iOS Frosted Folder Modal */
 .bo-folder-backdrop {
   align-items: center;
-  animation: boFolderFadeIn 180ms ease-out;
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  background: rgba(9, 9, 11, 0.34);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  background: rgba(9, 9, 11, 0.28);
   display: flex;
   inset: 0;
   justify-content: center;
+  opacity: 0;
+  pointer-events: none;
   position: fixed;
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 180ms ease;
+  will-change: opacity;
   z-index: 90;
 }
 
-.bo-folder-backdrop.extract-hint {
-  background: rgba(9, 9, 11, 0.44);
+.bo-folder-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
 }
 
-@keyframes boFolderFadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.bo-folder-backdrop.extract-hint {
+  background: rgba(9, 9, 11, 0.42);
 }
 
 .bo-folder-shell {
   align-items: center;
-  animation: boFolderPop 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  max-height: calc(100vh - 32px);
   max-width: 92vw;
+  opacity: 0;
+  padding: 12px 0;
+  transform: scale(0.92);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
-@keyframes boFolderPop {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+.bo-folder-shell.open {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .bo-folder-title-input {
@@ -561,100 +611,104 @@
   border-color: rgba(255, 255, 255, 0.42);
 }
 
+/* Single backdrop-filter on .bo-folder-backdrop prevents compositor flicker. */
 .bo-folder-dialog {
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  border-radius: 26px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(24, 24, 27, 0.1);
+  border-radius: 28px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45),
+              0 24px 64px rgba(0, 0, 0, 0.22);
   box-sizing: border-box;
-  padding: 22px 20px 14px;
-  width: min(460px, 88vw);
+  max-width: 92vw;
+  padding: 24px 16px 18px;
+}
+
+:host([has-wallpaper]) .bo-folder-dialog {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36),
+              0 24px 64px rgba(0, 0, 0, 0.3);
 }
 
 :host([is-dark]) .bo-folder-dialog {
-  background: rgba(24, 24, 27, 0.88);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(24, 24, 28, 0.38);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14),
+              0 24px 64px rgba(0, 0, 0, 0.42);
+}
+
+.bo-folder-stage-row {
+  align-items: center;
+  display: flex;
+  position: relative;
+  width: 100%;
+}
+
+.bo-folder-viewport .bo-page-slide {
+  padding: 0 36px;
+}
+
+.bo-folder-arrow.prev {
+  inset-inline-start: 0;
+}
+
+.bo-folder-arrow.next {
+  inset-inline-end: 0;
+}
+
+.bo-folder-viewport {
+  flex: 1;
+  margin: -8px 0 -4px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px 0 4px;
+  width: 100%;
 }
 
 .bo-folder-grid {
   display: grid;
-  gap: 18px 12px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  max-height: 52vh;
-  overflow-y: auto;
-  padding: 4px 2px 10px;
+  justify-items: center;
+  margin: 0 auto;
 }
 
-.bo-folder-child-tile {
-  align-items: center;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  padding: 2px;
-  position: relative;
-  user-select: none;
-}
-
-.bo-folder-child-tile.dragging {
-  opacity: 0.4;
-}
-
-.bo-folder-child-tile.drag-over .bo-folder-child-icon {
-  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #18181b;
-  transform: scale(1.06);
-}
-
-.bo-folder-child-icon {
-  align-items: center;
-  border-radius: min(var(--bo-icon-radius, 50%), 24%);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
-  display: flex;
-  height: 58px;
-  justify-content: center;
-  overflow: hidden;
-  transition: transform 140ms ease, box-shadow 140ms ease;
-  width: 58px;
-}
-
-.bo-folder-child-tile:hover .bo-folder-child-icon {
-  transform: translateY(-1px) scale(1.03);
-}
-
-.bo-folder-child-icon .bo-svg-wrap {
-  align-items: center;
-  display: flex;
-  height: 54%;
-  justify-content: center;
-  width: 54%;
-}
-
-.bo-folder-child-icon .bo-svg-wrap svg {
-  height: 100%;
-  width: 100%;
-}
-
-.bo-folder-child-icon .bo-favicon-img {
-  height: 58%;
-  width: 58%;
-}
-
-.bo-folder-child-label {
+.bo-folder-dialog .bo-label {
   color: #18181b;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
-  margin-top: 7px;
-  max-width: 100%;
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-shadow: none;
 }
 
-:host([is-dark]) .bo-folder-child-label {
-  color: #f4f4f5;
+:host([has-wallpaper]) .bo-folder-dialog .bo-label,
+:host([is-dark]) .bo-folder-dialog .bo-label,
+:host([is-dark][has-wallpaper]) .bo-folder-dialog .bo-label {
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+
+.bo-folder-pagination {
+  justify-content: center;
+  margin-top: 14px;
+}
+
+.bo-folder-dialog .bo-page-dot.active {
+  background: #18181b;
+}
+
+.bo-folder-dialog .bo-page-counter {
+  color: rgba(24, 24, 27, 0.72);
+}
+
+:host([has-wallpaper]) .bo-folder-dialog .bo-page-dot,
+:host([is-dark]) .bo-folder-dialog .bo-page-dot {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+:host([has-wallpaper]) .bo-folder-dialog .bo-page-dot.active,
+:host([is-dark]) .bo-folder-dialog .bo-page-dot.active {
+  background: #fff;
+}
+
+:host([has-wallpaper]) .bo-folder-dialog .bo-page-counter,
+:host([is-dark]) .bo-folder-dialog .bo-page-counter {
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .bo-child-extract-btn {
@@ -664,76 +718,23 @@
   border-radius: 50%;
   color: #fff;
   cursor: pointer;
-  display: inline-flex;
+  display: none;
   height: 18px;
   justify-content: center;
-  opacity: 0;
+  left: 12px;
   padding: 0;
   position: absolute;
-  right: 8px;
-  top: -2px;
-  transition: opacity 120ms ease, transform 120ms ease;
+  top: 2px;
+  transition: background 120ms ease, transform 120ms ease;
   width: 18px;
-  z-index: 2;
+  z-index: 3;
 }
 
-.bo-folder-child-tile:hover .bo-child-extract-btn {
-  opacity: 1;
+.bo-folder-grid.edit-mode .bo-child-extract-btn {
+  display: inline-flex;
 }
 
 .bo-child-extract-btn:hover {
   background: #18181b;
   transform: scale(1.1);
-}
-
-.bo-folder-footer {
-  align-items: center;
-  border-top: 1px solid rgba(24, 24, 27, 0.08);
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
-  margin-top: 6px;
-  padding-top: 12px;
-}
-
-:host([is-dark]) .bo-folder-footer {
-  border-top-color: rgba(255, 255, 255, 0.1);
-}
-
-.bo-folder-tip {
-  color: #71717a;
-  font-size: 11.5px;
-}
-
-:host([is-dark]) .bo-folder-tip {
-  color: #a1a1aa;
-}
-
-.bo-folder-dissolve-btn {
-  background: #fff;
-  border: 1px solid #e4e4e7;
-  border-radius: 7px;
-  color: #18181b;
-  cursor: pointer;
-  flex-shrink: 0;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  height: 28px;
-  padding: 0 12px;
-  transition: background-color 120ms ease;
-}
-
-.bo-folder-dissolve-btn:hover {
-  background: #f4f4f5;
-}
-
-:host([is-dark]) .bo-folder-dissolve-btn {
-  background: #18181b;
-  border-color: #27272a;
-  color: #fafafa;
-}
-
-:host([is-dark]) .bo-folder-dissolve-btn:hover {
-  background: #27272a;
 }

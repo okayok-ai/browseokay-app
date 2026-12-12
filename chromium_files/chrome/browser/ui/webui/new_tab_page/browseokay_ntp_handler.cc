@@ -4,21 +4,32 @@
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "base/base64.h"
+#include "base/containers/span.h"
+#include "base/files/file_enumerator.h"
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/hash/sha1.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/no_destructor.h"
+#include "base/task/thread_pool.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/url_data_source.h"
 #include "content/public/browser/web_ui_data_source.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
+#include "base/unguessable_token.h"
 #include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/profiles/profile.h"
@@ -27,6 +38,7 @@
 #include "chrome/browser/ui/side_panel/side_panel_enums.h"
 #include "chrome/browser/ui/views/side_panel/browseokay_ai/browseokay_ai_side_panel_coordinator.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
+#include "chrome/grit/new_tab_page_resources.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/storage_partition.h"
@@ -38,6 +50,7 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
+#include "ui/base/resource/resource_bundle.h"
 #include "url/gurl.h"
 
 namespace {
@@ -45,7 +58,17 @@ namespace {
 constexpr char kWallpapersBaseUrl[] =
     "https://api.browseokay.okayok.ai/v1/wallpapers";
 constexpr char kNtpCloudBaseUrl[] = "https://api.browseokay.okayok.ai/v1/ntp";
+constexpr char kDefaultWallpaperUrl[] =
+    "https://models.okayok.ai/wallpapers/v1/full/studio-rays-mint.webp";
+constexpr char kDefaultWallpaperLocalUrl[] =
+    "chrome://browseokay-asset/default-wallpaper.webp";
+constexpr char kBrowseokayAssetOrigin[] = "chrome://browseokay-asset/";
 constexpr size_t kMaxWallpaperResponseBytes = 512 * 1024;
+constexpr size_t kMaxOnlineWallpaperBytes =
+    network::SimpleURLLoader::kMaxBoundedStringDownloadSize;
+constexpr size_t kMaxUploadedWallpaperBytes = 12 * 1024 * 1024;
+constexpr size_t kMaxUploadedIconBytes = 1 * 1024 * 1024;
+constexpr size_t kMaxCachedOnlineWallpapers = 20;
 constexpr size_t kMaxCloudResponseBytes = 1024 * 1024;
 constexpr size_t kMaxSiteMetaResponseBytes = 64 * 1024;
 constexpr base::TimeDelta kCollectionsCacheTtl = base::Minutes(10);
@@ -348,11 +371,223 @@ std::string ExtractHtmlTitle(const std::string& html) {
   return raw;
 }
 
+Profile* GetProfileSafely(content::WebUI* web_ui) {
+  if (!web_ui || !web_ui->GetWebContents()) {
+    return nullptr;
+  }
+  return Profile::FromWebUI(web_ui);
+}
+
+base::FilePath GetBrowseokayAssetsDir(const base::FilePath& profile_path,
+                                      std::string_view subdir) {
+  return profile_path.Append(FILE_PATH_LITERAL("Browseokay"))
+      .AppendASCII(subdir);
+}
+
+bool IsValidAssetFilename(std::string_view name) {
+  if (name.size() < 8 || name.size() > 80 ||
+      name.find("..") != std::string_view::npos ||
+      name.find('/') != std::string_view::npos ||
+      name.find('\\') != std::string_view::npos) {
+    return false;
+  }
+  for (char c : name) {
+    if (!base::IsAsciiLower(c) && !base::IsAsciiDigit(c) && c != '_' &&
+        c != '-' && c != '.') {
+      return false;
+    }
+  }
+  return name.ends_with(".webp") || name.ends_with(".jpg") ||
+         name.ends_with(".jpeg") || name.ends_with(".png");
+}
+
+std::string_view DetectImageExtension(std::string_view bytes) {
+  if (bytes.size() >= 12 && bytes.substr(0, 4) == "RIFF" &&
+      bytes.substr(8, 4) == "WEBP") {
+    return ".webp";
+  }
+  if (bytes.size() >= 3 && static_cast<uint8_t>(bytes[0]) == 0xFF &&
+      static_cast<uint8_t>(bytes[1]) == 0xD8 &&
+      static_cast<uint8_t>(bytes[2]) == 0xFF) {
+    return ".jpg";
+  }
+  if (bytes.size() >= 8 &&
+      bytes.substr(0, 8) == "\x89PNG\r\n\x1a\n") {
+    return ".png";
+  }
+  return "";
+}
+
+std::string ShortSha1Hex(std::string_view input) {
+  return base::HexEncodeLower(base::SHA1Hash(base::as_byte_span(input)))
+      .substr(0, 24);
+}
+
+std::string FindExistingCachedWallpaper(const base::FilePath& dir,
+                                        const std::string& prefix) {
+  for (std::string_view ext : {".webp", ".jpg", ".png"}) {
+    std::string filename = base::StrCat({prefix, ext});
+    if (base::PathExists(dir.AppendASCII(filename))) {
+      return filename;
+    }
+  }
+  return "";
+}
+
+bool WriteAssetFileOnBackground(const base::FilePath& dir,
+                                const std::string& filename,
+                                std::string bytes,
+                                bool prune_cached_wallpapers) {
+  if (!base::CreateDirectory(dir)) {
+    return false;
+  }
+  const base::FilePath target = dir.AppendASCII(filename);
+  const base::FilePath tmp = dir.AppendASCII(base::StrCat(
+      {filename, ".", base::UnguessableToken::Create().ToString(), ".tmp"}));
+  if (!base::WriteFile(tmp, bytes)) {
+    base::DeleteFile(tmp);
+    return false;
+  }
+  if (!base::ReplaceFile(tmp, target, nullptr)) {
+    base::DeleteFile(tmp);
+    return false;
+  }
+  if (prune_cached_wallpapers) {
+    std::vector<std::pair<base::Time, base::FilePath>> cached;
+    base::FileEnumerator it(dir, /*recursive=*/false,
+                            base::FileEnumerator::FILES,
+                            FILE_PATH_LITERAL("wp_*"));
+    for (base::FilePath p = it.Next(); !p.empty(); p = it.Next()) {
+      if (p == target || p.Extension() == FILE_PATH_LITERAL(".tmp")) {
+        continue;
+      }
+      cached.emplace_back(it.GetInfo().GetLastModifiedTime(), std::move(p));
+    }
+    if (cached.size() >= kMaxCachedOnlineWallpapers) {
+      std::sort(cached.begin(), cached.end(),
+                [](const auto& a, const auto& b) {
+                  return a.first > b.first;
+                });
+      for (size_t i = kMaxCachedOnlineWallpapers - 1; i < cached.size(); ++i) {
+        base::DeleteFile(cached[i].second);
+      }
+    }
+  }
+  return true;
+}
+
+scoped_refptr<base::RefCountedMemory> ReadAssetFileOnBackground(
+    const base::FilePath& path) {
+  std::string data;
+  if (!base::ReadFileToStringWithMaxSize(
+          path, &data, kMaxUploadedWallpaperBytes + 1024 * 1024)) {
+    return nullptr;
+  }
+  return base::MakeRefCounted<base::RefCountedString>(std::move(data));
+}
+
+std::set<std::string>& GetInFlightWallpaperUrls() {
+  static base::NoDestructor<std::set<std::string>> urls;
+  return *urls;
+}
+
+std::set<BrowseokayNtpHandler*>& GetLiveHandlers() {
+  static base::NoDestructor<std::set<BrowseokayNtpHandler*>> handlers;
+  return *handlers;
+}
+
+class BrowseokayAssetSource : public content::URLDataSource {
+ public:
+  explicit BrowseokayAssetSource(base::FilePath profile_path)
+      : profile_path_(std::move(profile_path)) {}
+
+  ~BrowseokayAssetSource() override = default;
+
+  std::string GetSource() override { return "browseokay-asset"; }
+
+  void StartDataRequest(const GURL& url,
+                        const content::WebContents::Getter& wc_getter,
+                        GotDataCallback callback) override {
+    const std::string req_path = content::URLDataSource::URLToRequestPath(url);
+    const std::string_view clean = StripQueryAndLeadingSlash(req_path);
+    if (clean == "default-wallpaper.webp") {
+      std::move(callback).Run(
+          ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(
+              IDR_NEW_TAB_PAGE_STUDIO_RAYS_MINT_WEBP));
+      return;
+    }
+
+    constexpr std::string_view kWallpapersPrefix = "wallpapers/";
+    constexpr std::string_view kIconsPrefix = "icons/";
+    std::string_view subdir;
+    std::string_view filename;
+    if (clean.starts_with(kWallpapersPrefix)) {
+      subdir = "Wallpapers";
+      filename = clean.substr(kWallpapersPrefix.size());
+    } else if (clean.starts_with(kIconsPrefix)) {
+      subdir = "Icons";
+      filename = clean.substr(kIconsPrefix.size());
+    } else {
+      std::move(callback).Run(nullptr);
+      return;
+    }
+
+    if (!IsValidAssetFilename(filename)) {
+      std::move(callback).Run(nullptr);
+      return;
+    }
+
+    base::FilePath file_path =
+        GetBrowseokayAssetsDir(profile_path_, subdir).AppendASCII(filename);
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+        base::BindOnce(&ReadAssetFileOnBackground, std::move(file_path)),
+        std::move(callback));
+  }
+
+  std::string GetMimeType(const GURL& url) override {
+    const std::string_view path = StripQueryAndLeadingSlash(url.path());
+    if (base::EndsWith(path, ".webp", base::CompareCase::INSENSITIVE_ASCII)) {
+      return "image/webp";
+    }
+    if (base::EndsWith(path, ".jpg", base::CompareCase::INSENSITIVE_ASCII) ||
+        base::EndsWith(path, ".jpeg", base::CompareCase::INSENSITIVE_ASCII)) {
+      return "image/jpeg";
+    }
+    if (base::EndsWith(path, ".png", base::CompareCase::INSENSITIVE_ASCII)) {
+      return "image/png";
+    }
+    return "application/octet-stream";
+  }
+
+  bool ShouldReplaceExistingSource() override { return false; }
+
+  bool AllowCaching() override { return true; }
+
+  bool ShouldServeMimeTypeAsContentTypeHeader() override { return true; }
+
+  std::string GetAccessControlAllowOriginForOrigin(
+      const std::string& origin) override {
+    if (origin == "chrome://new-tab-page" ||
+        origin == "chrome://customize-chrome-side-panel.top-chrome") {
+      return origin;
+    }
+    return std::string();
+  }
+
+ private:
+  base::FilePath profile_path_;
+};
+
 }  // namespace
 
 BrowseokayNtpHandler::BrowseokayNtpHandler() = default;
 
-BrowseokayNtpHandler::~BrowseokayNtpHandler() = default;
+BrowseokayNtpHandler::~BrowseokayNtpHandler() {
+  ClearPublishedSitePreview();
+  GetLiveHandlers().erase(this);
+  ReleaseOwnedWallpaperCacheUrls();
+}
 
 void BrowseokayNtpHandler::RegisterMessages() {
   web_ui()->RegisterMessageCallback(
@@ -431,10 +666,21 @@ void BrowseokayNtpHandler::RegisterMessages() {
       "browseokayNtpTrackWallpaper",
       base::BindRepeating(&BrowseokayNtpHandler::HandleTrackWallpaper,
                           base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpSaveLocalAsset",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleSaveLocalAsset,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
+      "browseokayNtpPreviewSite",
+      base::BindRepeating(&BrowseokayNtpHandler::HandlePreviewSite,
+                          base::Unretained(this)));
 }
 
 void BrowseokayNtpHandler::OnJavascriptAllowed() {
-  Profile* profile = Profile::FromWebUI(web_ui());
+  GetLiveHandlers().insert(this);
+  account_observation_.Reset();
+  account_observation_.Observe(browseokay::BrowseokayAccountService::GetInstance());
+  Profile* profile = GetProfileSafely(web_ui());
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
   if (!prefs) {
     return;
@@ -456,13 +702,80 @@ void BrowseokayNtpHandler::OnJavascriptAllowed() {
 }
 
 void BrowseokayNtpHandler::OnJavascriptDisallowed() {
+  ClearPublishedSitePreview();
+  GetLiveHandlers().erase(this);
+  account_observation_.Reset();
   pref_registrar_.RemoveAll();
   active_loaders_.clear();
+  ReleaseOwnedWallpaperCacheUrls();
   weak_factory_.InvalidateWeakPtrs();
 }
 
+void BrowseokayNtpHandler::OnAccountChanged(
+    const browseokay::AccountState& /*state*/) {
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+  Profile* profile = GetProfileSafely(web_ui());
+  if (!profile) {
+    return;
+  }
+  base::DictValue acct =
+      browseokay::BrowseokayAccountService::GetInstance()
+          ->GetState(profile)
+          .ToDict();
+  acct.Set("ok", true);
+  FireWebUIListener("browseokay-account-changed", acct);
+}
+
+void BrowseokayNtpHandler::HandlePreviewSite(const base::ListValue& args) {
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+  if (args.size() >= 3 && args[0].is_int() && args[1].is_int() &&
+      args[2].is_dict()) {
+    Profile* profile = GetProfileSafely(web_ui());
+    if (!profile) {
+      return;
+    }
+    base::DictValue msg;
+    msg.Set("index", args[0].GetInt());
+    msg.Set("childIndex", args[1].GetInt());
+    msg.Set("site", args[2].GetDict().Clone());
+    has_published_site_preview_ = true;
+    const std::vector<BrowseokayNtpHandler*> handlers(GetLiveHandlers().begin(),
+                                                      GetLiveHandlers().end());
+    for (BrowseokayNtpHandler* h : handlers) {
+      if (h != this && h->IsJavascriptAllowed() &&
+          GetProfileSafely(h->web_ui()) == profile) {
+        h->FireWebUIListener("browseokay-ntp-site-preview", msg);
+      }
+    }
+    return;
+  }
+  ClearPublishedSitePreview();
+}
+
+void BrowseokayNtpHandler::ClearPublishedSitePreview() {
+  if (!has_published_site_preview_) {
+    return;
+  }
+  has_published_site_preview_ = false;
+  Profile* profile = GetProfileSafely(web_ui());
+  const std::vector<BrowseokayNtpHandler*> handlers(GetLiveHandlers().begin(),
+                                                    GetLiveHandlers().end());
+  for (BrowseokayNtpHandler* h : handlers) {
+    if (h != this && h->IsJavascriptAllowed()) {
+      Profile* other_profile = GetProfileSafely(h->web_ui());
+      if (!profile ? (other_profile != nullptr) : (other_profile == profile)) {
+        h->FireWebUIListener("browseokay-ntp-site-preview", base::Value());
+      }
+    }
+  }
+}
+
 base::DictValue BrowseokayNtpHandler::BuildStateDict() {
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
 
   base::DictValue state;
@@ -499,12 +812,9 @@ base::DictValue BrowseokayNtpHandler::BuildStateDict() {
       default_wp.Set("dominant_color", "#bce1dc");
       default_wp.Set("width", 3456);
       default_wp.Set("height", 2304);
-      default_wp.Set(
-          "url",
-          "https://models.okayok.ai/wallpapers/v1/full/studio-rays-mint.webp");
-      default_wp.Set(
-          "thumb_url",
-          "https://models.okayok.ai/wallpapers/v1/thumb/studio-rays-mint.webp");
+      default_wp.Set("url", kDefaultWallpaperUrl);
+      default_wp.Set("thumb_url", kDefaultWallpaperLocalUrl);
+      default_wp.Set("local_url", kDefaultWallpaperLocalUrl);
       wallpaper_val = base::Value(std::move(default_wp));
     }
     const std::string& config_json =
@@ -576,7 +886,11 @@ void BrowseokayNtpHandler::HandleGetState(const base::ListValue& args) {
   }
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
-  ResolveJavascriptCallback(base::Value(callback_id), BuildStateDict());
+  base::DictValue state = BuildStateDict();
+  if (const base::DictValue* wp = state.FindDict("wallpaper")) {
+    MaybeCacheActiveWallpaper(*wp);
+  }
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(state));
 }
 
 void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
@@ -587,14 +901,22 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
   const std::string callback_id = args[0].GetString();
   const base::DictValue& payload = args[1].GetDict();
 
-  Profile* profile = Profile::FromWebUI(web_ui());
+  std::optional<base::DictValue> wp_to_cache;
+  Profile* profile = GetProfileSafely(web_ui());
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
   if (prefs) {
     is_saving_ = true;
     if (const base::Value* wallpaper = payload.Find("wallpaper")) {
       if (wallpaper->is_dict()) {
+        base::DictValue next_wp = wallpaper->GetDict().Clone();
+        const std::string* wp_url = next_wp.FindString("url");
+        if (wp_url && *wp_url == kDefaultWallpaperUrl) {
+          next_wp.Set("local_url", kDefaultWallpaperLocalUrl);
+        } else {
+          wp_to_cache = next_wp.Clone();
+        }
         std::string serialized;
-        if (base::JSONWriter::Write(*wallpaper, &serialized)) {
+        if (base::JSONWriter::Write(next_wp, &serialized)) {
           prefs->SetString(browseokay::kNtpWallpaperJsonPref, serialized);
         }
       } else if (wallpaper->is_none()) {
@@ -657,6 +979,10 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
     NotifyStateChanged();
   }
 
+  if (wp_to_cache.has_value()) {
+    MaybeCacheActiveWallpaper(*wp_to_cache);
+  }
+
   base::DictValue res;
   res.Set("ok", prefs != nullptr);
   ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
@@ -669,7 +995,7 @@ void BrowseokayNtpHandler::HandleResetAll(const base::ListValue& args) {
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
 
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
   if (prefs) {
     is_saving_ = true;
@@ -890,7 +1216,7 @@ void BrowseokayNtpHandler::HandleOpenCustomize(const base::ListValue& args) {
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
 
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
   if (prefs) {
     if (args.size() >= 2 && args[1].is_dict()) {
@@ -941,7 +1267,7 @@ void BrowseokayNtpHandler::HandleClearPendingAction(
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
 
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
   if (prefs) {
     is_saving_ = true;
@@ -968,10 +1294,11 @@ void BrowseokayNtpHandler::HandleFetchSiteTitle(const base::ListValue& args) {
     return;
   }
 
-  Profile* profile = Profile::FromWebUI(web_ui());
-  auto factory = profile ? profile->GetDefaultStoragePartition()
-                               ->GetURLLoaderFactoryForBrowserProcess()
-                         : nullptr;
+  Profile* profile = GetProfileSafely(web_ui());
+  content::StoragePartition* partition =
+      profile ? profile->GetDefaultStoragePartition() : nullptr;
+  auto factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
   if (!factory) {
     base::DictValue res;
     res.Set("ok", false);
@@ -1024,10 +1351,11 @@ void BrowseokayNtpHandler::OnSiteHtmlFetched(
 void BrowseokayNtpHandler::FetchWallpaperJson(const std::string& callback_id,
                                                 const std::string& url,
                                                 bool cache_as_collections) {
-  Profile* profile = Profile::FromWebUI(web_ui());
-  auto factory = profile ? profile->GetDefaultStoragePartition()
-                               ->GetURLLoaderFactoryForBrowserProcess()
-                         : nullptr;
+  Profile* profile = GetProfileSafely(web_ui());
+  content::StoragePartition* partition =
+      profile ? profile->GetDefaultStoragePartition() : nullptr;
+  auto factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
   if (!factory) {
     base::DictValue res;
     res.Set("ok", false);
@@ -1120,7 +1448,7 @@ void BrowseokayNtpHandler::HandleGetAccountStatus(
   }
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   auto* svc = browseokay::BrowseokayAccountService::GetInstance();
   base::DictValue res = svc->GetState(profile).ToDict();
   res.Set("ok", true);
@@ -1133,7 +1461,7 @@ void BrowseokayNtpHandler::HandleStartSignIn(const base::ListValue& args) {
   }
   AllowJavascript();
   const std::string callback_id = args[0].GetString();
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   browseokay::BrowseokayAccountService::GetInstance()->StartSignIn(profile);
   base::DictValue res;
   res.Set("ok", true);
@@ -1238,7 +1566,7 @@ void BrowseokayNtpHandler::StartCloudRequest(
     const std::string& method,
     const std::string& path,
     std::optional<std::string> body_json) {
-  Profile* profile = Profile::FromWebUI(web_ui());
+  Profile* profile = GetProfileSafely(web_ui());
   auto* svc = browseokay::BrowseokayAccountService::GetInstance();
   if (!profile || !svc->IsSignedIn(profile)) {
     base::DictValue res;
@@ -1273,10 +1601,11 @@ void BrowseokayNtpHandler::OnCloudTokenReady(
     return;
   }
 
-  Profile* profile = Profile::FromWebUI(web_ui());
-  auto factory = profile ? profile->GetDefaultStoragePartition()
-                               ->GetURLLoaderFactoryForBrowserProcess()
-                         : nullptr;
+  Profile* profile = GetProfileSafely(web_ui());
+  content::StoragePartition* partition =
+      profile ? profile->GetDefaultStoragePartition() : nullptr;
+  auto factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
   if (!factory) {
     base::DictValue res;
     res.Set("ok", false);
@@ -1374,14 +1703,299 @@ void BrowseokayNtpHandler::OnCloudJsonFetched(
   ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
 }
 
+void BrowseokayNtpHandler::HandleSaveLocalAsset(const base::ListValue& args) {
+  if (args.size() < 3 || !args[0].is_string() || !args[1].is_string() ||
+      !args[2].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const std::string kind = args[1].GetString();
+  const std::string data_url = args[2].GetString();
+
+  auto fail = [this, &callback_id](const char* msg) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", msg);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+  };
+
+  if (kind != "wallpaper" && kind != "icon") {
+    fail("无效的资源类型");
+    return;
+  }
+  Profile* profile = GetProfileSafely(web_ui());
+  if (!profile) {
+    fail("无法获取配置文件目录");
+    return;
+  }
+  if (profile->IsOffTheRecord()) {
+    fail("无痕模式下不支持保存本地资源");
+    return;
+  }
+  if (!base::StartsWith(data_url, "data:image/",
+                        base::CompareCase::INSENSITIVE_ASCII)) {
+    fail("仅支持图片 Data URL");
+    return;
+  }
+  const size_t comma_pos = data_url.find(',');
+  if (comma_pos == std::string::npos) {
+    fail("无效的图片编码");
+    return;
+  }
+  const std::string_view full_view(data_url);
+  const std::string_view header = full_view.substr(0, comma_pos);
+  if (header.find(";base64") == std::string_view::npos) {
+    fail("仅支持 Base64 编码图片");
+    return;
+  }
+  const std::string_view b64 = full_view.substr(comma_pos + 1);
+  const size_t max_bytes =
+      kind == "icon" ? kMaxUploadedIconBytes : kMaxUploadedWallpaperBytes;
+  if (b64.size() > (max_bytes * 4) / 3 + 64) {
+    fail("图片体积过大");
+    return;
+  }
+  std::string bytes;
+  if (!base::Base64Decode(b64, &bytes, base::Base64DecodePolicy::kForgiving) ||
+      bytes.empty()) {
+    fail("图片解码失败");
+    return;
+  }
+  if (bytes.size() > max_bytes) {
+    fail("图片体积过大");
+    return;
+  }
+  const std::string_view ext = DetectImageExtension(bytes);
+  if (ext.empty()) {
+    fail("仅支持 WebP / PNG / JPEG 图片");
+    return;
+  }
+
+  const std::string filename =
+      base::StrCat({"up_", ShortSha1Hex(bytes), ext});
+  const std::string_view subdir = kind == "icon" ? "Icons" : "Wallpapers";
+  const std::string_view url_prefix =
+      kind == "icon" ? "icons/" : "wallpapers/";
+  const std::string asset_url =
+      base::StrCat({kBrowseokayAssetOrigin, url_prefix, filename});
+  base::FilePath dir = GetBrowseokayAssetsDir(profile->GetPath(), subdir);
+
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&WriteAssetFileOnBackground, std::move(dir), filename,
+                     std::move(bytes), /*prune_cached_wallpapers=*/false),
+      base::BindOnce(&BrowseokayNtpHandler::OnLocalAssetSaved,
+                     weak_factory_.GetWeakPtr(), callback_id, asset_url));
+}
+
+void BrowseokayNtpHandler::OnLocalAssetSaved(std::string callback_id,
+                                             std::string asset_url,
+                                             bool ok) {
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+  base::DictValue res;
+  res.Set("ok", ok);
+  if (ok) {
+    res.Set("url", asset_url);
+  } else {
+    res.Set("error", "写入本地资源文件失败");
+  }
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::ReleaseOwnedWallpaperCacheUrls() {
+  std::set<std::string>& in_flight = GetInFlightWallpaperUrls();
+  for (const std::string& url : owned_wallpaper_cache_urls_) {
+    in_flight.erase(url);
+  }
+  owned_wallpaper_cache_urls_.clear();
+}
+
+void BrowseokayNtpHandler::MaybeCacheActiveWallpaper(
+    const base::DictValue& wallpaper_dict) {
+  const std::string* wp_url = wallpaper_dict.FindString("url");
+  if (!wp_url || wp_url->empty()) {
+    return;
+  }
+  if (*wp_url == kDefaultWallpaperUrl) {
+    ApplyCachedWallpaperLocalUrl(*wp_url, kDefaultWallpaperLocalUrl);
+    return;
+  }
+  const std::string* local_url = wallpaper_dict.FindString("local_url");
+  if (local_url && local_url->starts_with(kBrowseokayAssetOrigin)) {
+    return;
+  }
+  if (!base::StartsWith(*wp_url, "https://",
+                        base::CompareCase::INSENSITIVE_ASCII) &&
+      !base::StartsWith(*wp_url, "http://",
+                        base::CompareCase::INSENSITIVE_ASCII)) {
+    return;
+  }
+  Profile* profile = GetProfileSafely(web_ui());
+  if (!profile || profile->IsOffTheRecord()) {
+    return;
+  }
+  const std::string cache_key =
+      base::StrCat({profile->GetPath().AsUTF8Unsafe(), "|", *wp_url});
+  std::set<std::string>& in_flight = GetInFlightWallpaperUrls();
+  if (in_flight.contains(cache_key)) {
+    return;
+  }
+  in_flight.insert(cache_key);
+  owned_wallpaper_cache_urls_.insert(cache_key);
+
+  const std::string prefix = base::StrCat({"wp_", ShortSha1Hex(*wp_url)});
+  base::FilePath dir = GetBrowseokayAssetsDir(profile->GetPath(), "Wallpapers");
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+      base::BindOnce(&FindExistingCachedWallpaper, std::move(dir), prefix),
+      base::BindOnce(&BrowseokayNtpHandler::OnCachedWallpaperChecked,
+                     weak_factory_.GetWeakPtr(), cache_key, *wp_url));
+}
+
+void BrowseokayNtpHandler::OnCachedWallpaperChecked(
+    std::string cache_key,
+    std::string url,
+    std::string existing_filename) {
+  if (!existing_filename.empty()) {
+    GetInFlightWallpaperUrls().erase(cache_key);
+    owned_wallpaper_cache_urls_.erase(cache_key);
+    if (IsJavascriptAllowed()) {
+      ApplyCachedWallpaperLocalUrl(
+          url, base::StrCat({kBrowseokayAssetOrigin, "wallpapers/",
+                             existing_filename}));
+    }
+    return;
+  }
+  Profile* profile = GetProfileSafely(web_ui());
+  content::StoragePartition* partition =
+      profile ? profile->GetDefaultStoragePartition() : nullptr;
+  scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
+  if (!profile || profile->IsOffTheRecord() || !IsJavascriptAllowed() ||
+      !url_loader_factory) {
+    GetInFlightWallpaperUrls().erase(cache_key);
+    owned_wallpaper_cache_urls_.erase(cache_key);
+    return;
+  }
+  auto request = std::make_unique<network::ResourceRequest>();
+  request->url = GURL(url);
+  if (!request->url.is_valid()) {
+    GetInFlightWallpaperUrls().erase(cache_key);
+    owned_wallpaper_cache_urls_.erase(cache_key);
+    return;
+  }
+  request->method = "GET";
+  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+
+  const std::string prefix = base::StrCat({"wp_", ShortSha1Hex(url)});
+  const std::string loader_key = base::StrCat({"wp_cache:", prefix});
+  auto loader = network::SimpleURLLoader::Create(
+      std::move(request), kWallpapersTrafficAnnotation);
+  loader->SetTimeoutDuration(base::Seconds(25));
+  network::SimpleURLLoader* raw_loader = loader.get();
+  active_loaders_[loader_key] = std::move(loader);
+
+  raw_loader->DownloadToString(
+      url_loader_factory.get(),
+      base::BindOnce(&BrowseokayNtpHandler::OnOnlineWallpaperDownloaded,
+                     weak_factory_.GetWeakPtr(), cache_key, url, prefix),
+      kMaxOnlineWallpaperBytes);
+}
+
+void BrowseokayNtpHandler::OnOnlineWallpaperDownloaded(
+    std::string cache_key,
+    std::string url,
+    std::string prefix,
+    std::optional<std::string> body) {
+  active_loaders_.erase(base::StrCat({"wp_cache:", prefix}));
+  Profile* profile = GetProfileSafely(web_ui());
+  if (!profile || profile->IsOffTheRecord() || !IsJavascriptAllowed() ||
+      !body.has_value() || body->empty()) {
+    GetInFlightWallpaperUrls().erase(cache_key);
+    owned_wallpaper_cache_urls_.erase(cache_key);
+    return;
+  }
+  const std::string_view ext = DetectImageExtension(*body);
+  if (ext.empty()) {
+    GetInFlightWallpaperUrls().erase(cache_key);
+    owned_wallpaper_cache_urls_.erase(cache_key);
+    return;
+  }
+  const std::string filename = base::StrCat({prefix, ext});
+  const std::string local_url =
+      base::StrCat({kBrowseokayAssetOrigin, "wallpapers/", filename});
+  base::FilePath dir = GetBrowseokayAssetsDir(profile->GetPath(), "Wallpapers");
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+      base::BindOnce(&WriteAssetFileOnBackground, std::move(dir), filename,
+                     std::move(*body), /*prune_cached_wallpapers=*/true),
+      base::BindOnce(&BrowseokayNtpHandler::OnOnlineWallpaperWritten,
+                     weak_factory_.GetWeakPtr(), cache_key, url, local_url));
+}
+
+void BrowseokayNtpHandler::OnOnlineWallpaperWritten(std::string cache_key,
+                                                    std::string url,
+                                                    std::string local_url,
+                                                    bool ok) {
+  GetInFlightWallpaperUrls().erase(cache_key);
+  owned_wallpaper_cache_urls_.erase(cache_key);
+  if (ok && IsJavascriptAllowed()) {
+    ApplyCachedWallpaperLocalUrl(url, local_url);
+  }
+}
+
+void BrowseokayNtpHandler::ApplyCachedWallpaperLocalUrl(
+    const std::string& url,
+    const std::string& local_url) {
+  Profile* profile = GetProfileSafely(web_ui());
+  PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
+  if (!prefs || !prefs->HasPrefPath(browseokay::kNtpWallpaperJsonPref)) {
+    return;
+  }
+  const std::string& wallpaper_json =
+      prefs->GetString(browseokay::kNtpWallpaperJsonPref);
+  if (wallpaper_json.empty()) {
+    return;
+  }
+  auto parsed = base::JSONReader::ReadDict(wallpaper_json, base::JSON_PARSE_RFC);
+  if (!parsed.has_value()) {
+    return;
+  }
+  const std::string* current_url = parsed->FindString("url");
+  if (!current_url || *current_url != url) {
+    return;
+  }
+  const std::string* existing_local = parsed->FindString("local_url");
+  if (existing_local && *existing_local == local_url) {
+    return;
+  }
+  parsed->Set("local_url", local_url);
+  std::string serialized;
+  if (!base::JSONWriter::Write(*parsed, &serialized)) {
+    return;
+  }
+  is_saving_ = true;
+  prefs->SetString(browseokay::kNtpWallpaperJsonPref, serialized);
+  is_saving_ = false;
+  NotifyStateChanged();
+}
+
 void InstallBrowseokayIconRequestFilter(Profile* profile,
                                         content::WebUIDataSource* source) {
   if (!profile || !source) {
     return;
   }
+  content::StoragePartition* partition = profile->GetDefaultStoragePartition();
   scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory =
-      profile->GetDefaultStoragePartition()
-          ->GetURLLoaderFactoryForBrowserProcess();
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
+  content::URLDataSource::Add(
+      profile, std::make_unique<BrowseokayAssetSource>(profile->GetPath()));
+  if (!url_loader_factory) {
+    return;
+  }
   source->SetRequestFilter(
       base::BindRepeating([](const std::string& path) {
         const std::string_view clean = StripQueryAndLeadingSlash(path);

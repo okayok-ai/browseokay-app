@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/appearance.css b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
-index 96530ba24075a..595bebc4ecf0e 100644
+index 96530ba24075a..d843683e84dcf 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/appearance.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
 @@ -12,18 +12,16 @@
@@ -25,7 +25,7 @@ index 96530ba24075a..595bebc4ecf0e 100644
  }
  
  #thirdPartyManageLinkButton {
-@@ -185,3 +183,75 @@ cr-theme-color-picker {
+@@ -185,3 +183,149 @@ cr-theme-color-picker {
      margin-top: 16px;
    }
  }
@@ -41,11 +41,14 @@ index 96530ba24075a..595bebc4ecf0e 100644
 +  --bo-muted-fg: #71717a;
 +  --bo-primary: #18181b;
 +  --bo-primary-fg: #fafafa;
++  --bo-radius: 8px;
++  --bo-radius-sm: 6px;
++  --bo-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
 +  --color-segmented-button-border: var(--bo-border);
 +  --color-segmented-button-checked: var(--bo-primary);
 +  --color-segmented-button-foreground-checked: var(--bo-primary-fg);
 +  --color-segmented-button-foreground-unchecked: var(--bo-muted-fg);
-+  --color-segmented-button-hover: var(--bo-muted);
++  --color-segmented-button-hover: rgba(24, 24, 27, 0.06);
 +  --color-toggle-button-track-on: var(--bo-primary);
 +  --color-toggle-button-thumb-on: var(--bo-primary-fg);
 +  --color-toggle-button-track-off: var(--bo-muted-hover);
@@ -66,12 +69,83 @@ index 96530ba24075a..595bebc4ecf0e 100644
 +  --bo-muted-fg: #a1a1aa;
 +  --bo-primary: #fafafa;
 +  --bo-primary-fg: #18181b;
++  --bo-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
++  --color-segmented-button-hover: rgba(255, 255, 255, 0.08);
 +}
 +
 +:host .sp-hr {
 +  background: var(--bo-border);
 +  border: none;
 +  height: 1px;
++}
++
++.bo-appearance-block {
++  margin: 4px var(--sp-card-inline-padding) 16px;
++}
++
++.bo-section-title {
++  color: var(--bo-muted-fg);
++  font-size: 11.5px;
++  font-weight: 500;
++  letter-spacing: 0.02em;
++  margin-bottom: 8px;
++}
++
++.bo-colors-title {
++  margin: 0 var(--sp-card-inline-padding) 10px;
++}
++
++.bo-seg {
++  background: var(--bo-muted);
++  border-radius: var(--bo-radius);
++  display: grid;
++  gap: 3px;
++  padding: 3px;
++}
++
++.bo-seg-3 {
++  grid-template-columns: repeat(3, minmax(0, 1fr));
++}
++
++.bo-seg-btn {
++  align-items: center;
++  background: transparent;
++  border: none;
++  border-radius: var(--bo-radius-sm);
++  color: var(--bo-muted-fg);
++  cursor: pointer;
++  display: inline-flex;
++  font-family: inherit;
++  font-size: 12px;
++  font-weight: 500;
++  gap: 5px;
++  height: 30px;
++  justify-content: center;
++  padding: 0 6px;
++  transition: background-color 120ms ease, color 120ms ease,
++      box-shadow 120ms ease;
++}
++
++.bo-seg-btn:hover {
++  background: rgba(127, 127, 127, 0.08);
++  color: var(--bo-fg);
++}
++
++.bo-seg-btn.active {
++  background: var(--bo-bg);
++  box-shadow: var(--bo-shadow-xs);
++  color: var(--bo-fg);
++  font-weight: 600;
++}
++
++.bo-seg-btn.active:hover {
++  background: var(--bo-bg);
++}
++
++.bo-seg-btn svg {
++  flex-shrink: 0;
++  height: 14px;
++  width: 14px;
 +}
 +
 +:host customize-color-scheme-mode {

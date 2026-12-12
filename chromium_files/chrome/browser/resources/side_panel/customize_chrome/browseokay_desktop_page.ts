@@ -6,8 +6,8 @@ import '/strings.m.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getHtml} from './browseokay_desktop_page.html.js';
-import type {BrowseokayNtpConfig, GridDensityPreset, PageAnimation} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, GRID_DENSITY_PRESETS, LABEL_COLOR_PRESETS, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
+import type {BrowseokayNtpConfig, PageAnimation} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, LABEL_COLOR_PRESETS, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 
 export type DesktopSection =
@@ -80,19 +80,6 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
     return `--range-pct: ${pct.toFixed(1)}%`;
   }
 
-  protected getDensityPresets_(): GridDensityPreset[] {
-    return GRID_DENSITY_PRESETS;
-  }
-
-  protected getActiveDensityId_(): string {
-    const match = GRID_DENSITY_PRESETS.find(
-        p => p.iconSize === (this.config.iconSize || 72) &&
-            p.gridColGap === (this.config.gridColGap ?? 36) &&
-            p.gridRowGap === (this.config.gridRowGap ?? 36) &&
-            p.gridWidthPct === (this.config.gridWidthPct || 84));
-    return match ? match.id : '';
-  }
-
   protected getLabelColorPresets_(): string[] {
     return LABEL_COLOR_PRESETS;
   }
@@ -163,18 +150,18 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
     this.flushPendingPatch_();
   }
 
-  protected onDensityPresetClick_(e: Event) {
-    const id = (e.currentTarget as HTMLElement).dataset['id'];
-    const preset = GRID_DENSITY_PRESETS.find(p => p.id === id);
-    if (!preset) {
+  protected onRangeDblclick_(e: Event) {
+    e.preventDefault();
+    const input = e.currentTarget as HTMLInputElement;
+    const field = input.dataset['field'] as
+        'gridWidthPct' | 'gridColGap' | 'gridRowGap' | 'iconRadius' |
+        'iconOpacity' | 'iconSize' | 'labelSize' | undefined;
+    if (!field) {
       return;
     }
-    this.savePatch_({
-      iconSize: preset.iconSize,
-      gridColGap: preset.gridColGap,
-      gridRowGap: preset.gridRowGap,
-      gridWidthPct: preset.gridWidthPct,
-    });
+    const defaultVal = DEFAULT_BO_CONFIG[field];
+    input.value = String(defaultVal);
+    this.savePatch_({[field]: defaultVal});
   }
 
   protected onGridWidthInput_(e: Event) {
@@ -233,6 +220,11 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
     const anim =
         (e.currentTarget as HTMLElement).dataset['anim'] as PageAnimation;
     this.savePatch_({pageAnimation: anim || 'slide'});
+  }
+
+  protected onPageLoopClick_(e: Event) {
+    const loop = (e.currentTarget as HTMLElement).dataset['loop'] !== 'false';
+    this.savePatch_({pageLoop: loop});
   }
 
   protected onOpenSiteNewTabClick_() {

@@ -1,0 +1,99 @@
+diff --git a/chrome/browser/resources/side_panel/customize_chrome/appearance.ts b/chrome/browser/resources/side_panel/customize_chrome/appearance.ts
+index 258d3fefa73bb..bb4e5584f6eff 100644
+--- a/chrome/browser/resources/side_panel/customize_chrome/appearance.ts
++++ b/chrome/browser/resources/side_panel/customize_chrome/appearance.ts
+@@ -5,7 +5,6 @@
+ import './theme_snapshot.js';
+ import './hover_button.js';
+ import '/strings.m.js'; // Required by <managed-dialog>.
+-import 'chrome://resources/cr_components/customize_color_scheme_mode/customize_color_scheme_mode.js';
+ import 'chrome://resources/cr_components/theme_color_picker/theme_color_picker.js';
+ import 'chrome://resources/cr_components/managed_dialog/managed_dialog.js';
+ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+@@ -18,6 +17,8 @@ import {assert} from 'chrome://resources/js/assert.js';
+ import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++import {browserProxyFactory as colorSchemeBrowserProxyFactory, ColorSchemeMode} from 'chrome://resources/cr_components/customize_color_scheme_mode/customize_color_scheme_mode.mojom-webui.js';
++import type {BrowserProxy as ColorSchemeBrowserProxy} from 'chrome://resources/cr_components/customize_color_scheme_mode/customize_color_scheme_mode.mojom-webui.js';
+ 
+ import {getCss} from './appearance.css.js';
+ import {getHtml} from './appearance.html.js';
+@@ -81,6 +82,7 @@ export class AppearanceElement extends AppearanceElementBase {
+       managedByName_: {type: String},
+       managedByDesc_: {type: String},
+       newTabPageType_: {type: Number},
++      colorSchemeMode_: {type: Number},
+ 
+       wallpaperSearchButtonEnabled_: {
+         type: Boolean,
+@@ -115,8 +117,13 @@ export class AppearanceElement extends AppearanceElementBase {
+   protected accessor showEditTheme_: boolean = true;
+   protected accessor managedByName_: string = '';
+   protected accessor managedByDesc_: string = '';
++  private accessor colorSchemeMode_: ColorSchemeMode =
++      ColorSchemeMode.kSystem;
+   private listenerIds_: number[] = [];
+   private apiProxy_: BrowserProxy = browserProxyFactory.getInstance();
++  private colorSchemeProxy_: ColorSchemeBrowserProxy =
++      colorSchemeBrowserProxyFactory.getInstance();
++  private colorSchemeListenerId_: number|null = null;
+ 
+   override connectedCallback() {
+     super.connectedCallback();
+@@ -143,6 +150,13 @@ export class AppearanceElement extends AppearanceElementBase {
+     this.apiProxy_.handler.updateTheme();
+     this.apiProxy_.handler.updateAttachedTabState();
+     this.apiProxy_.handler.updateNtpManagedByName();
++
++    this.colorSchemeListenerId_ =
++        this.colorSchemeProxy_.callbackRouter.setColorSchemeMode.addListener(
++            mode => {
++              this.colorSchemeMode_ = mode;
++            });
++    this.colorSchemeProxy_.handler.initializeColorSchemeMode();
+   }
+ 
+   override disconnectedCallback() {
+@@ -152,6 +166,11 @@ export class AppearanceElement extends AppearanceElementBase {
+       assert(this.apiProxy_.callbackRouter.removeListener(id));
+     }
+     this.listenerIds_ = [];
++    if (this.colorSchemeListenerId_ !== null) {
++      this.colorSchemeProxy_.callbackRouter.removeListener(
++          this.colorSchemeListenerId_);
++      this.colorSchemeListenerId_ = null;
++    }
+   }
+ 
+   override willUpdate(changedProperties: PropertyValues<this>) {
+@@ -341,6 +360,29 @@ export class AppearanceElement extends AppearanceElementBase {
+     this.apiProxy_.handler.openNtpManagedByPage();
+   }
+ 
++  protected isColorSchemeMode_(mode: string): boolean {
++    if (mode === 'light') {
++      return this.colorSchemeMode_ === ColorSchemeMode.kLight;
++    }
++    if (mode === 'dark') {
++      return this.colorSchemeMode_ === ColorSchemeMode.kDark;
++    }
++    return this.colorSchemeMode_ === ColorSchemeMode.kSystem;
++  }
++
++  protected onColorSchemeModeClick_(e: Event) {
++    const mode = (e.currentTarget as HTMLElement).dataset['mode'];
++    let next = ColorSchemeMode.kSystem;
++    if (mode === 'light') {
++      next = ColorSchemeMode.kLight;
++    } else if (mode === 'dark') {
++      next = ColorSchemeMode.kDark;
++    }
++    if (next !== this.colorSchemeMode_) {
++      this.colorSchemeProxy_.handler.setColorSchemeMode(next);
++    }
++  }
++
+   private handleClickForManagedThemes_(): boolean {
+     if (!this.theme_ || !this.theme_.backgroundManagedByPolicy) {
+       return false;

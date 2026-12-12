@@ -62,8 +62,11 @@ export function getHtml(this: BrowseokayElementsPageElement) {
           <span class="bo-slider-val">${this.config.searchSize}%</span>
         </div>
         <input class="bo-range" type="range" min="42" max="86" step="1"
+            title="双击恢复默认值"
+            data-field="searchSize"
             style="${this.rangeStyle_(this.config.searchSize, 42, 86)}"
             .value="${String(this.config.searchSize)}"
+            @dblclick="${this.onRangeDblclick_}"
             @input="${this.onSearchSizeInput_}">
       </div>
 
@@ -73,8 +76,11 @@ export function getHtml(this: BrowseokayElementsPageElement) {
           <span class="bo-slider-val">${this.config.searchRadius}px</span>
         </div>
         <input class="bo-range" type="range" min="0" max="28" step="1"
+            title="双击恢复默认值"
+            data-field="searchRadius"
             style="${this.rangeStyle_(this.config.searchRadius, 0, 28)}"
             .value="${String(this.config.searchRadius)}"
+            @dblclick="${this.onRangeDblclick_}"
             @input="${this.onSearchRadiusInput_}">
       </div>
 
@@ -84,8 +90,11 @@ export function getHtml(this: BrowseokayElementsPageElement) {
           <span class="bo-slider-val">${this.config.searchOpacity}%</span>
         </div>
         <input class="bo-range" type="range" min="40" max="100" step="1"
+            title="双击恢复默认值"
+            data-field="searchOpacity"
             style="${this.rangeStyle_(this.config.searchOpacity, 40, 100)}"
             .value="${String(this.config.searchOpacity)}"
+            @dblclick="${this.onRangeDblclick_}"
             @input="${this.onSearchOpacityInput_}">
       </div>
     ` : html`

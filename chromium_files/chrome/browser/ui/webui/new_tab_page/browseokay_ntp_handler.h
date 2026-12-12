@@ -6,10 +6,13 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "base/memory/weak_ptr.h"
+#include "base/scoped_observation.h"
 #include "base/values.h"
+#include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "content/public/browser/web_ui_message_handler.h"
 
@@ -30,7 +33,9 @@ void InstallBrowseokayIconRequestFilter(Profile* profile,
 // R2 wallpaper catalog fetches (with optional Pixabay search proxy via
 // browseokay-sync), live synchronization between NTP tabs and the Customize
 // Chrome side panel, and opening the Customize Chrome or Browseokay AI side panel.
-class BrowseokayNtpHandler : public content::WebUIMessageHandler {
+class BrowseokayNtpHandler
+    : public content::WebUIMessageHandler,
+      public browseokay::BrowseokayAccountService::Observer {
  public:
   BrowseokayNtpHandler();
   BrowseokayNtpHandler(const BrowseokayNtpHandler&) = delete;
@@ -41,6 +46,9 @@ class BrowseokayNtpHandler : public content::WebUIMessageHandler {
   void RegisterMessages() override;
   void OnJavascriptAllowed() override;
   void OnJavascriptDisallowed() override;
+
+  // browseokay::BrowseokayAccountService::Observer:
+  void OnAccountChanged(const browseokay::AccountState& state) override;
 
  private:
   void HandleGetState(const base::ListValue& args);
@@ -62,10 +70,32 @@ class BrowseokayNtpHandler : public content::WebUIMessageHandler {
   void HandleCreateSnapshot(const base::ListValue& args);
   void HandleRestoreSnapshot(const base::ListValue& args);
   void HandleTrackWallpaper(const base::ListValue& args);
+  void HandleSaveLocalAsset(const base::ListValue& args);
+  void HandlePreviewSite(const base::ListValue& args);
 
   base::DictValue BuildStateDict();
   void OnNtpPrefChanged();
   void NotifyStateChanged();
+  void ClearPublishedSitePreview();
+  void OnLocalAssetSaved(std::string callback_id,
+                         std::string asset_url,
+                         bool ok);
+
+  void MaybeCacheActiveWallpaper(const base::DictValue& wallpaper_dict);
+  void OnCachedWallpaperChecked(std::string cache_key,
+                                std::string url,
+                                std::string existing_filename);
+  void OnOnlineWallpaperDownloaded(std::string cache_key,
+                                   std::string url,
+                                   std::string prefix,
+                                   std::optional<std::string> body);
+  void OnOnlineWallpaperWritten(std::string cache_key,
+                                std::string url,
+                                std::string local_url,
+                                bool ok);
+  void ApplyCachedWallpaperLocalUrl(const std::string& url,
+                                    const std::string& local_url);
+  void ReleaseOwnedWallpaperCacheUrls();
 
   void StartCloudRequest(const std::string& callback_id,
                          const std::string& method,
@@ -90,9 +120,14 @@ class BrowseokayNtpHandler : public content::WebUIMessageHandler {
                          std::optional<std::string> response_body);
 
   PrefChangeRegistrar pref_registrar_;
+  base::ScopedObservation<browseokay::BrowseokayAccountService,
+                          browseokay::BrowseokayAccountService::Observer>
+      account_observation_{this};
   bool is_saving_ = false;
+  bool has_published_site_preview_ = false;
   std::map<std::string, std::unique_ptr<network::SimpleURLLoader>>
       active_loaders_;
+  std::set<std::string> owned_wallpaper_cache_urls_;
   base::WeakPtrFactory<BrowseokayNtpHandler> weak_factory_{this};
 };
 

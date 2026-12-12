@@ -1,0 +1,10 @@
+diff --git a/chrome/browser/resources/new_tab_page/icons/icons.gni b/chrome/browser/resources/new_tab_page/icons/icons.gni
+index ddc989f514ffe..e5f65b2d209bf 100644
+--- a/chrome/browser/resources/new_tab_page/icons/icons.gni
++++ b/chrome/browser/resources/new_tab_page/icons/icons.gni
+@@ -12,4 +12,5 @@ ntp_icons_files = [
+   "mic.svg",
+   "mic_old.svg",
+   "side_nav.svg",
++  "studio_rays_mint.webp",
+ ]

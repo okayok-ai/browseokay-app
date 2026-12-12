@@ -1,8 +1,18 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index 60b3e6366a6dc..d564cfb580f0c 100644
+index 60b3e6366a6dc..f839fe7f595ae 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
-@@ -293,14 +293,680 @@ ntp-searchbox[shown] {
+@@ -199,7 +199,8 @@ cr-most-visited {
+ #searchboxContainer {
+   --cr-focus-outline-color: var(--color-searchbox-results-icon-focused-outline);
+   display: inherit;
+-  margin-bottom: 16px;
++  margin-bottom: 0;
++  max-width: calc(100cqw - 40px);
+   position: relative;
+   z-index: 2;
+ }
+@@ -293,14 +294,717 @@ ntp-searchbox[shown] {
  }
  
  #customizeButtons {
@@ -39,16 +49,15 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 + * rendered, so the default OGB padding is replaced per composition. */
 +
 +#rhsContent[data-composition='full'] {
-+  /* Optically centered vertical composition with symmetrical breathing room. */
-+  justify-content: safe center;
-+  padding-bottom: clamp(32px, 4.5cqh, 52px);
-+  padding-top: clamp(32px, 4.5cqh, 52px);
++  justify-content: flex-start;
++  padding-bottom: clamp(44px, 6.8cqh, 74px);
++  padding-top: clamp(12px, 4.2cqh, 52px);
 +}
 +
 +#rhsContent[data-composition='no-header'] {
-+  justify-content: safe center;
-+  padding-bottom: clamp(32px, 4.5cqh, 52px);
-+  padding-top: clamp(32px, 4.5cqh, 52px);
++  justify-content: flex-start;
++  padding-bottom: clamp(44px, 6.8cqh, 74px);
++  padding-top: clamp(18px, 7cqh, 80px);
 +}
 +
 +/* Header and/or search only: the group sits around 40% of the viewport
@@ -59,12 +68,11 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  padding-top: 0;
 +}
 +
-+/* No search box: the icon grid (with the optional header) is vertically
-+ * centered. */
++/* No search box: the icon grid (with the optional header) is top-anchored. */
 +#rhsContent[data-composition='no-search'] {
-+  justify-content: safe center;
-+  padding-bottom: clamp(32px, 4.5cqh, 52px);
-+  padding-top: clamp(32px, 4.5cqh, 52px);
++  justify-content: flex-start;
++  padding-bottom: clamp(44px, 6.8cqh, 74px);
++  padding-top: clamp(16px, 5.2cqh, 62px);
 +}
 +
 +#rhsContent[data-composition='empty'] {
@@ -95,9 +103,17 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  display: flex;
 +  flex-direction: column;
 +  flex-shrink: 0;
-+  margin-bottom: 30px;
++  margin-bottom: clamp(10px, 2.0cqh, 22px);
 +  text-align: center;
 +  user-select: none;
++}
++
++#rhsContent[data-composition='no-search'] #browseokayHeader {
++  margin-bottom: 0;
++}
++
++#rhsContent[data-composition='no-search']:not(:has(#browseokayHeader)) #browseokaySitesGrid {
++  margin-top: 0;
 +}
 +
 +#browseokayClock {
@@ -105,16 +121,16 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
 +  display: flex;
 +  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-+  font-size: round(down, clamp(44px, 6.8cqh, 68px), 1px);
++  font-size: round(down, clamp(36px, min(6.2cqw, 9.8cqh), 136px), 1px);
 +  font-variant-numeric: tabular-nums;
-+  font-weight: 250;
++  font-weight: 280;
 +  letter-spacing: -0.035em;
 +  line-height: 1;
 +  transition: color 200ms ease, text-shadow 200ms ease;
 +}
 +
 +#rhsContent[data-composition='centered'] #browseokayClock {
-+  font-size: 78px;
++  font-size: round(down, clamp(64px, min(11.5cqh, 9cqw), 144px), 1px);
 +}
 +
 +.bo-clock-colon {
@@ -135,12 +151,43 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +#browseokaySubline {
 +  color: var(--color-new-tab-page-secondary-foreground, #5f6368);
 +  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-+  font-size: 12px;
++  font-size: round(down, clamp(10.5px, min(0.95cqw, 1.5cqh), 16px), 1px);
 +  font-weight: 300;
 +  letter-spacing: 0.22em;
-+  line-height: 16px;
-+  margin-top: 12px;
++  line-height: 1.35;
++  margin-top: clamp(6px, 1.4cqh, 18px);
 +  transition: color 200ms ease, text-shadow 200ms ease;
++}
++
++@container rhsWrapper (max-height: 460px) {
++  #rhsContent[data-composition='full'] {
++    padding-bottom: clamp(30px, 5.5cqh, 44px);
++    padding-top: clamp(6px, 2cqh, 14px);
++  }
++
++  #rhsContent[data-composition='no-header'],
++  #rhsContent[data-composition='no-search'] {
++    padding-bottom: clamp(30px, 5.5cqh, 44px);
++    padding-top: clamp(10px, 3cqh, 18px);
++  }
++
++  #browseokayHeader {
++    margin-bottom: clamp(6px, 1.6cqh, 12px);
++  }
++
++  #browseokayClock {
++    font-size: round(down, clamp(30px, min(5.8cqw, 9.2cqh), 52px), 1px);
++  }
++
++  #browseokaySubline {
++    margin-top: clamp(2px, 0.8cqh, 6px);
++  }
++}
++
++@container rhsWrapper (max-height: 320px) {
++  #browseokaySubline {
++    display: none;
++  }
 +}
 +
 +/* Over a wallpaper: ink or white text based on wallpaper tone + dim only. */
@@ -322,7 +369,7 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  inset-inline-start: var(--ntp-bottom-controls-inset_, 16px);
 +  letter-spacing: 0.02em;
 +  line-height: 16px;
-+  max-width: 40vw;
++  max-width: min(30cqw, 240px);
 +  overflow: hidden;
 +  position: fixed;
 +  text-decoration: none;
@@ -384,7 +431,7 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  display: flex;
 +  gap: 8px;
 +  inset-inline-end: var(--ntp-bottom-controls-inset_, 18px);
-+  position: fixed;
+   position: fixed;
 +  z-index: 6;
 +}
 +
@@ -438,7 +485,7 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  inset: 0;
 +  justify-content: center;
 +  padding: 20px;
-   position: fixed;
++  position: fixed;
 +  z-index: 2000;
 +}
 +
@@ -647,7 +694,7 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  min-width: 152px;
 +  padding: 5px;
 +  position: fixed;
-+  z-index: 50;
++  z-index: 600;
 +}
 +
 +.bo-ctx-item {
@@ -686,7 +733,7 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
    width: 1px;
  }
  
-@@ -562,12 +1228,11 @@ ntp-lens-upload-dialog {
+@@ -562,12 +1266,11 @@ ntp-lens-upload-dialog {
   * #rhsContent itself: a size container ignores its content when sizing,
   * which would break the min-width: fit-content on #rhsContent. */
  #rhsWrapper {
@@ -704,7 +751,7 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
  }
  
  /* With the LHS present, #rhsWrapper changes width on every frame of the LHS
-@@ -615,18 +1280,30 @@ ntp-lens-upload-dialog {
+@@ -615,18 +1318,33 @@ ntp-lens-upload-dialog {
  #rhsContent {
    /* safe: children wider than this column are start-aligned instead of
     * centered, so they can't spill over #lhsWrapper. */
@@ -722,16 +769,19 @@ index 60b3e6366a6dc..d564cfb580f0c 100644
 +  overflow-x: hidden;
 +  overflow-y: auto;
 +  /* Browseokay: edge-to-edge full-screen horizontal bleed with balanced padding. */
-+  padding-block: clamp(28px, 4.2cqh, 52px);
++  padding-block: clamp(16px, 4.2cqh, 52px);
 +  padding-inline: 0;
    position: relative;
 +  scrollbar-width: none;
-+  transition: padding 360ms cubic-bezier(0.22, 1, 0.36, 1);
 +  width: 100%;
    z-index: 1;
  }
  
 -:host(:not([show-background-image_])) #rhsContent {
++#rhsContent:has(browseokay-sites-grid[folder-open]) {
++  z-index: 500;
++}
++
 +#rhsContent::-webkit-scrollbar {
 +  display: none;
 +}

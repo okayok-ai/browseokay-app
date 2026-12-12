@@ -21,16 +21,44 @@ ${this.viewMode_ === 'main' ? html`
 
     <div class="wall-preview ${this.wallpaper ? '' : 'empty'}"
         style="${this.getPreviewStyle_()}">
-      <div class="wall-preview-badge">
-        ${this.wallpaper ? this.wallpaper.title : '纯色默认背景'}
-      </div>
       ${this.wallpaper ? html`
-        <button type="button" class="wall-overlay-btn"
-            title="恢复纯色默认" @click="${this.onClearWallpaperClick_}">
-          清除
-        </button>
-      ` : ''}
+        ${this.getPreviewAttribution_() ? html`
+          <div class="wall-preview-credit"
+              title="${this.getPreviewAttribution_()}">
+            ${this.getPreviewAttribution_()}
+          </div>
+        ` : ''}
+        <div class="wall-preview-actions">
+          <button type="button"
+              class="wall-preview-icon-btn ${this.isCurrentWallpaperFavorite_() ? 'faved' : ''}"
+              title="${this.isCurrentWallpaperFavorite_() ? '取消收藏' : '收藏当前壁纸'}"
+              aria-label="${this.isCurrentWallpaperFavorite_() ? '取消收藏' : '收藏当前壁纸'}"
+              @click="${this.onToggleCurrentFavoriteClick_}">
+            <svg viewBox="0 0 16 16"
+                fill="${this.isCurrentWallpaperFavorite_() ? 'currentColor' : 'none'}"
+                stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M8 13.5l-4.7-4.4a3 3 0 0 1 4.2-4.2L8 5.4l.5-.5a3 3 0 1 1 4.2 4.2L8 13.5z"></path>
+            </svg>
+          </button>
+          <button type="button" class="wall-preview-icon-btn"
+              title="恢复纯色默认" aria-label="清除壁纸"
+              @click="${this.onClearWallpaperClick_}">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                stroke-width="1.5" stroke-linecap="round"
+                stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 4.5h10M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5 4.5l.6 8.2a1 1 0 0 0 1 .8h2.8a1 1 0 0 0 1-.8L11 4.5"></path>
+            </svg>
+          </button>
+        </div>
+      ` : html`
+        <div class="wall-preview-badge">纯色默认背景</div>
+      `}
     </div>
+    ${this.wallpaper ? html`
+      <div class="wall-preview-caption" title="${this.wallpaper.title || ''}">
+        ${this.wallpaper.title || '自定义壁纸'}
+      </div>
+    ` : ''}
 
     ${this.isPhotoWallpaper_() ? html`
       <div class="bo-slider-item">
@@ -39,8 +67,11 @@ ${this.viewMode_ === 'main' ? html`
           <span class="bo-slider-val">${this.dim}%</span>
         </div>
         <input class="bo-range" type="range" min="0" max="70" step="2"
+            title="双击恢复默认值"
             style="${this.rangeStyle_(this.dim, 0, 70)}"
-            .value="${String(this.dim)}" @input="${this.onDimInput_}">
+            .value="${String(this.dim)}"
+            @dblclick="${this.onDimDblclick_}"
+            @input="${this.onDimInput_}">
       </div>
       <div class="bo-slider-item">
         <div class="bo-slider-head">
@@ -48,8 +79,11 @@ ${this.viewMode_ === 'main' ? html`
           <span class="bo-slider-val">${this.blurPx}px</span>
         </div>
         <input class="bo-range" type="range" min="0" max="20" step="1"
+            title="双击恢复默认值"
             style="${this.rangeStyle_(this.blurPx, 0, 20)}"
-            .value="${String(this.blurPx)}" @input="${this.onBlurInput_}">
+            .value="${String(this.blurPx)}"
+            @dblclick="${this.onBlurDblclick_}"
+            @input="${this.onBlurInput_}">
       </div>
       <hr class="bo-divider">
     ` : ''}

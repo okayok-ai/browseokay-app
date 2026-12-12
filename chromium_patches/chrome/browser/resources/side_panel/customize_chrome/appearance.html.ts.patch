@@ -1,0 +1,54 @@
+diff --git a/chrome/browser/resources/side_panel/customize_chrome/appearance.html.ts b/chrome/browser/resources/side_panel/customize_chrome/appearance.html.ts
+index 8a3e4efaec440..e62194d46bc18 100644
+--- a/chrome/browser/resources/side_panel/customize_chrome/appearance.html.ts
++++ b/chrome/browser/resources/side_panel/customize_chrome/appearance.html.ts
+@@ -57,7 +57,48 @@ ${this.showManagedButton_ ? html`
+   ` : ''}
+ </div>
+ <hr class="sp-hr" ?hidden="${!this.showEditTheme_}">
+-<customize-color-scheme-mode></customize-color-scheme-mode>
++<div class="bo-appearance-block">
++  <div class="bo-section-title">外观模式</div>
++  <div class="bo-seg bo-seg-3" role="radiogroup" aria-label="外观模式">
++    <button type="button" role="radio"
++        class="bo-seg-btn ${this.isColorSchemeMode_('light') ? 'active' : ''}"
++        aria-checked="${String(this.isColorSchemeMode_('light'))}"
++        data-mode="light" @click="${this.onColorSchemeModeClick_}">
++      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++          stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
++        <circle cx="8" cy="8" r="3"></circle>
++        <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"></path>
++      </svg>
++      <span>浅色</span>
++    </button>
++    <button type="button" role="radio"
++        class="bo-seg-btn ${this.isColorSchemeMode_('dark') ? 'active' : ''}"
++        aria-checked="${String(this.isColorSchemeMode_('dark'))}"
++        data-mode="dark" @click="${this.onColorSchemeModeClick_}">
++      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++          stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
++          aria-hidden="true">
++        <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7z"></path>
++      </svg>
++      <span>深色</span>
++    </button>
++    <button type="button" role="radio"
++        class="bo-seg-btn ${this.isColorSchemeMode_('system') ? 'active' : ''}"
++        aria-checked="${String(this.isColorSchemeMode_('system'))}"
++        data-mode="system" @click="${this.onColorSchemeModeClick_}">
++      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
++          stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
++          aria-hidden="true">
++        <rect x="2" y="3" width="12" height="8" rx="1.4"></rect>
++        <path d="M5.5 13.2h5"></path>
++      </svg>
++      <span>跟随系统</span>
++    </button>
++  </div>
++</div>
++<div class="bo-section-title bo-colors-title" ?hidden="${!this.showColorPicker_}">
++  主题配色
++</div>
+ <cr-theme-color-picker id="chromeColors" ?hidden="${!this.showColorPicker_}">
+ </cr-theme-color-picker>
+ <hr class="sp-hr" ?hidden="${!this.showBottomDivider_}">

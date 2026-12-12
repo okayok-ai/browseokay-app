@@ -6,7 +6,7 @@ import '/strings.m.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokayAccountStatus, BrowseokayNtpConfig} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, getBrowseokayAccountStatus, saveBrowseokayNtpState, startBrowseokaySignIn, toWebUiImageUrl} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, getBrowseokayAccountStatus, listenBrowseokayAccountStatus, saveBrowseokayNtpState, startBrowseokaySignIn, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_sync_page.html.js';
 
@@ -35,10 +35,21 @@ export class BrowseokaySyncPageElement extends CrLitElement {
 
   protected accessor account_: BrowseokayAccountStatus = {signedIn: false};
   private accessor avatarFailed_: boolean = false;
+  private stopAccountListen_: (() => void)|null = null;
 
   override connectedCallback() {
     super.connectedCallback();
     void this.refreshAccount_();
+    this.stopAccountListen_ = listenBrowseokayAccountStatus(acct => {
+      this.avatarFailed_ = false;
+      this.account_ = acct || {signedIn: false};
+    });
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this.stopAccountListen_?.();
+    this.stopAccountListen_ = null;
   }
 
   resetSubView() {

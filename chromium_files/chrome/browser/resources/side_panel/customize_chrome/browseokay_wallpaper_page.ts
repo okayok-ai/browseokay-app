@@ -7,7 +7,7 @@ import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokayNtpConfig, BrowseokayWallpaperItem, OnlineProviderInfo, OnlineWallpaperProvider, WallpaperAutoInterval, WallpaperSource} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, fetchBrowseokayCollections, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, ONLINE_WALLPAPER_PROVIDERS, saveBrowseokayNtpState, searchBrowseokayWallpapers, SOLID_AND_GRADIENT_WALLPAPERS, toWebUiImageUrl, trackBrowseokayWallpaperUse, WALLPAPER_COLOR_FILTERS} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, fetchBrowseokayCollections, ONLINE_WALLPAPER_PROVIDERS, pickNextRotationWallpaper, saveBrowseokayLocalAsset, saveBrowseokayNtpState, searchBrowseokayWallpapers, SOLID_AND_GRADIENT_WALLPAPERS, toWebUiImageUrl, trackBrowseokayWallpaperUse, WALLPAPER_COLOR_FILTERS} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_wallpaper_page.html.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
@@ -70,9 +70,13 @@ const STUDIO_TAGS: CuratedTag[] = [
   },
 ];
 
-// The only sources 「自动更换壁纸」 may rotate through. Bing and NASA are excluded.
 const ROTATION_SOURCES: RotationSourceInfo[] = [
+  {id: 'all', label: '全部'},
   {id: 'curated', label: '5K 精选'},
+  {id: 'studio', label: '设计精选'},
+  {id: 'solid', label: '纯色渐变'},
+  {id: 'favorites', label: '收藏'},
+  {id: 'local', label: '本地'},
   {id: 'unsplash', label: 'Unsplash'},
   {id: 'wallhaven', label: 'Wallhaven'},
   {id: 'wikimedia', label: 'Wikimedia'},
@@ -393,11 +397,31 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     return this.getItemThumbStyle_(this.wallpaper);
   }
 
+  protected isCurrentWallpaperFavorite_(): boolean {
+    return Boolean(this.wallpaper && this.isFavorite_(this.wallpaper.id));
+  }
+
+  protected getPreviewAttribution_(): string {
+    const wp = this.wallpaper;
+    if (!wp) {
+      return '';
+    }
+    const raw = (wp.credit || '').trim();
+    if (!raw) {
+      return '';
+    }
+    if (wp.id.startsWith('unsplash-')) {
+      const author = raw.replace(/\s*[·•-]\s*Unsplash$/i, '').trim() || raw;
+      return `Photo by ${author} on Unsplash`;
+    }
+    return raw;
+  }
+
   protected getItemThumbStyle_(item: BrowseokayWallpaperItem): string {
     if (item.type === 'gradient' && item.css_background) {
       return `background: ${item.css_background}`;
     }
-    const u = toWebUiImageUrl(item.thumb_url || item.url);
+    const u = toWebUiImageUrl(item.local_url || item.thumb_url || item.url);
     return u ? `background-image: url("${u}")` : '';
   }
 
@@ -682,10 +706,14 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       img.onerror = () => {
         this.errorMessage_ = '不支持该图片格式或文件已损坏';
       };
-      img.onload = () => {
+      img.onload = async () => {
         const maxDim = 2560;
         let w = img.width;
         let h = img.height;
+        if (!w || !h) {
+          this.errorMessage_ = '不支持该图片格式或文件已损坏';
+          return;
+        }
         if (w > maxDim || h > maxDim) {
           const ratio = Math.min(maxDim / w, maxDim / h);
           w = Math.round(w * ratio);
@@ -699,15 +727,33 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        let dataUrl = canvas.toDataURL('image/webp', 0.90);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+        }
+        let storedUrl = dataUrl;
+        try {
+          const saved = await saveBrowseokayLocalAsset('wallpaper', dataUrl);
+          if (saved.ok && saved.url) {
+            storedUrl = saved.url;
+          }
+        } catch {
+          // Fall back to dataUrl if asset persistence fails.
+        }
+        if (!this.isConnected) {
+          return;
+        }
         const localItem: BrowseokayWallpaperItem = {
           id: `local-${Date.now()}`,
           type: 'local',
           title: file.name.replace(/\.[^.]+$/, '') || '本地壁纸',
           credit: '本地图片',
           tone: 'dark',
-          url: dataUrl,
-          thumb_url: dataUrl,
+          url: storedUrl,
+          thumb_url: storedUrl,
+          local_url: storedUrl.startsWith('chrome://browseokay-asset/')
+              ? storedUrl
+              : undefined,
         };
         this.applyWallpaper_(localItem);
       };
@@ -723,12 +769,13 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     this.busyAction_ = 'random';
     this.errorMessage_ = '';
     try {
-      const res = await fetchBrowseokayRandomWallpaper({
+      const res = await pickNextRotationWallpaper({
         source: this.getRotationSource_(),
-        exclude: this.wallpaper?.id,
+        config: this.config,
+        currentWallpaper: this.wallpaper,
       });
-      if (res.ok && res.data?.item) {
-        this.applyWallpaper_(res.data.item);
+      if (res.ok && res.item) {
+        this.applyWallpaper_(res.item);
       } else if (res.error) {
         this.errorMessage_ = res.error;
       }
@@ -775,11 +822,14 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       config: nextConfig,
     });
     if (interval !== 'never' && !this.wallpaper) {
-      const source = this.getRotationSource_();
-      const res = isDaily ? await fetchBrowseokayDailyWallpaper(source) :
-                            await fetchBrowseokayRandomWallpaper({source});
-      if (res.ok && res.data?.item) {
-        this.applyWallpaper_(res.data.item);
+      const res = await pickNextRotationWallpaper({
+        source: this.getRotationSource_(),
+        config: this.config,
+        currentWallpaper: this.wallpaper,
+        daily: isDaily,
+      });
+      if (res.ok && res.item) {
+        this.applyWallpaper_(res.item);
       }
     }
   }
@@ -798,6 +848,20 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     };
     this.config = nextConfig;
     void saveBrowseokayNtpState({config: nextConfig});
+  }
+
+  protected onDimDblclick_(e: Event) {
+    e.preventDefault();
+    (e.currentTarget as HTMLInputElement).value = '18';
+    this.dim = 18;
+    void saveBrowseokayNtpState({dim: 18});
+  }
+
+  protected onBlurDblclick_(e: Event) {
+    e.preventDefault();
+    (e.currentTarget as HTMLInputElement).value = '0';
+    this.blurPx = 0;
+    void saveBrowseokayNtpState({blur: 0});
   }
 
   protected onDimInput_(e: Event) {
@@ -908,6 +972,26 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       e.preventDefault();
       this.onItemClick_(e);
     }
+  }
+
+  protected onToggleCurrentFavoriteClick_(e: Event) {
+    e.stopPropagation();
+    e.preventDefault();
+    const current = this.wallpaper;
+    if (!current) {
+      return;
+    }
+    const existing = this.config.favoriteWallpapers || [];
+    const nextFavs = existing.some(w => w.id === current.id)
+        ? existing.filter(w => w.id !== current.id)
+        : [current, ...existing];
+    const nextConfig: BrowseokayNtpConfig = {
+      ...this.config,
+      favoriteWallpapers: nextFavs,
+      localModifiedAt: Date.now(),
+    };
+    this.config = nextConfig;
+    void saveBrowseokayNtpState({config: nextConfig});
   }
 
   protected onToggleFavoriteClick_(e: Event) {

@@ -131,6 +131,19 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     this.savePatch_({hideSearchButtons: !this.config.hideSearchButtons});
   }
 
+  protected onRangeDblclick_(e: Event) {
+    e.preventDefault();
+    const input = e.currentTarget as HTMLInputElement;
+    const field = input.dataset['field'] as
+        'searchSize' | 'searchRadius' | 'searchOpacity' | undefined;
+    if (!field) {
+      return;
+    }
+    const defaultVal = DEFAULT_BO_CONFIG[field];
+    input.value = String(defaultVal);
+    this.savePatch_({[field]: defaultVal});
+  }
+
   protected onSearchSizeInput_(e: Event) {
     this.savePatch_({searchSize: Number((e.target as HTMLInputElement).value)});
   }

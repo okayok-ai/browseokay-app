@@ -138,8 +138,10 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
             <span class="bo-slider-val">${this.iconFontSize_}px</span>
           </div>
           <input class="bo-range" type="range" min="14" max="32" step="1"
+              title="双击恢复默认值"
               style="${this.rangeStyle_(this.iconFontSize_, 14, 32)}"
               .value="${String(this.iconFontSize_)}"
+              @dblclick="${this.onFontSizeDblclick_}"
               @input="${this.onFontSizeInput_}">
         </div>
         <div class="edit-label bo-section-spaced">颜色</div>
