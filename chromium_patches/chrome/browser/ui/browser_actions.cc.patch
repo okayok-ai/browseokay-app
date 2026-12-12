@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 120fdf2b9c85c..088d49ba42a18 100644
+index 120fdf2b9c85c..ad040d8375375 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -23,8 +23,13 @@
@@ -16,22 +16,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
  #include "chrome/browser/contextual_cueing/contextual_cueing_controller.h"
  #include "chrome/browser/contextual_cueing/features.h"
-@@ -527,6 +532,14 @@ void BrowserActions::InitializeSidePanelActions() {
-                         kActionSidePanelShowTabsFromOtherDevices, bwi, true)
-             .Build());
-   }
-+  root_action_item_->AddChild(
-+      SidePanelAction(SidePanelEntryId::kBrowseokayAi, IDS_READ_LATER_TITLE,
-+                      IDS_READ_LATER_TITLE, vector_icons::kChatSparkIcon,
-+                      kActionSidePanelShowBrowseokayAi, bwi,
-+                      /*is_pinnable=*/true)
-+          .SetText(u"Browseokay AI")
-+          .SetTooltipText(u"Browseokay AI")
-+          .Build());
-   root_action_item_->AddChild(
-       SidePanelAction(SidePanelEntryId::kAboutThisSite,
-                       IDS_PAGE_INFO_ABOUT_THIS_PAGE_TITLE,
-@@ -541,9 +554,11 @@ void BrowserActions::InitializeSidePanelActions() {
+@@ -541,9 +546,11 @@ void BrowserActions::InitializeSidePanelActions() {
                        features::IsRoundedIconsEnabled()
                            ? kEditIcon
                            : vector_icons::kEditChromeRefreshOldIcon,
@@ -44,7 +29,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
            .Build());
    root_action_item_->AddChild(
        SidePanelAction(SidePanelEntryId::kShoppingInsights,
-@@ -1038,6 +1053,12 @@ void BrowserActions::InitializePageActionIconActions() {
+@@ -1038,6 +1045,12 @@ void BrowserActions::InitializePageActionIconActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -57,7 +42,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  chrome::Find(bwi);
                },
                bwi))
-@@ -1405,6 +1426,10 @@ void BrowserActions::InitializeChromeMenuActions() {
+@@ -1405,6 +1418,10 @@ void BrowserActions::InitializeChromeMenuActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -68,7 +53,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  const NewTabTypes new_tab_type =
                      context.GetProperty(chrome::kActionInvocationSourceKey) ==
                              chrome::ActionInvocationSource::kViewButton
-@@ -2422,6 +2447,12 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -2422,6 +2439,12 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -81,7 +66,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  chrome::NewWindow(bwi, GetInvocationEventTime(context));
                },
                bwi))
-@@ -2435,6 +2466,186 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -2435,6 +2458,186 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
                ui::kColorIcon))
            .SetAccelerator(GetAcceleratorForCommandId(IDC_NEW_WINDOW))
            .Build());
@@ -268,7 +253,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
    root_action_item_->AddChild(
        actions::ActionItem::Builder(
            base::BindRepeating(
-@@ -3224,6 +3435,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -3224,6 +3427,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -279,7 +264,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  base::RecordAction(base::UserMetricsAction("CloseTabByKey"));
                  chrome::CloseTab(bwi);
                },
-@@ -3295,115 +3510,39 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -3295,115 +3502,39 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
            .SetActionId(kActionCycleToPrevTab)
            .Build());
  
@@ -422,7 +407,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  base::RecordAction(
                      base::UserMetricsAction("Accel_SelectNumberedTab"));
                  chrome::SelectLastTab(bwi);
-@@ -3428,6 +3567,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -3428,6 +3559,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -433,7 +418,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  chrome::RestoreTab(bwi);
                },
                bwi))
-@@ -3547,6 +3690,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -3547,6 +3682,10 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -444,7 +429,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  chrome::NewTabToRight(bwi);
                },
                bwi))
-@@ -3750,6 +3897,12 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+@@ -3750,6 +3889,12 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -457,7 +442,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  if (!BrowserWindow::FromBrowser(bwi)->IsLocationBarVisible()) {
                    return;
                  }
-@@ -5514,6 +5667,10 @@ void BrowserActions::InitializeNavigationActions() {
+@@ -5514,6 +5659,10 @@ void BrowserActions::InitializeNavigationActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -468,7 +453,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  ui::mojom::WindowOpenDisposition disposition =
                      context.GetProperty(chrome::kDispositionKey);
                  chrome::Reload(bwi, disposition);
-@@ -5538,6 +5695,10 @@ void BrowserActions::InitializeNavigationActions() {
+@@ -5538,6 +5687,10 @@ void BrowserActions::InitializeNavigationActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
@@ -479,7 +464,7 @@ index 120fdf2b9c85c..088d49ba42a18 100644
                  ui::mojom::WindowOpenDisposition disposition =
                      context.GetProperty(chrome::kDispositionKey);
                  chrome::ClearCache(bwi);
-@@ -5552,6 +5713,10 @@ void BrowserActions::InitializeNavigationActions() {
+@@ -5552,6 +5705,10 @@ void BrowserActions::InitializeNavigationActions() {
            base::BindRepeating(
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {

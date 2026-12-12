@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/browser_window/internal/browser_window_features.cc b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
-index b6230cf12dd58..a8269ddff678f 100644
+index b6230cf12dd58..c628ac1829bc0 100644
 --- a/chrome/browser/ui/browser_window/internal/browser_window_features.cc
 +++ b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
 @@ -158,6 +158,7 @@
@@ -10,20 +10,7 @@ index b6230cf12dd58..a8269ddff678f 100644
  #include "chrome/browser/ui/views/side_panel/comments/comments_side_panel_coordinator.h"
  #include "chrome/browser/ui/views/side_panel/history/history_side_panel_coordinator.h"
  #include "chrome/browser/ui/views/side_panel/history_clusters/history_clusters_side_panel_coordinator.h"
-@@ -970,6 +971,12 @@ void BrowserWindowFeatures::InitPostWindowConstruction(
-       GetUserDataFactory().CreateInstance<ReadingListSidePanelCoordinator>(
-           *browser, browser, profile);
- 
-+  browseokay_ai_side_panel_coordinator_ =
-+      GetUserDataFactory().CreateInstance<BrowseokayAiSidePanelCoordinator>(
-+          *browser, browser, profile);
-+  browseokay_ai_side_panel_coordinator_->CreateAndRegisterEntry(
-+      side_panel_registry_.get());
-+
-   if (browser_view) {
-     skills_ui_window_controller_ =
-         std::make_unique<skills::SkillsUiWindowController>(browser_);
-@@ -1275,6 +1282,7 @@ void BrowserWindowFeatures::TearDownPreBrowserWindowDestruction() {
+@@ -1275,6 +1276,7 @@ void BrowserWindowFeatures::TearDownPreBrowserWindowDestruction() {
    synced_window_delegate_.reset();
    skills_ui_window_controller_.reset();
    tabs_from_other_devices_side_panel_coordinator_.reset();

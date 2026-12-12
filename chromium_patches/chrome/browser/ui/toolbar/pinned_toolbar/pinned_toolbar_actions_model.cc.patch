@@ -1,8 +1,18 @@
 diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
-index f23e0b5892e6b..1b14fcbff27e3 100644
+index f23e0b5892e6b..8d8250febf4db 100644
 --- a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
 +++ b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
-@@ -262,6 +262,11 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
+@@ -205,6 +205,9 @@ void PinnedToolbarActionsModel::UpdatePinnedActionIds() {
+                "added to the prefs object.";
+         continue;
+       }
++      if (id.value() == kActionSidePanelShowBrowseokayAi) {
++        continue;
++      }
+       pinned_action_ids_.push_back(id.value());
+     }
+   }
+@@ -262,6 +265,11 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
      pref_service_->SetBoolean(prefs::kGlicSmartSelectionAutoPinnedMigration,
                                true);
    }
