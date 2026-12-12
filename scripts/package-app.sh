@@ -380,7 +380,16 @@ if [[ "$DO_SIGN" == "1" ]]; then
   log "signing identity: $SIGN_ID"
   [[ "$SIGN_ID" == "-" ]] &&
     warn "ad-hoc signing: Gatekeeper will never accept this build on another Mac"
-  if [[ "$SIGN_ID" == "Developer ID "* ]]; then
+  NEED_TS=0
+  if [[ "${BROWSEOKAY_SIGN_TIMESTAMP:-}" == "1" || "$SIGN_ID" == "Developer ID "* ]]; then
+    NEED_TS=1
+  elif [[ "$SIGN_ID" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    _identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    if grep -qiE "${SIGN_ID}[[:space:]]+\"Developer ID " <<< "$_identities"; then
+      NEED_TS=1
+    fi
+  fi
+  if [[ "$NEED_TS" == "1" ]]; then
     TS_ARGS=(--timestamp)
     log "secure timestamp: on (required for notarization)"
   else
