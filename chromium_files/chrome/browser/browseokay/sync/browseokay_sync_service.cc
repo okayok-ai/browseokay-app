@@ -8,6 +8,7 @@
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
@@ -15,10 +16,13 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/browseokay/account/browseokay_account_service.h"
+#include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/totp/browseokay_totp_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/sync/sync_service_factory.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/prefs/pref_service.h"
 #include "components/sync/base/passphrase_enums.h"
 #include "components/sync/base/user_selectable_type.h"
 #include "components/sync/model/type_entities_count.h"
@@ -42,9 +46,142 @@ namespace {
 
 constexpr char kSyncResetUrl[] = "https://api.browseokay.okayok.ai/v2/data";
 constexpr char kSyncEventsUrl[] = "https://api.browseokay.okayok.ai/v2/events";
+constexpr char kNtpCloudStateUrl[] =
+    "https://api.browseokay.okayok.ai/v1/ntp/state";
+constexpr char kDefaultWallpaperUrl[] =
+    "https://models.okayok.ai/wallpapers/v1/full/studio-rays-mint.webp";
+constexpr char kDefaultWallpaperLocalUrl[] =
+    "chrome://browseokay-asset/default-wallpaper.webp";
+constexpr size_t kMaxNtpCloudResponseBytes = 1024 * 1024;
+constexpr base::TimeDelta kNtpPushDebounce = base::Milliseconds(1000);
 constexpr base::TimeDelta kInitialSseBackoff = base::Seconds(2);
 constexpr base::TimeDelta kMaxSseBackoff = base::Seconds(60);
 constexpr base::TimeDelta kSseRefreshDebounce = base::Milliseconds(300);
+
+constexpr net::NetworkTrafficAnnotationTag kNtpBackgroundSyncTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_ntp_background_sync", R"(
+      semantics {
+        sender: "Browseokay NTP Background Sync"
+        description:
+          "Synchronizes Browseokay New Tab Page layout and shortcut updates "
+          "(from NTP, Side Panel, or CLI) with the signed-in user's cloud "
+          "account."
+        trigger: "Signed-in user modifies New Tab Page settings or sites."
+        data: "New Tab Page config/sites JSON and Bearer token."
+        destination: WEBSITE
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Controlled via Browseokay NTP Cloud Sync setting."
+      })");
+
+bool BuildNtpSyncPayload(PrefService* prefs,
+                         base::DictValue* out_payload,
+                         int* out_base_version,
+                         double* out_local_modified_at) {
+  if (!prefs) {
+    return false;
+  }
+  if (!prefs->HasPrefPath(kNtpSitesJsonPref) &&
+      !prefs->HasPrefPath(kNtpConfigJsonPref) &&
+      !prefs->HasPrefPath(kNtpWallpaperJsonPref)) {
+    return false;
+  }
+
+  base::DictValue cfg;
+  const std::string& cfg_json = prefs->GetString(kNtpConfigJsonPref);
+  if (!cfg_json.empty()) {
+    if (auto parsed = base::JSONReader::ReadDict(cfg_json, base::JSON_PARSE_RFC)) {
+      cfg = std::move(*parsed);
+    }
+  }
+  const bool cloud_sync_enabled =
+      cfg.FindBool("cloudSyncEnabled").value_or(true);
+  if (!cloud_sync_enabled) {
+    return false;
+  }
+
+  const int base_version = static_cast<int>(
+      cfg.FindDouble("lastSyncVersion").value_or(0.0));
+  const double local_modified_at =
+      cfg.FindDouble("localModifiedAt").value_or(0.0);
+  const double last_synced_local_modified_at =
+      cfg.FindDouble("lastSyncedLocalModifiedAt").value_or(0.0);
+  if (base_version > 0 && local_modified_at <= last_synced_local_modified_at) {
+    return false;
+  }
+
+  base::DictValue sync_cfg = cfg.Clone();
+  sync_cfg.Remove("lastSyncVersion");
+  sync_cfg.Remove("lastSyncAt");
+  sync_cfg.Remove("localModifiedAt");
+  sync_cfg.Remove("lastSyncedLocalModifiedAt");
+  sync_cfg.Remove("wallpaperLastRotatedAt");
+
+  base::Value wallpaper_val;
+  if (prefs->HasPrefPath(kNtpWallpaperJsonPref)) {
+    const std::string& wp_json = prefs->GetString(kNtpWallpaperJsonPref);
+    if (!wp_json.empty()) {
+      if (auto parsed =
+              base::JSONReader::ReadDict(wp_json, base::JSON_PARSE_RFC)) {
+        const std::string* wp_type = parsed->FindString("type");
+        const std::string* wp_url = parsed->FindString("url");
+        const bool is_local_blob =
+            wp_type && *wp_type == "local" && wp_url &&
+            (wp_url->size() > 220000 || wp_url->starts_with("data:") ||
+             wp_url->starts_with("chrome://browseokay-asset/"));
+        if (!is_local_blob) {
+          parsed->Remove("local_url");
+          wallpaper_val = base::Value(std::move(*parsed));
+        }
+      }
+    }
+  } else {
+    base::DictValue default_wp;
+    default_wp.Set("id", "studio-rays-mint");
+    default_wp.Set("collection", "studio-rays");
+    default_wp.Set("type", "image");
+    default_wp.Set("title", "光束 · 薄荷");
+    default_wp.Set("credit", "Okayok Studio");
+    default_wp.Set("tone", "light");
+    default_wp.Set("dominant_color", "#bce1dc");
+    default_wp.Set("width", 3456);
+    default_wp.Set("height", 2304);
+    default_wp.Set("url", kDefaultWallpaperUrl);
+    default_wp.Set("thumb_url", kDefaultWallpaperLocalUrl);
+    wallpaper_val = base::Value(std::move(default_wp));
+  }
+
+  base::ListValue sites_list;
+  const std::string& sites_json = prefs->GetString(kNtpSitesJsonPref);
+  if (!sites_json.empty()) {
+    if (auto parsed =
+            base::JSONReader::ReadList(sites_json, base::JSON_PARSE_RFC)) {
+      const size_t limit = std::min<size_t>(parsed->size(), 120);
+      for (size_t i = 0; i < limit; ++i) {
+        sites_list.Append((*parsed)[i].Clone());
+      }
+    }
+  }
+
+  const int dim = prefs->HasPrefPath(kNtpDimPref)
+                      ? std::clamp(prefs->GetInteger(kNtpDimPref), 0, 70)
+                      : (prefs->HasPrefPath(kNtpWallpaperJsonPref) ? 18 : 0);
+  const int blur = std::clamp(prefs->GetInteger(kNtpBlurPref), 0, 20);
+
+  out_payload->Set("wallpaper", std::move(wallpaper_val));
+  out_payload->Set("dim", dim);
+  out_payload->Set("blur", blur);
+  out_payload->Set("minimalMode", prefs->GetBoolean(kNtpMinimalModePref));
+  out_payload->Set("showClock", prefs->GetBoolean(kNtpShowClockPref));
+  out_payload->Set("dailyWallpaper", prefs->GetBoolean(kNtpDailyWallpaperPref));
+  out_payload->Set("dailyLastDate", "");
+  out_payload->Set("config", std::move(sync_cfg));
+  out_payload->Set("sites", std::move(sites_list));
+  *out_base_version = base_version;
+  *out_local_modified_at = local_modified_at;
+  return true;
+}
 
 constexpr net::NetworkTrafficAnnotationTag kSyncEventsTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("browseokay_cloud_sync_events", R"(
@@ -399,6 +536,16 @@ class BrowseokaySyncService::SseStreamClient
   base::WeakPtrFactory<SseStreamClient> weak_factory_{this};
 };
 
+struct BrowseokaySyncService::NtpSyncRuntime {
+  PrefChangeRegistrar pref_registrar;
+  base::OneShotTimer push_timer;
+  bool push_in_flight = false;
+  bool push_queued = false;
+  bool is_applying_meta = false;
+  std::string last_pushed_payload_json;
+  std::unique_ptr<network::SimpleURLLoader> loader;
+};
+
 struct BrowseokaySyncService::SseRuntimeState {
   std::unique_ptr<SseStreamClient> client;
   bool fetching_token = false;
@@ -451,6 +598,7 @@ syncer::SyncService* BrowseokaySyncService::EnsureObserved(Profile* profile) {
     }
   }
   EnsureInitialSetupComplete(target, sync);
+  EnsureNtpObserved(target);
   return sync;
 }
 
@@ -621,6 +769,7 @@ void BrowseokaySyncService::OnSignedIn(Profile* profile) {
   syncer::SyncService* sync = EnsureObserved(target);
   RefreshCounts(target, sync);
   EnsureSseConnected(target);
+  EnsureNtpObserved(target);
   NotifyObservers(target);
 }
 
@@ -639,6 +788,7 @@ void BrowseokaySyncService::OnSignedOut(Profile* profile) {
     rt.per_type_counts.clear();
     rt.counts = SyncCounts{};
     StopSse(pid);
+    StopNtpSync(pid);
   }
   NotifyObservers(target);
 }
@@ -654,6 +804,20 @@ void BrowseokaySyncService::EnsurePeriodicSync(Profile* profile) {
     RefreshCounts(target, sync);
   }
   EnsureSseConnected(target);
+  EnsureNtpObserved(target);
+}
+
+void BrowseokaySyncService::ScheduleNtpPush(Profile* profile) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target) {
+    return;
+  }
+  EnsureNtpObserved(target);
+  const std::string pid = ProfileIdFor(target);
+  if (!pid.empty()) {
+    OnNtpPrefChanged(pid);
+  }
 }
 
 void BrowseokaySyncService::SyncNow(Profile* profile) {
@@ -1144,6 +1308,238 @@ void BrowseokaySyncService::OnClearResponse(
     sync->ResetSyncDataForCustomAuth();
   }
   NotifyObservers(target);
+}
+
+void BrowseokaySyncService::EnsureNtpObserved(Profile* profile) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Profile* target = ResolveTargetProfile(profile);
+  if (!target || target->IsOffTheRecord()) {
+    return;
+  }
+  PrefService* prefs = target->GetPrefs();
+  const std::string pid = ProfileIdFor(target);
+  if (!prefs || pid.empty()) {
+    return;
+  }
+  ProfileSyncRuntime& rt = runtime_by_profile_[pid];
+  rt.profile = target;
+  if (!rt.ntp) {
+    rt.ntp = std::make_unique<NtpSyncRuntime>();
+  }
+  if (rt.ntp->pref_registrar.prefs() == prefs) {
+    return;
+  }
+  rt.ntp->pref_registrar.Reset();
+  rt.ntp->pref_registrar.Init(prefs);
+  auto callback = base::BindRepeating(&BrowseokaySyncService::OnNtpPrefChanged,
+                                      weak_factory_.GetWeakPtr(), pid);
+  rt.ntp->pref_registrar.Add(kNtpWallpaperJsonPref, callback);
+  rt.ntp->pref_registrar.Add(kNtpDimPref, callback);
+  rt.ntp->pref_registrar.Add(kNtpBlurPref, callback);
+  rt.ntp->pref_registrar.Add(kNtpMinimalModePref, callback);
+  rt.ntp->pref_registrar.Add(kNtpShowClockPref, callback);
+  rt.ntp->pref_registrar.Add(kNtpDailyWallpaperPref, callback);
+  rt.ntp->pref_registrar.Add(kNtpConfigJsonPref, callback);
+  rt.ntp->pref_registrar.Add(kNtpSitesJsonPref, callback);
+}
+
+void BrowseokaySyncService::StopNtpSync(const std::string& profile_id) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || !it->second.ntp) {
+    return;
+  }
+  it->second.ntp->push_timer.Stop();
+  it->second.ntp->loader.reset();
+  it->second.ntp->push_in_flight = false;
+  it->second.ntp->push_queued = false;
+  it->second.ntp->last_pushed_payload_json.clear();
+}
+
+void BrowseokaySyncService::OnNtpPrefChanged(const std::string& profile_id) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || !it->second.ntp) {
+    return;
+  }
+  ProfileSyncRuntime& rt = it->second;
+  if (rt.ntp->is_applying_meta || !rt.profile ||
+      !BrowseokayAccountService::GetInstance()->IsSignedIn(rt.profile)) {
+    return;
+  }
+  base::DictValue unused_payload;
+  int base_version = 0;
+  double local_modified_at = 0.0;
+  if (!BuildNtpSyncPayload(rt.profile->GetPrefs(), &unused_payload,
+                           &base_version, &local_modified_at)) {
+    return;
+  }
+  const uint64_t gen = rt.generation;
+  rt.ntp->push_timer.Start(
+      FROM_HERE, kNtpPushDebounce,
+      base::BindOnce(&BrowseokaySyncService::ExecuteNtpPush,
+                     weak_factory_.GetWeakPtr(), profile_id, gen));
+}
+
+void BrowseokaySyncService::ExecuteNtpPush(const std::string& profile_id,
+                                           uint64_t generation) {
+  auto it = runtime_by_profile_.find(profile_id);
+  if (it == runtime_by_profile_.end() || !it->second.ntp) {
+    return;
+  }
+  ProfileSyncRuntime& rt = it->second;
+  if (rt.generation != generation || !rt.profile ||
+      !BrowseokayAccountService::GetInstance()->IsSignedIn(rt.profile)) {
+    return;
+  }
+  if (rt.ntp->push_in_flight) {
+    rt.ntp->push_queued = true;
+    return;
+  }
+  base::DictValue payload;
+  int base_version = 0;
+  double local_modified_at = 0.0;
+  if (!BuildNtpSyncPayload(rt.profile->GetPrefs(), &payload, &base_version,
+                           &local_modified_at)) {
+    return;
+  }
+  std::string payload_json;
+  if (!base::JSONWriter::Write(payload, &payload_json) ||
+      payload_json == rt.ntp->last_pushed_payload_json) {
+    return;
+  }
+  rt.ntp->push_in_flight = true;
+  BrowseokayAccountService::GetInstance()->GetBearerToken(
+      rt.profile,
+      base::BindOnce(&BrowseokaySyncService::OnNtpPushTokenReady,
+                     weak_factory_.GetWeakPtr(), rt.profile->GetWeakPtr(),
+                     generation, std::move(payload_json), base_version,
+                     local_modified_at));
+}
+
+void BrowseokaySyncService::OnNtpPushTokenReady(base::WeakPtr<Profile> profile,
+                                                uint64_t generation,
+                                                std::string payload_json,
+                                                int base_version,
+                                                double local_modified_at,
+                                                std::string token) {
+  if (!profile) {
+    return;
+  }
+  Profile* target = profile->GetOriginalProfile();
+  const std::string pid = ProfileIdFor(target);
+  auto it = runtime_by_profile_.find(pid);
+  if (it == runtime_by_profile_.end() || !it->second.ntp ||
+      it->second.generation != generation) {
+    return;
+  }
+  ProfileSyncRuntime& rt = it->second;
+  if (token.empty() || !BrowseokayAccountService::GetInstance()->IsSignedIn(target)) {
+    rt.ntp->push_in_flight = false;
+    return;
+  }
+  content::StoragePartition* partition = target->GetDefaultStoragePartition();
+  auto factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
+  auto parsed_payload =
+      base::JSONReader::ReadDict(payload_json, base::JSON_PARSE_RFC);
+  if (!factory || !parsed_payload.has_value()) {
+    rt.ntp->push_in_flight = false;
+    return;
+  }
+  base::DictValue body;
+  body.Set("payload", std::move(*parsed_payload));
+  body.Set("base_version", base_version);
+  body.Set("force", false);
+  body.Set("auto_backup_before_overwrite", false);
+  std::string body_json;
+  if (!base::JSONWriter::Write(body, &body_json)) {
+    rt.ntp->push_in_flight = false;
+    return;
+  }
+
+  auto request = std::make_unique<network::ResourceRequest>();
+  request->url = GURL(kNtpCloudStateUrl);
+  request->method = "PUT";
+  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+  request->headers.SetHeader("Authorization", "Bearer " + token);
+  request->headers.SetHeader("Accept", "application/json");
+
+  rt.ntp->loader = network::SimpleURLLoader::Create(
+      std::move(request), kNtpBackgroundSyncTrafficAnnotation);
+  rt.ntp->loader->AttachStringForUpload(body_json, "application/json");
+  rt.ntp->loader->SetAllowHttpErrorResults(true);
+  rt.ntp->loader->SetTimeoutDuration(base::Seconds(12));
+  network::SimpleURLLoader* raw = rt.ntp->loader.get();
+  raw->DownloadToString(
+      factory.get(),
+      base::BindOnce(&BrowseokaySyncService::OnNtpPushResponse,
+                     weak_factory_.GetWeakPtr(), target->GetWeakPtr(),
+                     generation, std::move(payload_json), local_modified_at),
+      kMaxNtpCloudResponseBytes);
+}
+
+void BrowseokaySyncService::OnNtpPushResponse(base::WeakPtr<Profile> profile,
+                                              uint64_t generation,
+                                              std::string payload_json,
+                                              double local_modified_at,
+                                              std::optional<std::string> body) {
+  if (!profile) {
+    return;
+  }
+  Profile* target = profile->GetOriginalProfile();
+  const std::string pid = ProfileIdFor(target);
+  auto it = runtime_by_profile_.find(pid);
+  if (it == runtime_by_profile_.end() || !it->second.ntp ||
+      it->second.generation != generation) {
+    return;
+  }
+  ProfileSyncRuntime& rt = it->second;
+  std::unique_ptr<network::SimpleURLLoader> loader = std::move(rt.ntp->loader);
+  rt.ntp->push_in_flight = false;
+
+  const int status_code =
+      loader && loader->ResponseInfo() && loader->ResponseInfo()->headers
+          ? loader->ResponseInfo()->headers->response_code()
+          : 0;
+  if (status_code >= 200 && status_code < 300 && body.has_value()) {
+    if (auto parsed = base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)) {
+      rt.ntp->last_pushed_payload_json = std::move(payload_json);
+      if (PrefService* prefs = target->GetPrefs()) {
+        base::DictValue cfg;
+        const std::string& cfg_json = prefs->GetString(kNtpConfigJsonPref);
+        if (!cfg_json.empty()) {
+          if (auto existing =
+                  base::JSONReader::ReadDict(cfg_json, base::JSON_PARSE_RFC)) {
+            cfg = std::move(*existing);
+          }
+        }
+        const double server_ver = parsed->FindDouble("version").value_or(0.0);
+        const double cur_ver = cfg.FindDouble("lastSyncVersion").value_or(0.0);
+        if (server_ver > 0.0) {
+          cfg.Set("lastSyncVersion", std::max(cur_ver, server_ver));
+        }
+        if (const std::string* updated_at = parsed->FindString("updated_at")) {
+          cfg.Set("lastSyncAt", *updated_at);
+        }
+        if (local_modified_at > 0.0) {
+          cfg.Set("lastSyncedLocalModifiedAt", local_modified_at);
+        }
+        std::string serialized;
+        if (base::JSONWriter::Write(cfg, &serialized)) {
+          rt.ntp->is_applying_meta = true;
+          prefs->SetString(kNtpConfigJsonPref, serialized);
+          rt.ntp->is_applying_meta = false;
+        }
+      }
+    }
+  }
+
+  if (rt.ntp->push_queued) {
+    rt.ntp->push_queued = false;
+    rt.ntp->push_timer.Start(
+        FROM_HERE, kNtpPushDebounce,
+        base::BindOnce(&BrowseokaySyncService::ExecuteNtpPush,
+                       weak_factory_.GetWeakPtr(), pid, generation));
+  }
 }
 
 }  // namespace browseokay

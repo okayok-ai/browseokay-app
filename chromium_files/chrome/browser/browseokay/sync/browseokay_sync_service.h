@@ -14,6 +14,7 @@
 #include "base/no_destructor.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "components/sync/base/data_type.h"
 #include "components/sync/service/sync_service_observer.h"
@@ -91,6 +92,7 @@ class BrowseokaySyncService : public syncer::SyncServiceObserver {
   void OnSignedIn(Profile* profile);
   void OnSignedOut(Profile* profile);
   void EnsurePeriodicSync(Profile* profile);
+  void ScheduleNtpPush(Profile* profile);
   void SyncNow(Profile* profile);
   bool SetCustomPassphrase(Profile* profile,
                            const std::string& passphrase,
@@ -107,6 +109,7 @@ class BrowseokaySyncService : public syncer::SyncServiceObserver {
 
  private:
   class SseStreamClient;
+  struct NtpSyncRuntime;
   struct SseRuntimeState;
 
   struct ProfileSyncRuntime {
@@ -123,6 +126,7 @@ class BrowseokaySyncService : public syncer::SyncServiceObserver {
     std::map<syncer::DataType, int> per_type_counts;
     SyncCounts counts;
     std::unique_ptr<SseRuntimeState> sse;
+    std::unique_ptr<NtpSyncRuntime> ntp;
   };
 
   BrowseokaySyncService();
@@ -158,6 +162,22 @@ class BrowseokaySyncService : public syncer::SyncServiceObserver {
                        uint64_t generation,
                        std::unique_ptr<network::SimpleURLLoader> loader,
                        std::optional<std::string> body);
+
+  void EnsureNtpObserved(Profile* profile);
+  void StopNtpSync(const std::string& profile_id);
+  void OnNtpPrefChanged(const std::string& profile_id);
+  void ExecuteNtpPush(const std::string& profile_id, uint64_t generation);
+  void OnNtpPushTokenReady(base::WeakPtr<Profile> profile,
+                           uint64_t generation,
+                           std::string payload_json,
+                           int base_version,
+                           double local_modified_at,
+                           std::string token);
+  void OnNtpPushResponse(base::WeakPtr<Profile> profile,
+                         uint64_t generation,
+                         std::string payload_json,
+                         double local_modified_at,
+                         std::optional<std::string> body);
 
   std::map<std::string, ProfileSyncRuntime> runtime_by_profile_;
   base::ObserverList<Observer> observers_;

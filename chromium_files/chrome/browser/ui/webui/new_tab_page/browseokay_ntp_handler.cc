@@ -32,6 +32,7 @@
 #include "base/unguessable_token.h"
 #include "chrome/browser/browseokay/account/browseokay_account_service.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
+#include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/browser/ui/customize_chrome/side_panel_controller.h"
@@ -981,6 +982,9 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
 
   if (wp_to_cache.has_value()) {
     MaybeCacheActiveWallpaper(*wp_to_cache);
+  }
+  if (profile) {
+    browseokay::BrowseokaySyncService::GetInstance()->ScheduleNtpPush(profile);
   }
 
   base::DictValue res;

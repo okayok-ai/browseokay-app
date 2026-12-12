@@ -11,11 +11,11 @@ import fs from "node:fs";
  * @param {string} options.socketPath
  */
 export function startFakeAgentChannelServer(options) {
-  const socketPath = options.socketPath;
+  const socketPath = typeof options === "string" ? options : options.socketPath;
   // Tests use this to hold responses open (timeout / disconnect / pending).
-  const responseDelayMs = Number(options.responseDelayMs) || 0;
+  const responseDelayMs = Number(options?.responseDelayMs) || 0;
   // Methods that are received but never answered (pending-request tests).
-  const holdMethods = new Set(options.holdMethods || []);
+  const holdMethods = new Set(options?.holdMethods || []);
   /** @type {Set<import('node:net').Socket>} */
   const sockets = new Set();
   try {
@@ -32,6 +32,53 @@ export function startFakeAgentChannelServer(options) {
    */
   const spaces = new Map();
   let nextId = 1;
+  let ntpState = {
+    wallpaper: null,
+    config: {
+      iconSize: 72,
+      iconRadius: 22,
+      gridColGap: 36,
+      gridRowGap: 36,
+      pageLoop: true,
+      cloudSyncEnabled: true,
+      localModifiedAt: 0,
+    },
+    sites: [
+      { title: "Google", url: "https://www.google.com" },
+      { title: "GitHub", url: "https://github.com" },
+    ],
+    dim: 18,
+    blur: 0,
+    minimalMode: false,
+    showClock: true,
+    dailyWallpaper: false,
+    dailyLastDate: "",
+  };
+  let nextBookmarkId = 10;
+  const bookmarkNodes = new Map([
+    ["1", { id: "1", title: "Bookmarks Bar", type: "folder", parentId: "0", index: 0, children: [] }],
+    ["2", { id: "2", title: "Other Bookmarks", type: "folder", parentId: "0", index: 1, children: [] }],
+  ]);
+  const allowlistedPrefs = {
+    "appearance.color_scheme": {
+      type: "enum(system|light|dark)",
+      risk: "green",
+      description: "Browser color scheme (system, light, dark)",
+      value: "system",
+    },
+    "browser.show_bookmark_bar": {
+      type: "boolean",
+      risk: "green",
+      description: "Show bookmarks bar below omnibox",
+      value: true,
+    },
+    "session.restore_on_startup": {
+      type: "enum_int(1|4|5)",
+      risk: "green",
+      description: "Startup behavior: 1=last session, 4=specific URLs, 5=New Tab Page",
+      value: 5,
+    },
+  };
   /** @type {Map<import('node:net').Socket, number | null>} */
   const selected = new Map();
 
@@ -445,6 +492,259 @@ export function startFakeAgentChannelServer(options) {
           }
         }
         reply(socket, id, { deleted });
+        break;
+      }
+      case "ntpGetState":
+        reply(socket, id, { ok: true, profileId: "Default", state: ntpState });
+        break;
+      case "ntpSaveState": {
+        const patch = params[0];
+        if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+          reply(socket, id, {
+            error: "ntpSaveState expects a state patch object",
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        if ("wallpaper" in patch) ntpState.wallpaper = patch.wallpaper;
+        if (Array.isArray(patch.sites)) ntpState.sites = patch.sites;
+        else if (patch.sites === null) ntpState.sites = [];
+        if (patch.config && typeof patch.config === "object") {
+          ntpState.config = { ...ntpState.config, ...patch.config };
+        }
+        if (typeof patch.dim === "number") ntpState.dim = patch.dim;
+        if (typeof patch.blur === "number") ntpState.blur = patch.blur;
+        ntpState.config.localModifiedAt = Date.now();
+        reply(socket, id, { ok: true, profileId: "Default", state: ntpState });
+        break;
+      }
+      case "bookmarksList": {
+        const opts = params[0] || {};
+        const cloneTree = (nodeId) => {
+          const n = bookmarkNodes.get(nodeId);
+          if (!n) return null;
+          if (n.type === "folder") {
+            return {
+              ...n,
+              children: n.children.map((cid) => cloneTree(cid)).filter(Boolean),
+            };
+          }
+          return { ...n };
+        };
+        if (opts.query) {
+          const q = String(opts.query).toLowerCase();
+          const items = [...bookmarkNodes.values()]
+            .filter(
+              (n) =>
+                n.title.toLowerCase().includes(q) ||
+                (n.url && n.url.toLowerCase().includes(q)),
+            )
+            .map(({ children: _c, ...rest }) => rest);
+          reply(socket, id, { ok: true, profileId: "Default", items });
+        } else if (opts.parentId) {
+          const node = cloneTree(String(opts.parentId));
+          if (!node || node.type !== "folder") {
+            reply(socket, id, {
+              error: `Bookmark folder not found: ${opts.parentId}`,
+              error_code: "EGO_INVALID_ARGUMENT",
+            });
+          } else {
+            reply(socket, id, { ok: true, profileId: "Default", node });
+          }
+        } else {
+          reply(socket, id, {
+            ok: true,
+            profileId: "Default",
+            roots: { bookmarkBar: cloneTree("1"), other: cloneTree("2") },
+          });
+        }
+        break;
+      }
+      case "bookmarksAdd": {
+        const opts = params[0] || {};
+        if (!opts.title) {
+          reply(socket, id, {
+            error: "'title' is required",
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        const parentId = String(opts.parentId || "1");
+        const parent = bookmarkNodes.get(parentId);
+        if (!parent || parent.type !== "folder") {
+          reply(socket, id, {
+            error: `Bookmark parent folder not found: ${parentId}`,
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        const newId = String(nextBookmarkId++);
+        const idx =
+          typeof opts.index === "number"
+            ? Math.max(0, Math.min(parent.children.length, opts.index))
+            : parent.children.length;
+        const node = {
+          id: newId,
+          title: opts.title,
+          type: opts.url ? "url" : "folder",
+          parentId,
+          index: idx,
+          ...(opts.url ? { url: opts.url } : { children: [] }),
+        };
+        bookmarkNodes.set(newId, node);
+        parent.children.splice(idx, 0, newId);
+        const { children: _c, ...summary } = node;
+        reply(socket, id, { ok: true, profileId: "Default", node: summary });
+        break;
+      }
+      case "bookmarksUpdate": {
+        const opts = params[0] || {};
+        const node = bookmarkNodes.get(String(opts.id || ""));
+        if (!node || opts.id === "1" || opts.id === "2") {
+          reply(socket, id, {
+            error: `Editable bookmark not found: ${opts.id}`,
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        if (opts.title !== undefined) node.title = opts.title;
+        if (opts.url !== undefined) node.url = opts.url;
+        const { children: _c, ...summary } = node;
+        reply(socket, id, { ok: true, profileId: "Default", node: summary });
+        break;
+      }
+      case "bookmarksMove": {
+        const opts = params[0] || {};
+        const node = bookmarkNodes.get(String(opts.id || ""));
+        if (!node || opts.id === "1" || opts.id === "2") {
+          reply(socket, id, {
+            error: `Movable bookmark not found: ${opts.id}`,
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        const targetParentId = String(opts.parentId || node.parentId);
+        const targetParent = bookmarkNodes.get(targetParentId);
+        if (!targetParent || targetParent.type !== "folder" || targetParentId === node.id) {
+          reply(socket, id, {
+            error: "Invalid move target",
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        const oldParent = bookmarkNodes.get(node.parentId);
+        if (oldParent) {
+          oldParent.children = oldParent.children.filter((cid) => cid !== node.id);
+        }
+        const idx =
+          typeof opts.index === "number"
+            ? Math.max(0, Math.min(targetParent.children.length, opts.index))
+            : targetParent.children.length;
+        targetParent.children.splice(idx, 0, node.id);
+        node.parentId = targetParentId;
+        node.index = idx;
+        const { children: _c, ...summary } = node;
+        reply(socket, id, { ok: true, profileId: "Default", node: summary });
+        break;
+      }
+      case "bookmarksRemove": {
+        const opts = params[0] || {};
+        const node = bookmarkNodes.get(String(opts.id || ""));
+        if (!node || opts.id === "1" || opts.id === "2") {
+          reply(socket, id, {
+            error: `Removable bookmark not found: ${opts.id}`,
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        if (node.type === "folder" && node.children.length > 0 && !opts.recursive) {
+          reply(socket, id, {
+            error: "Folder is not empty; pass recursive: true to remove it",
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+          break;
+        }
+        const removeSubtree = (nid) => {
+          const cur = bookmarkNodes.get(nid);
+          if (!cur) return;
+          for (const cid of cur.children || []) removeSubtree(cid);
+          bookmarkNodes.delete(nid);
+        };
+        const parent = bookmarkNodes.get(node.parentId);
+        if (parent) {
+          parent.children = parent.children.filter((cid) => cid !== node.id);
+        }
+        removeSubtree(node.id);
+        reply(socket, id, { ok: true, profileId: "Default", removedId: String(opts.id) });
+        break;
+      }
+      case "prefsList":
+        reply(socket, id, {
+          ok: true,
+          profileId: "Default",
+          prefs: Object.entries(allowlistedPrefs).map(([key, meta]) => ({
+            key,
+            ...meta,
+          })),
+        });
+        break;
+      case "prefsGet": {
+        const arg = params[0];
+        const keys =
+          arg == null
+            ? Object.keys(allowlistedPrefs)
+            : Array.isArray(arg)
+              ? arg
+              : [arg];
+        const values = {};
+        let badKey = null;
+        for (const k of keys) {
+          if (!(k in allowlistedPrefs)) {
+            badKey = k;
+            break;
+          }
+          values[k] = allowlistedPrefs[k].value;
+        }
+        if (badKey !== null) {
+          reply(socket, id, {
+            error: `Preference key is not in the agent allowlist: ${badKey}`,
+            error_code: "EGO_INVALID_ARGUMENT",
+          });
+        } else {
+          reply(socket, id, { ok: true, profileId: "Default", values });
+        }
+        break;
+      }
+      case "prefsSet": {
+        const updates = params[0] || {};
+        let bad = null;
+        for (const [k, v] of Object.entries(updates)) {
+          if (!(k in allowlistedPrefs)) {
+            bad = `Preference key is not in the agent allowlist: ${k}`;
+            break;
+          }
+          if (
+            k === "appearance.color_scheme" &&
+            !["system", "light", "dark"].includes(v)
+          ) {
+            bad = "appearance.color_scheme expects 'system', 'light', or 'dark'";
+            break;
+          }
+          if (k === "session.restore_on_startup" && ![1, 4, 5].includes(v)) {
+            bad = "session.restore_on_startup expects integer 1, 4, or 5";
+            break;
+          }
+        }
+        if (bad) {
+          reply(socket, id, { error: bad, error_code: "EGO_INVALID_ARGUMENT" });
+          break;
+        }
+        const values = {};
+        for (const [k, v] of Object.entries(updates)) {
+          allowlistedPrefs[k].value = v;
+          values[k] = v;
+        }
+        reply(socket, id, { ok: true, profileId: "Default", values });
         break;
       }
       default:

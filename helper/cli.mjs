@@ -31,6 +31,9 @@ const HELPER_VERSION = "0.1.0.8";
 const USAGE = `Usage:
   browseokay nodejs [--sdk-path <index.js>] [-e <script>] < script.js
   browseokay skill [--sdk-path <index.js>]
+  browseokay ntp <get|sites|config|wallpaper> [options]
+  browseokay bookmarks <list|add|update|move|remove> [options]
+  browseokay prefs <list|get|set> [options]
   browseokay import list
   browseokay import --browser <chrome|edge|brave|arc> [--profile <dir>]
   browseokay help
@@ -49,6 +52,12 @@ Commands:
   skill [--sdk-path <index.js>]
         Print the usage guide for this browser version. Resolution is the same
         as for nodejs, so the guide always matches the runtime.
+  ntp <get|sites|config|wallpaper> [options]
+        Inspect or organize New Tab Page shortcuts, folders, layout, and wallpaper.
+  bookmarks <list|add|update|move|remove> [options]
+        Inspect and organize browser bookmarks and bookmark folders.
+  prefs <list|get|set> [options]
+        Inspect or update allowlisted browser preferences safely.
   import list
         List installed Chrome/Edge/Brave/Arc profiles available for import.
   import --browser <browser> [--profile <dir>]
@@ -349,6 +358,45 @@ function rejectExtraPositionals(command, positionals) {
 }
 
 async function main() {
+  const rawArgv = process.argv.slice(2);
+  let leadingServerName;
+  let workspaceCmdIdx = -1;
+  try {
+    for (let i = 0; i < rawArgv.length; i += 1) {
+      const a = rawArgv[i];
+      if (a === "--server-name" || a === "--ego-server-name") {
+        if (i + 1 < rawArgv.length) {
+          leadingServerName = validateServerName(rawArgv[i + 1]);
+        }
+        i += 1;
+        continue;
+      }
+      if (a.startsWith("--server-name=") || a.startsWith("--ego-server-name=")) {
+        leadingServerName = validateServerName(a.slice(a.indexOf("=") + 1));
+        continue;
+      }
+      if (a.startsWith("-")) continue;
+      if (a === "ntp" || a === "bookmarks" || a === "prefs") {
+        workspaceCmdIdx = i;
+      }
+      break;
+    }
+  } catch (error) {
+    return usageError(error instanceof Error ? error.message : String(error));
+  }
+  if (workspaceCmdIdx >= 0) {
+    const { runWorkspaceCommand } = await import("./workspace-cli.mjs");
+    return runWorkspaceCommand(
+      rawArgv[workspaceCmdIdx],
+      rawArgv.slice(workspaceCmdIdx + 1),
+      {
+        defaultSocketPath,
+        readStdin,
+        serverName: leadingServerName,
+      },
+    );
+  }
+
   let opts;
   try {
     opts = parseArgs(process.argv);

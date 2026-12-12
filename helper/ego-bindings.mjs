@@ -276,6 +276,135 @@ export function installEgoBindings(client, options = {}) {
       return callWithAccountHint("getTotpCode", arguments);
     },
 
+    ntpGetState(options) {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `ntpGetState: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      return call("ntpGetState", arguments.length === 1 ? [options] : []);
+    },
+
+    ntpSaveState(patch, options) {
+      if (arguments.length < 1 || arguments.length > 2) {
+        throw invalidArgument(
+          `ntpSaveState: expected 1-2 arguments, got ${arguments.length}`,
+        );
+      }
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+        throw invalidArgument("ntpSaveState: expected patch object");
+      }
+      return call(
+        "ntpSaveState",
+        arguments.length === 2 ? [patch, options] : [patch],
+      );
+    },
+
+    bookmarksList(options) {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `bookmarksList: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      return call("bookmarksList", arguments.length === 1 ? [options] : []);
+    },
+
+    bookmarksAdd(entry, options) {
+      if (arguments.length < 1 || arguments.length > 2) {
+        throw invalidArgument(
+          `bookmarksAdd: expected 1-2 arguments, got ${arguments.length}`,
+        );
+      }
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        throw invalidArgument("bookmarksAdd: expected entry object");
+      }
+      return call(
+        "bookmarksAdd",
+        arguments.length === 2 ? [entry, options] : [entry],
+      );
+    },
+
+    bookmarksUpdate(patch, options) {
+      if (arguments.length < 1 || arguments.length > 2) {
+        throw invalidArgument(
+          `bookmarksUpdate: expected 1-2 arguments, got ${arguments.length}`,
+        );
+      }
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+        throw invalidArgument("bookmarksUpdate: expected patch object");
+      }
+      return call(
+        "bookmarksUpdate",
+        arguments.length === 2 ? [patch, options] : [patch],
+      );
+    },
+
+    bookmarksMove(spec, options) {
+      if (arguments.length < 1 || arguments.length > 2) {
+        throw invalidArgument(
+          `bookmarksMove: expected 1-2 arguments, got ${arguments.length}`,
+        );
+      }
+      if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+        throw invalidArgument("bookmarksMove: expected spec object");
+      }
+      return call(
+        "bookmarksMove",
+        arguments.length === 2 ? [spec, options] : [spec],
+      );
+    },
+
+    bookmarksRemove(spec, options) {
+      if (arguments.length < 1 || arguments.length > 2) {
+        throw invalidArgument(
+          `bookmarksRemove: expected 1-2 arguments, got ${arguments.length}`,
+        );
+      }
+      if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+        throw invalidArgument("bookmarksRemove: expected spec object");
+      }
+      return call(
+        "bookmarksRemove",
+        arguments.length === 2 ? [spec, options] : [spec],
+      );
+    },
+
+    prefsList(options) {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `prefsList: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      return call("prefsList", arguments.length === 1 ? [options] : []);
+    },
+
+    prefsGet(keys, options) {
+      if (arguments.length > 2) {
+        throw invalidArgument(
+          `prefsGet: expected 0-2 arguments, got ${arguments.length}`,
+        );
+      }
+      const p = [];
+      if (arguments.length >= 1) p.push(keys);
+      if (arguments.length === 2) p.push(options);
+      return call("prefsGet", p);
+    },
+
+    prefsSet(updates, options) {
+      if (arguments.length < 1 || arguments.length > 2) {
+        throw invalidArgument(
+          `prefsSet: expected 1-2 arguments, got ${arguments.length}`,
+        );
+      }
+      if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+        throw invalidArgument("prefsSet: expected key-value object");
+      }
+      return call(
+        "prefsSet",
+        arguments.length === 2 ? [updates, options] : [updates],
+      );
+    },
+
     sendCDPMessage(message) {
       requireArity("sendCDPMessage", arguments, 1);
       requireString("sendCDPMessage", message);

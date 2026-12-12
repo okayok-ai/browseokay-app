@@ -6,6 +6,7 @@
 
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
+#include "chrome/browser/browseokay/agent/workspace_commands.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/snapshot/snapshot_builder.h"
 #include "chrome/browser/browseokay/space/space_service.h"
@@ -271,6 +272,36 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     // Sync callers should use DispatchAsync; keep reject for safety.
     return RejectResult("snapshot requires async dispatch",
                         ego_errors::kSnapshotFailed);
+  }
+  if (name == "ntpGetState") {
+    return workspace::NtpGetState(params);
+  }
+  if (name == "ntpSaveState") {
+    return workspace::NtpSaveState(params);
+  }
+  if (name == "bookmarksList") {
+    return workspace::BookmarksList(params);
+  }
+  if (name == "bookmarksAdd") {
+    return workspace::BookmarksAdd(params);
+  }
+  if (name == "bookmarksUpdate") {
+    return workspace::BookmarksUpdate(params);
+  }
+  if (name == "bookmarksMove") {
+    return workspace::BookmarksMove(params);
+  }
+  if (name == "bookmarksRemove") {
+    return workspace::BookmarksRemove(params);
+  }
+  if (name == "prefsList") {
+    return workspace::PrefsList(params);
+  }
+  if (name == "prefsGet") {
+    return workspace::PrefsGet(params);
+  }
+  if (name == "prefsSet") {
+    return workspace::PrefsSet(params);
   }
   return NotImplemented(name);
 }
