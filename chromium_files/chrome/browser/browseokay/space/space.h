@@ -11,6 +11,7 @@
 #include "base/callback_list.h"
 #include "base/files/file_path.h"
 #include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
@@ -158,6 +159,10 @@ class Space {
   // True while the agent still owns the task (not finished, not user-created).
   bool IsAssignedToAgent() const;
 
+  // Keeps the active WebContents compositor/renderer awake when the Space
+  // window is natively hidden in the background during an agent task.
+  void UpdateAgentKeepAlive();
+
   // listTaskSpaces ownership: agent | agentDelegatedToUser | user.
   std::string ListedOwnership() const;
 
@@ -209,6 +214,8 @@ class Space {
   std::unique_ptr<SpaceTargetDiscovery> target_discovery_;
   // View is parented under BrowserView contents; not owned here.
   raw_ptr<SpaceOverlayView> overlay_ = nullptr;
+  base::WeakPtr<content::WebContents> keepalive_contents_;
+  base::ScopedClosureRunner agent_keepalive_capture_;
 
   // Must be last: invalidates every AgentConnection's WeakPtr before the
   // members above are torn down.

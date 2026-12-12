@@ -148,17 +148,6 @@ function createIcon(symbolId: string): SVGSVGElement {
   return svg;
 }
 
-function syncWindowAspect(): void {
-  const vw = Math.max(320, window.innerWidth);
-  const vh = Math.max(240, window.innerHeight);
-  const clamped = Math.min(1.85, Math.max(1.3, vw / vh));
-  document.documentElement.style.setProperty(
-      '--win-aspect', clamped.toFixed(4));
-}
-
-syncWindowAspect();
-window.addEventListener('resize', syncWindowAspect);
-
 // Uniform iOS-style app-open zoom directly from a Space card's rect to full
 // screen — zero flash and smooth scaling even on short/wide windows.
 function zoomCardAndRun(

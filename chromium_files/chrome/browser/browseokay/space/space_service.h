@@ -381,6 +381,13 @@ class SpaceService {
   bool HasVisibleStageSpaceForProfile(
       const std::string& profile_id,
       BrowserWindowInterface* exclude_browser = nullptr) const;
+  // Single source of truth reconciler for staged OS window visibility per
+  // profile: ensures at most/least one non-detached open Space is visible on
+  // stage and natively hides all others via ui::BaseWindow::Hide().
+  void SyncStageForProfile(const std::string& profile_id,
+                           int preferred_space_id = 0,
+                           bool activate_active = true,
+                           int keep_prewarmed_space_id = 0);
   void AdoptOpenBrowsersForProfile(const std::string& profile_id);
   gfx::Rect StageBoundsForProfile(const std::string& profile_id) const;
   void SetStageBoundsForProfile(const std::string& profile_id,
@@ -415,6 +422,7 @@ class SpaceService {
   int prepared_new_space_id_ = 0;
   bool commit_new_space_pending_ = false;
   base::WeakPtr<BrowserWindowInterface> prepared_new_space_from_;
+  std::map<std::string, int> active_stage_space_id_by_profile_;
   std::map<std::string, gfx::Rect> active_stage_bounds_by_profile_;
   std::vector<int> space_order_;
   std::vector<ClosedSpaceSnapshot> last_closed_spaces_;

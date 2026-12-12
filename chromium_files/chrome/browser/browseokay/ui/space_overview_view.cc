@@ -26,7 +26,6 @@
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
-#include "chrome/browser/browseokay/ui/space_window_mac.h"
 #include "chrome/browser/browseokay/ui/task_status_ring_view.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/browser_process.h"
@@ -306,7 +305,7 @@ class GlobalSpacesButton : public views::Button {
   void SyncState() {
     const bool on_stage =
         !browser_ || !browser_->GetWindow() ||
-        IsSpaceWindowActiveOnStage(browser_->GetWindow()->GetNativeWindow());
+        browser_->GetWindow()->IsVisible();
     const int active_tasks =
         (browser_ && browser_->GetProfile())
             ? SpaceService::GetInstance()->ActiveAgentTaskCountForProfile(

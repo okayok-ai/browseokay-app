@@ -50,6 +50,8 @@ Space::Space(int id,
 }
 
 Space::~Space() {
+  agent_keepalive_capture_.RunAndReset();
+  keepalive_contents_.reset();
   if (target_discovery_) {
     target_discovery_->Detach();
     target_discovery_.reset();
@@ -119,6 +121,7 @@ void Space::AttachBrowser(BrowserWindowInterface* browser) {
   if (target_discovery_) {
     target_discovery_->Rebind();
   }
+  UpdateAgentKeepAlive();
 }
 
 bool Space::IsAssignedToAgent() const {
@@ -151,6 +154,7 @@ void Space::SetCachedThumbnail(std::string data_url) {
 
 void Space::SetOwnership(std::string ownership) {
   ownership_ = std::move(ownership);
+  UpdateAgentKeepAlive();
   NotifyOverlay();
 }
 
@@ -170,11 +174,13 @@ void Space::SetUserInControl(bool in_control, std::string reason) {
       task_status_ = TaskStatus::kRunning;
     }
   }
+  UpdateAgentKeepAlive();
   NotifyOverlay();
 }
 
 void Space::SetTaskStatus(TaskStatus status) {
   task_status_ = status;
+  UpdateAgentKeepAlive();
   NotifyOverlay();
 }
 
@@ -327,10 +333,28 @@ void Space::CaptureThumbnail(
       base::BindPostTask(content::GetUIThreadTaskRunner({}), std::move(finish)));
 }
 
+void Space::UpdateAgentKeepAlive() {
+  content::WebContents* target =
+      IsAssignedToAgent() ? ActiveWebContents() : nullptr;
+  if (target == keepalive_contents_.get()) {
+    return;
+  }
+  agent_keepalive_capture_.RunAndReset();
+  keepalive_contents_.reset();
+  if (target) {
+    agent_keepalive_capture_ = target->IncrementCapturerCount(
+        gfx::Size(), /*stay_hidden=*/false, /*stay_awake=*/true,
+        /*is_activity=*/true);
+    keepalive_contents_ = target->GetWeakPtr();
+  }
+}
+
 void Space::OnBrowserDidClose(BrowserWindowInterface* browser) {
   if (browser != browser_) {
     return;
   }
+  agent_keepalive_capture_.RunAndReset();
+  keepalive_contents_.reset();
   if (target_discovery_) {
     target_discovery_->Detach();
   }

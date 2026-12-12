@@ -99,9 +99,9 @@ void RemoveKeyMonitorIfIdle() {
 
 }  // namespace
 
-void PrepareSpaceWindowBehind(gfx::NativeWindow target,
-                              gfx::NativeWindow front,
-                              const gfx::Rect& stage_bounds) {
+void OrderSpaceWindowBehind(gfx::NativeWindow target,
+                            gfx::NativeWindow front,
+                            const gfx::Rect& stage_bounds) {
   NSWindow* target_ns = ToNSWindow(target);
   if (!target_ns) {
     return;
@@ -124,89 +124,11 @@ void PrepareSpaceWindowBehind(gfx::NativeWindow target,
       [target_ns setFrame:[front_ns frame] display:YES];
     }
   }
-  [target_ns setExcludedFromWindowsMenu:NO];
-  [target_ns setIgnoresMouseEvents:NO];
-  [target_ns setAlphaValue:1.0];
   if (front_ns) {
     [target_ns orderWindow:NSWindowBelow relativeTo:[front_ns windowNumber]];
   } else {
     [target_ns orderFront:nil];
   }
-}
-
-void PromoteSpaceWindowAtomic(gfx::NativeWindow target,
-                              gfx::NativeWindow old_front) {
-  NSWindow* target_ns = ToNSWindow(target);
-  NSWindow* old_ns = ToNSWindow(old_front);
-  if (target_ns) {
-    if ([target_ns isMiniaturized]) {
-      [target_ns deminiaturize:nil];
-    }
-    const bool target_fullscreen =
-        ([target_ns styleMask] & NSWindowStyleMaskFullScreen) != 0;
-    const bool old_fullscreen =
-        old_ns && (([old_ns styleMask] & NSWindowStyleMaskFullScreen) != 0);
-    if (old_ns && old_ns != target_ns && !target_fullscreen &&
-        !old_fullscreen) {
-      [target_ns setFrame:[old_ns frame] display:NO];
-    }
-    [target_ns setExcludedFromWindowsMenu:NO];
-    [target_ns setIgnoresMouseEvents:NO];
-    [target_ns setAlphaValue:1.0];
-    [target_ns makeKeyAndOrderFront:nil];
-  }
-  if (old_ns && old_ns != target_ns) {
-    const bool old_fullscreen =
-        ([old_ns styleMask] & NSWindowStyleMaskFullScreen) != 0;
-    if (!old_fullscreen) {
-      [old_ns setAlphaValue:0.0];
-      [old_ns setIgnoresMouseEvents:YES];
-      [old_ns setExcludedFromWindowsMenu:YES];
-      if (target_ns) {
-        [old_ns orderWindow:NSWindowBelow relativeTo:[target_ns windowNumber]];
-      }
-    }
-  }
-}
-
-void RestoreParkedSpaceWindow(gfx::NativeWindow window,
-                              const gfx::Rect& stage_bounds) {
-  NSWindow* ns = ToNSWindow(window);
-  if (!ns) {
-    return;
-  }
-  if ([ns isMiniaturized]) {
-    [ns deminiaturize:nil];
-  }
-  if (!stage_bounds.IsEmpty() &&
-      (([ns styleMask] & NSWindowStyleMaskFullScreen) == 0)) {
-    [ns setFrame:gfx::ScreenRectToNSRect(stage_bounds) display:YES];
-  }
-  [ns setExcludedFromWindowsMenu:NO];
-  [ns setIgnoresMouseEvents:NO];
-  [ns setAlphaValue:1.0];
-  [ns makeKeyAndOrderFront:nil];
-}
-
-void ParkSpaceWindow(gfx::NativeWindow window) {
-  NSWindow* ns = ToNSWindow(window);
-  if (!ns) {
-    return;
-  }
-  if (([ns styleMask] & NSWindowStyleMaskFullScreen) != 0) {
-    return;
-  }
-  [ns setAlphaValue:0.0];
-  [ns setIgnoresMouseEvents:YES];
-  [ns setExcludedFromWindowsMenu:YES];
-}
-
-bool IsSpaceWindowActiveOnStage(gfx::NativeWindow window) {
-  NSWindow* ns = ToNSWindow(window);
-  if (!ns) {
-    return false;
-  }
-  return [ns isVisible] && [ns alphaValue] > 0.05;
 }
 
 void SetAgentKeyboardLockForWindow(gfx::NativeWindow window,
