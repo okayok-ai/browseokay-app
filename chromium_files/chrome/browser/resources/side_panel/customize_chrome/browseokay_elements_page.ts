@@ -1,10 +1,8 @@
 // Copyright 2026 Okayok AI
 
 import 'chrome://customize-chrome-side-panel.top-chrome/shared/sp_heading.js';
-import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import '/strings.m.js';
 
-import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getHtml} from './browseokay_elements_page.html.js';
@@ -88,54 +86,49 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     this.savePatch_({searchEngine: id});
   }
 
-  protected onShowHeaderChange_(e: Event) {
-    const checked = (e.target as CrToggleElement).checked;
+  protected onShowHeaderClick_() {
+    const next = !this.config.showHeader;
     // Keep the legacy headerMode in sync for older clients reading it.
     this.savePatch_({
-      showHeader: checked,
-      headerMode: checked ? 'clock' : 'hidden',
+      showHeader: next,
+      headerMode: next ? 'clock' : 'hidden',
     });
   }
 
-  protected onShowCornerButtonChange_(e: Event) {
-    this.savePatch_({showCornerButton: (e.target as CrToggleElement).checked});
+  protected onShowCornerButtonClick_() {
+    this.savePatch_({showCornerButton: !this.config.showCornerButton});
   }
 
-  protected onDesktopZoomInput_(e: Event) {
-    this.savePatch_(
-        {desktopZoom: Number((e.target as HTMLInputElement).value)});
+  protected onShowRandomFabClick_() {
+    this.savePatch_({showRandomFab: !this.config.showRandomFab});
   }
 
-  protected onShowRandomFabChange_(e: Event) {
-    this.savePatch_({showRandomFab: (e.target as CrToggleElement).checked});
+  protected onShowPageArrowsClick_() {
+    this.savePatch_({showPageArrows: !this.config.showPageArrows});
   }
 
-  protected onShowPageArrowsChange_(e: Event) {
-    this.savePatch_({showPageArrows: (e.target as CrToggleElement).checked});
+  protected onHideShortcutsClick_() {
+    this.savePatch_({showShortcuts: !this.config.showShortcuts});
   }
 
-  protected onHideShortcutsChange_(e: Event) {
-    this.savePatch_({showShortcuts: !(e.target as CrToggleElement).checked});
-  }
-
-  protected onShowCardsChange_(e: Event) {
-    const checked = (e.target as CrToggleElement).checked;
-    this.savePatch_({showCards: checked});
+  protected onShowCardsClick_() {
+    const next = !this.config.showCards;
+    this.savePatch_({showCards: next});
     if (this.modulesEnabled) {
-      browserProxyFactory.getInstance().handler.setModulesVisible(checked);
+      browserProxyFactory.getInstance().handler.setModulesVisible(next);
     }
   }
 
-  protected onHideSearchboxChange_(e: Event) {
-    this.savePatch_({showSearchbox: !(e.target as CrToggleElement).checked});
+  protected onHideSearchboxClick_() {
+    this.savePatch_({showSearchbox: !this.config.showSearchbox});
   }
 
-  protected onKeepSearchTextChange_(e: Event) {
-    this.savePatch_({keepSearchText: (e.target as CrToggleElement).checked});
+  protected onKeepSearchTextClick_() {
+    this.savePatch_({keepSearchText: !this.config.keepSearchText});
   }
 
-  protected onHideSearchButtonsChange_(e: Event) {
-    this.savePatch_({hideSearchButtons: (e.target as CrToggleElement).checked});
+  protected onHideSearchButtonsClick_() {
+    this.savePatch_({hideSearchButtons: !this.config.hideSearchButtons});
   }
 
   protected onSearchSizeInput_(e: Event) {

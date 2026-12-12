@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/side_panel/side_panel.cc b/chrome/browser/ui/views/side_panel/side_panel.cc
-index 47c0674daf815..e8be5c76c0188 100644
+index 47c0674daf815..a4640661cb618 100644
 --- a/chrome/browser/ui/views/side_panel/side_panel.cc
 +++ b/chrome/browser/ui/views/side_panel/side_panel.cc
 @@ -16,6 +16,7 @@
@@ -18,15 +18,142 @@ index 47c0674daf815..e8be5c76c0188 100644
  #include "ui/gfx/color_palette.h"
  #include "ui/gfx/geometry/dip_util.h"
  #include "ui/gfx/geometry/insets_conversions.h"
-@@ -438,6 +440,7 @@ void SidePanel::AddHeaderView(std::unique_ptr<views::View> view) {
+@@ -73,25 +75,19 @@ namespace {
+ constexpr BrowserAnimationGroup kAnimationGroup =
+     SidePanelAnimations::kSidePanel;
+ 
+-// This thickness includes the solid-color background and the inner round-rect
+-// border-color stroke. It does not include the outer-color separator.
+-int GetBorderThickness() {
+-  return 8 + views::Separator::kThickness;
+-}
+-
+-// This is how many units of the toolbar are essentially expected to be
+-// background.
+-constexpr int kOverlapFromToolbar = 4;
++// Browseokay: twin-card geometry matching MultiContentsView's Island card
++// (4px top inset, 6px outer margins, 10px radius). The inner edge uses 2px so
++// the gutter between left and right cards is 6 + 2 = 8px and the 1px card
++// outline never clips on any side.
++constexpr int kCardTopInset = 4;
++constexpr int kCardOuterInset = 6;
++constexpr int kCardInnerInset = 2;
++constexpr float kCardCornerRadius = 10.f;
+ 
+-// We want the border to visually look like GetBorderThickness() units on all
+-// sides except the top. On the top side, background is drawn on top of the
+-// top-content separator and some units of background inside the toolbar (or
+-// bookmarks bar) itself. Subtract both of those to not get visually-excessive
+-// padding.
+-gfx::Insets GetBorderInsets() {
+-  int border_thickness = GetBorderThickness();
+-  return gfx::Insets::TLBR(-kOverlapFromToolbar, border_thickness,
+-                           border_thickness, border_thickness);
++gfx::Insets GetBorderInsets(bool is_right_aligned) {
++  return gfx::Insets::TLBR(
++      kCardTopInset, is_right_aligned ? kCardInnerInset : kCardOuterInset,
++      kCardOuterInset, is_right_aligned ? kCardOuterInset : kCardInnerInset);
+ }
+ 
+ SidePanel::HorizontalAlignment GetHorizontalAlignment(
+@@ -221,10 +217,14 @@ class ContentParentView : public views::View, public views::ViewObserver {
+   }
+ 
+   gfx::RoundedCornersF GetRoundedCorners() {
+-    return GetLayoutProvider() ? gfx::RoundedCornersF(
+-                                     GetLayoutProvider()->GetCornerRadiusMetric(
+-                                         kSidePanelContentRadius))
+-                               : gfx::RoundedCornersF();
++    // Match MultiContentsView's 10px Island corner radius. When SidePanel
++    // paints a unified header + content card, only round the bottom corners
++    // of the content WebView so it meets the header divider cleanly.
++    if (parent() && parent()->GetInsets().top() > kCardTopInset) {
++      return gfx::RoundedCornersF(0.f, 0.f, kCardCornerRadius,
++                                  kCardCornerRadius);
++    }
++    return gfx::RoundedCornersF(kCardCornerRadius);
+   }
+ 
+   const raw_ptr<BrowserView> browser_view_;
+@@ -323,6 +323,7 @@ SidePanel::SidePanel(BrowserView* browser_view) : browser_view_(browser_view) {
+ 
+   SetVisible(false);
+   SetLayoutManager(std::make_unique<views::FillLayout>());
++  SetBorder(views::CreateEmptyBorder(GetBorderInsets(IsRightAligned())));
+ 
+   // Set the panel width from the preference or use the minimum size as the
+   // default.
+@@ -373,13 +374,14 @@ void SidePanel::UpdateWidthOnEntryChanged() {
+     SetPanelWidth(width_from_pref.value());
+   } else {
+     SetPanelWidth(side_panel_ui->GetCurrentEntryDefaultContentWidth() +
+-                  GetBorderInsets().width());
++                  GetBorderInsets(IsRightAligned()).width());
+   }
+ }
+ 
+ void SidePanel::OverrideContentsWidth(int width) {
+   if (CanOverrideWidth()) {
+-    SetPanelWidth(ClampPanelWidth(width + GetBorderInsets().width()));
++    SetPanelWidth(
++        ClampPanelWidth(width + GetBorderInsets(IsRightAligned()).width()));
+   }
+ }
+ 
+@@ -395,9 +397,9 @@ bool SidePanel::IsRightAligned() const {
+ 
+ gfx::Size SidePanel::GetMinimumSize() const {
+   const int min_height = 0;
+-  return gfx::Size(
+-      SidePanelEntry::kSidePanelDefaultContentWidth + GetBorderInsets().width(),
+-      min_height);
++  return gfx::Size(SidePanelEntry::kSidePanelDefaultContentWidth +
++                       GetBorderInsets(IsRightAligned()).width(),
++                   min_height);
+ }
+ 
+ bool SidePanel::IsClosing() {
+@@ -438,28 +440,31 @@ void SidePanel::AddHeaderView(std::unique_ptr<views::View> view) {
    AddChildView(std::move(view));
    header_view_->InsertAfterInFocusList(resize_area_);
    header_view_->DeprecatedLayoutImmediately();
+-  // Update the border so that the insets include space for the header to be
+-  // placed on top of the border area.
+-  int top_inset = header_view_->height() - GetBorderInsets().top();
+-  SetBorder(views::CreateEmptyBorder(GetBorderInsets() +
+-                                     gfx::Insets::TLBR(top_inset, 0, 0, 0)));
 +  SchedulePaint();
-   // Update the border so that the insets include space for the header to be
-   // placed on top of the border area.
-   int top_inset = header_view_->height() - GetBorderInsets().top();
-@@ -469,6 +472,50 @@ void SidePanel::OnBoundsChanged(const gfx::Rect& previous_bounds) {
++  // Update the border so that the insets include space for the header inside
++  // the top of the rounded card (below kCardTopInset so top corners never clip).
++  SetBorder(views::CreateEmptyBorder(
++      GetBorderInsets(IsRightAligned()) +
++      gfx::Insets::TLBR(header_view_->height(), 0, 0, 0)));
+ }
+ 
+ void SidePanel::RemoveHeaderView() {
+-  SetBorder(views::CreateEmptyBorder(GetBorderInsets().set_top(0)));
++  SetBorder(views::CreateEmptyBorder(GetBorderInsets(IsRightAligned())));
+   if (header_view_) {
+     auto header_view = RemoveChildViewT(header_view_);
+     header_view_ = nullptr;
+   }
++  SchedulePaint();
+ }
+ 
+ gfx::Size SidePanel::GetContentSizeUpperBound() const {
+   const int side_panel_width = width() > 0 ? width() : GetMinimumSize().width();
+   const int side_panel_height =
+       height() > 0 ? height() : browser_view_->height();
++  const gfx::Insets insets = GetBorderInsets(IsRightAligned());
+ 
+-  return gfx::Size(std::max(0, side_panel_width - GetBorderInsets().width()),
+-                   std::max(0, side_panel_height - GetBorderInsets().height()));
++  return gfx::Size(std::max(0, side_panel_width - insets.width()),
++                   std::max(0, side_panel_height - insets.height()));
+ }
+ 
+ void SidePanel::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+@@ -469,6 +474,49 @@ void SidePanel::OnBoundsChanged(const gfx::Rect& previous_bounds) {
    }
  }
  
@@ -44,16 +171,15 @@ index 47c0674daf815..e8be5c76c0188 100644
 +  if (card.IsEmpty()) {
 +    return;
 +  }
-+  const float radius =
-+      GetLayoutProvider()
-+          ? GetLayoutProvider()->GetCornerRadiusMetric(kSidePanelContentRadius)
-+          : 0.f;
++  const float radius = kCardCornerRadius;
 +  const gfx::RectF card_f(card);
++
 +  {
 +    gfx::ScopedCanvas scoped(canvas);
 +    canvas->ClipPath(SkPath::RRect(gfx::RectFToSkRect(card_f), radius, radius),
 +                     /*do_anti_alias=*/true);
-+    ThemedBackground::PaintBackground(canvas, this, browser_view_);
++    canvas->DrawColor(
++        GetColorProvider()->GetColor(kColorSidePanelCardBackground));
 +  }
 +  const SkColor stroke =
 +      GetColorProvider()->GetColor(kColorSidePanelContentAreaSeparator);
@@ -62,18 +188,43 @@ index 47c0674daf815..e8be5c76c0188 100644
 +  flags.setStyle(cc::PaintFlags::kStroke_Style);
 +  flags.setStrokeWidth(1.f);
 +  flags.setColor(stroke);
-+  // The content WebView paints over the card interior, so the outline sits in
-+  // the 1px ring just outside it (inside the panel's border margin).
++  // The 1px ring sits cleanly inside SidePanel's margins (5px top, 6px outer,
++  // 2px inner) so all 4 rounded corners and top edge are never clipped.
 +  gfx::RectF stroke_rect = card_f;
 +  stroke_rect.Outset(0.5f);
 +  canvas->DrawRoundRect(stroke_rect, radius + 0.5f, flags);
 +  if (header_view_ && header_view_->GetVisible()) {
 +    const float y = header_view_->bounds().bottom() - 0.5f;
-+    canvas->DrawLine(gfx::PointF(card_f.x() + 1.f, y),
-+                     gfx::PointF(card_f.right() - 1.f, y), flags);
++    canvas->DrawLine(gfx::PointF(card_f.x(), y),
++                     gfx::PointF(card_f.right(), y), flags);
 +  }
 +}
 +
  double SidePanel::GetAnimationValue() const {
    return GetAnimationValueFor(SidePanelAnimations::kPanelWidth);
  }
+@@ -563,7 +611,8 @@ void SidePanel::RecordMetricsIfResized() {
+       return;
+     }
+ 
+-    int side_panel_contents_width = width() - GetBorderInsets().width();
++    int side_panel_contents_width =
++        width() - GetBorderInsets(IsRightAligned()).width();
+     int browser_window_width = browser_view_->width();
+     SidePanelMetrics::RecordSidePanelResizeMetrics(
+         id.value(), side_panel_contents_width, browser_window_width);
+@@ -777,6 +826,14 @@ void SidePanel::UpdateHorizontalAlignment(
+   horizontal_alignment_ =
+       GetHorizontalAlignment(browser_view_->GetProfile()->GetPrefs(), entry_id);
+ 
++  if (header_view_) {
++    SetBorder(views::CreateEmptyBorder(
++        GetBorderInsets(IsRightAligned()) +
++        gfx::Insets::TLBR(header_view_->height(), 0, 0, 0)));
++  } else {
++    SetBorder(views::CreateEmptyBorder(GetBorderInsets(IsRightAligned())));
++  }
++
+   InvalidateLayout();
+ }
+ 

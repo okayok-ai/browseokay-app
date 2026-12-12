@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
-index 81b09635dd88f..b0c823123843a 100644
+index 81b09635dd88f..c793f0e62e8d3 100644
 --- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
 +++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
 @@ -47,6 +47,7 @@
@@ -18,7 +18,7 @@ index 81b09635dd88f..b0c823123843a 100644
  
    webui::SetupWebUIDataSource(source, kNewTabPageResources,
                                IDR_NEW_TAB_PAGE_NEW_TAB_PAGE_HTML);
-@@ -125,6 +127,12 @@ content::WebUIDataSource* CreateAndAddNewTabPageUiHtmlSource(
+@@ -125,6 +127,16 @@ content::WebUIDataSource* CreateAndAddNewTabPageUiHtmlSource(
        network::mojom::CSPDirectiveName::TrustedTypes,
        base::StrCat(
            {webui::kDefaultTrustedTypesPolicies, " composebox-input;"}));
@@ -28,10 +28,14 @@ index 81b09635dd88f..b0c823123843a 100644
 +      "chrome://favicon2 chrome://app-icon chrome://extension-icon "
 +      "chrome://fileicon https://models.okayok.ai https://cdn.pixabay.com "
 +      "https://pixabay.com blob: data: 'self';");
++
++#if !BUILDFLAG(IS_ANDROID)
++  InstallBrowseokayIconRequestFilter(profile, source);
++#endif
  
    return source;
  }
-@@ -151,6 +159,9 @@ NewTabPageUI::NewTabPageUI(content::WebUI* web_ui)
+@@ -151,6 +163,9 @@ NewTabPageUI::NewTabPageUI(content::WebUI* web_ui)
    CreateAndAddNewTabPageUiHtmlSource(profile_,
                                       handlers_->session_allows_drag_and_drop());
    ntp::AddDataSources(profile_);

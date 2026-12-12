@@ -7,12 +7,14 @@ import type {BrowseokaySiteEditorPageElement} from './browseokay_site_editor_pag
 
 export function getHtml(this: BrowseokaySiteEditorPageElement) {
   return html`<!--_html_template_start_-->
-<section class="bo-card">
-  <sp-heading class="bo-card-head"
-      @back-button-click="${this.onHeadingBackButtonClick_}"
+<div class="bo-header">
+  <sp-heading @back-button-click="${this.onHeadingBackButtonClick_}"
       back-button-aria-label="$i18n{backButton}">
     <h2 slot="heading">${this.isEditingExisting_() ? '编辑图标' : '添加图标'}</h2>
   </sp-heading>
+</div>
+
+<div class="bo-scroll">
 
   <form @submit="${this.onFormSubmit_}">
     <div class="edit-field">
@@ -38,6 +40,59 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
     <div class="edit-label">选择图标</div>
     <div class="choice-grid">
       <button type="button"
+          class="choice-btn ${this.iconMode_ === 'default' ? 'active' : ''}"
+          data-mode="default" @click="${this.onModeClick_}">
+        <div class="choice-box" style="${this.getPreviewSimpleBoxStyle_()}">
+          ${this.getPreviewPreset_() ? html`
+            <div class="choice-svg">${this.getPreviewPreset_()!.renderSvg()}</div>
+          ` : html`
+            ${this.getPreviewSimpleSvgUrl_() ? html`
+              <img class="choice-favicon" src="${this.getPreviewSimpleSvgUrl_()}"
+                  @error="${this.onSimpleError_}">
+            ` : html`
+              <span>${this.getGlyphText_().slice(0, 1).toUpperCase()}</span>
+            `}
+          `}
+        </div>
+        <span>Simple 图标</span>
+      </button>
+
+      <button type="button"
+          class="choice-btn ${this.iconMode_ === 'lobe' ? 'active' : ''}"
+          data-mode="lobe" @click="${this.onModeClick_}">
+        <div class="choice-box" style="${this.getPreviewLobeBoxStyle_()}">
+          ${this.getPreviewLobeSvgUrl_() ? html`
+            <img class="choice-lobe-img" src="${this.getPreviewLobeSvgUrl_()}"
+                @error="${this.onLobeError_}">
+          ` : html`
+            <span>${this.getGlyphText_().slice(0, 1).toUpperCase()}</span>
+          `}
+        </div>
+        <span>Lobe 图标</span>
+      </button>
+
+      <button type="button"
+          class="choice-btn ${this.iconMode_ === 'favicon' ? 'active' : ''}"
+          data-mode="favicon" @click="${this.onModeClick_}">
+        <div class="choice-box" style="${this.getPreviewSiteFaviconBoxStyle_()}">
+          ${this.getPreviewSiteFaviconUrl_() ? html`
+            <img class="choice-favicon" src="${this.getPreviewSiteFaviconUrl_()}"
+                @error="${this.onFaviconError_}">
+          ` : html`
+            <span>${this.getGlyphText_().slice(0, 1).toUpperCase()}</span>
+          `}
+        </div>
+        <span>网站 Logo</span>
+      </button>
+
+      <button type="button"
+          class="choice-btn ${this.iconMode_ === 'mono' ? 'active' : ''}"
+          data-mode="mono" @click="${this.onModeClick_}">
+        <div class="choice-box mono-box">${this.getGlyphText_().slice(0, 1).toUpperCase()}</div>
+        <span>极简徽标</span>
+      </button>
+
+      <button type="button"
           class="choice-btn ${this.iconMode_ === 'solid' ? 'active' : ''}"
           data-mode="solid" @click="${this.onModeClick_}">
         <div class="choice-box"
@@ -45,32 +100,6 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
           ${this.getGlyphText_()}
         </div>
         <span>纯色图标</span>
-      </button>
-
-      <button type="button"
-          class="choice-btn ${this.iconMode_ === 'default' ? 'active' : ''}"
-          data-mode="default" @click="${this.onModeClick_}">
-        <div class="choice-box"
-            style="background:${this.getPreviewPreset_() ? this.getPreviewPreset_()!.bg : '#3f3f46'};color:${this.getPreviewPreset_() ? this.getPreviewPreset_()!.fg : '#fff'};">
-          ${this.getPreviewPreset_() ? html`
-            <div class="choice-svg">${this.getPreviewPreset_()!.renderSvg()}</div>
-          ` : html`
-            ${this.getPreviewFavicon_() && !this.faviconFailed_ ? html`
-              <img class="choice-favicon" src="${this.getPreviewFavicon_()}"
-                  @error="${this.onFaviconError_}">
-            ` : html`
-              <span>${this.getGlyphText_().slice(0, 1)}</span>
-            `}
-          `}
-        </div>
-        <span>默认图标</span>
-      </button>
-
-      <button type="button"
-          class="choice-btn ${this.iconMode_ === 'mono' ? 'active' : ''}"
-          data-mode="mono" @click="${this.onModeClick_}">
-        <div class="choice-box mono-box">${this.getGlyphText_().slice(0, 1)}</div>
-        <span>极简徽章</span>
       </button>
 
       <button type="button"
@@ -152,7 +181,12 @@ ${!this.isEditingExisting_() && this.getRecommendedSites_().length > 0 ? html`
             @click="${this.onRecommendedClick_}">
           <span class="rec-site-icon"
               style="${this.getRecommendedBadgeStyle_(item)}">
-            ${this.renderRecommendedPresetSvg_(item) || item.title.slice(0, 1)}
+            ${this.renderRecommendedPresetSvg_(item) ? html`
+              ${this.renderRecommendedPresetSvg_(item)}
+            ` : html`
+              <img class="rec-site-favicon"
+                  src="${this.getRecommendedFavicon_(item)}" alt="">
+            `}
           </span>
           <span class="rec-site-title">${item.title}</span>
           <span class="rec-site-plus">+</span>
@@ -160,6 +194,6 @@ ${!this.isEditingExisting_() && this.getRecommendedSites_().length > 0 ? html`
       `)}
     </div>
 ` : ''}
-</section>
+</div>
 <!--_html_template_end_-->`;
 }

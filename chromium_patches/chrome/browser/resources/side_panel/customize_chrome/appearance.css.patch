@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/appearance.css b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
-index 96530ba24075a..00df412214d67 100644
+index 96530ba24075a..595bebc4ecf0e 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/appearance.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/appearance.css
 @@ -12,18 +12,16 @@
@@ -25,32 +25,53 @@ index 96530ba24075a..00df412214d67 100644
  }
  
  #thirdPartyManageLinkButton {
-@@ -185,3 +183,42 @@ cr-theme-color-picker {
+@@ -185,3 +183,75 @@ cr-theme-color-picker {
      margin-top: 16px;
    }
  }
 +
-+/* Browseokay: align the upstream appearance page with the shadcn-style
-+ * panel (1px hairlines, high-contrast switch, theme-following accents). */
++/* Browseokay: authentic shadcn/ui Zinc tokens for upstream appearance page,
++ * synchronized with html[data-bo-dark]. Zero Material Blue accents. */
 +:host {
-+  --bo-fg: var(--color-sys-on-surface, var(--cr-primary-text-color));
-+  --bo-muted-fg: var(--color-sys-on-surface-subtle,
-+      var(--cr-secondary-text-color));
-+  --bo-border: color-mix(
-+      in srgb, var(--color-sys-outline, var(--bo-muted-fg)) 30%, transparent);
-+  --bo-primary: var(--color-sys-primary, var(--bo-fg));
-+  --bo-primary-fg: var(--color-sys-on-primary,
-+      var(--color-side-panel-card-background));
-+  --cr-toggle-checked-bar-color: var(--bo-primary);
-+  --cr-toggle-checked-button-color: var(--bo-primary-fg);
-+  --cr-toggle-unchecked-bar-color: color-mix(
-+      in srgb, var(--bo-fg) 18%, transparent);
-+  --cr-toggle-unchecked-button-color: #fff;
++  --bo-bg: #fff;
++  --bo-muted: #f4f4f5;
++  --bo-muted-hover: #e4e4e7;
++  --bo-border: #e4e4e7;
++  --bo-fg: #09090b;
++  --bo-muted-fg: #71717a;
++  --bo-primary: #18181b;
++  --bo-primary-fg: #fafafa;
++  --color-segmented-button-border: var(--bo-border);
++  --color-segmented-button-checked: var(--bo-primary);
++  --color-segmented-button-foreground-checked: var(--bo-primary-fg);
++  --color-segmented-button-foreground-unchecked: var(--bo-muted-fg);
++  --color-segmented-button-hover: var(--bo-muted);
++  --color-toggle-button-track-on: var(--bo-primary);
++  --color-toggle-button-thumb-on: var(--bo-primary-fg);
++  --color-toggle-button-track-off: var(--bo-muted-hover);
++  --color-toggle-button-thumb-off: #fff;
++  --cr-primary-text-color: var(--bo-fg);
++  --cr-secondary-text-color: var(--bo-muted-fg);
++  --cr-toggle-checked-ripple-color: transparent;
++  --cr-toggle-unchecked-ripple-color: transparent;
 +  color: var(--bo-fg);
++}
++
++:host-context([data-bo-dark]) {
++  --bo-bg: #09090b;
++  --bo-muted: #18181b;
++  --bo-muted-hover: #27272a;
++  --bo-border: #27272a;
++  --bo-fg: #fafafa;
++  --bo-muted-fg: #a1a1aa;
++  --bo-primary: #fafafa;
++  --bo-primary-fg: #18181b;
 +}
 +
 +:host .sp-hr {
 +  background: var(--bo-border);
++  border: none;
++  height: 1px;
 +}
 +
 +:host customize-color-scheme-mode {
@@ -58,13 +79,25 @@ index 96530ba24075a..00df412214d67 100644
 +}
 +
 +:host #followThemeToggle {
-+  font-size: 12.5px;
++  box-sizing: border-box;
++  font-size: 13px;
 +  font-weight: 500;
++  line-height: 1.35;
 +  margin: 4px 0;
++  min-height: 44px;
++  padding: 8px var(--sp-card-inline-padding);
 +}
 +
 +:host #setClassicChromeButton {
++  --cr-button-background-color: var(--bo-bg);
++  --cr-button-border-color: var(--bo-border);
++  --cr-button-hover-background-color: var(--bo-muted);
++  --cr-button-text-color: var(--bo-fg);
 +  border: 1px solid var(--bo-border);
 +  border-radius: 8px;
 +  box-shadow: none;
++  font-size: 13px;
++  font-weight: 500;
++  height: 36px;
++  min-height: 36px;
 +}

@@ -6,18 +6,23 @@ import type {BrowseokayElementsPageElement} from './browseokay_elements_page.js'
 
 export function getHtml(this: BrowseokayElementsPageElement) {
   return html`<!--_html_template_start_-->
-<section class="bo-card">
-  <sp-heading class="bo-card-head"
-      @back-button-click="${this.onHeadingBackButtonClick_}"
+<div class="bo-header">
+  <sp-heading @back-button-click="${this.onHeadingBackButtonClick_}"
       back-button-aria-label="$i18n{backButton}">
     <h2 slot="heading">${this.getHeading_()}</h2>
   </sp-heading>
+</div>
 
+<div class="bo-scroll">
   ${this.section === 'search' ? html`
     <div class="bo-toggle-row">
       <span class="bo-toggle-label">隐藏搜索框</span>
-      <cr-toggle ?checked="${!this.config.showSearchbox}"
-          @change="${this.onHideSearchboxChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(!this.config.showSearchbox)}"
+          aria-label="隐藏搜索框"
+          @click="${this.onHideSearchboxClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
 
     ${this.config.showSearchbox ? html`
@@ -34,13 +39,21 @@ export function getHtml(this: BrowseokayElementsPageElement) {
 
       <div class="bo-toggle-row bo-section-spaced">
         <span class="bo-toggle-label">保留搜索框内容</span>
-        <cr-toggle ?checked="${this.config.keepSearchText}"
-            @change="${this.onKeepSearchTextChange_}"></cr-toggle>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.keepSearchText)}"
+            aria-label="保留搜索框内容"
+            @click="${this.onKeepSearchTextClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
       </div>
       <div class="bo-toggle-row">
         <span class="bo-toggle-label">隐藏搜索按钮</span>
-        <cr-toggle ?checked="${this.config.hideSearchButtons}"
-            @change="${this.onHideSearchButtonsChange_}"></cr-toggle>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.hideSearchButtons)}"
+            aria-label="隐藏搜索按钮"
+            @click="${this.onHideSearchButtonsClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
       </div>
 
       <div class="bo-slider-item">
@@ -81,34 +94,34 @@ export function getHtml(this: BrowseokayElementsPageElement) {
   ` : html`
     <div class="bo-toggle-row">
       <span class="bo-toggle-label">显示顶部标识</span>
-      <cr-toggle ?checked="${this.config.showHeader}"
-          @change="${this.onShowHeaderChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.showHeader)}"
+          aria-label="显示顶部标识"
+          @click="${this.onShowHeaderClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
-
-    <div class="bo-slider-item bo-section-spaced">
-      <div class="bo-slider-head">
-        <span class="bo-slider-title">屏幕缩放</span>
-        <span class="bo-slider-val">${this.config.desktopZoom || 100}%</span>
-      </div>
-      <input class="bo-range" type="range" min="80" max="120" step="2"
-          style="${this.rangeStyle_(this.config.desktopZoom || 100, 80, 120)}"
-          .value="${String(this.config.desktopZoom || 100)}"
-          @input="${this.onDesktopZoomInput_}">
-    </div>
-
-    <div class="bo-toggle-row bo-section-spaced">
+    <div class="bo-toggle-row">
       <span class="bo-toggle-label">隐藏全部图标</span>
-      <cr-toggle ?checked="${!this.config.showShortcuts}"
-          @change="${this.onHideShortcutsChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(!this.config.showShortcuts)}"
+          aria-label="隐藏全部图标"
+          @click="${this.onHideShortcutsClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
     <div class="bo-toggle-row ${this.config.showShortcuts ? '' : 'disabled'}">
       <div class="bo-toggle-text">
         <span class="bo-toggle-label">翻页按钮</span>
         <span class="bo-toggle-hint">多于一页时显示</span>
       </div>
-      <cr-toggle ?checked="${this.config.showPageArrows}"
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.showPageArrows)}"
+          aria-label="翻页按钮"
           ?disabled="${!this.config.showShortcuts}"
-          @change="${this.onShowPageArrowsChange_}"></cr-toggle>
+          @click="${this.onShowPageArrowsClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
     <div class="bo-toggle-row">
       <div class="bo-toggle-text">
@@ -117,22 +130,34 @@ export function getHtml(this: BrowseokayElementsPageElement) {
           <span class="bo-toggle-hint">空白处右键可随时打开自定义</span>
         ` : ''}
       </div>
-      <cr-toggle ?checked="${this.config.showCornerButton}"
-          @change="${this.onShowCornerButtonChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.showCornerButton)}"
+          aria-label="显示右下角按钮"
+          @click="${this.onShowCornerButtonClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
     <div class="bo-toggle-row">
       <span class="bo-toggle-label">在右下角显示随机壁纸按钮</span>
-      <cr-toggle ?checked="${this.config.showRandomFab}"
-          @change="${this.onShowRandomFabChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.showRandomFab)}"
+          aria-label="在右下角显示随机壁纸按钮"
+          @click="${this.onShowRandomFabClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
     ${this.modulesEnabled ? html`
       <div class="bo-toggle-row">
         <span class="bo-toggle-label">显示「继续浏览」卡片</span>
-        <cr-toggle ?checked="${this.config.showCards}"
-            @change="${this.onShowCardsChange_}"></cr-toggle>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.showCards)}"
+            aria-label="显示继续浏览卡片"
+            @click="${this.onShowCardsClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
       </div>
     ` : ''}
   `}
-</section>
+</div>
 <!--_html_template_end_-->`;
 }

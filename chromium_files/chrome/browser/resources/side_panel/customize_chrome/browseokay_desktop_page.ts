@@ -1,10 +1,8 @@
 // Copyright 2026 Okayok AI
 
 import 'chrome://customize-chrome-side-panel.top-chrome/shared/sp_heading.js';
-import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import '/strings.m.js';
 
-import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getHtml} from './browseokay_desktop_page.html.js';
@@ -12,8 +10,8 @@ import type {BrowseokayNtpConfig, PageAnimation} from './browseokay_ntp_shared.j
 import {DEFAULT_BO_CONFIG, LABEL_COLOR_PRESETS, LAYOUT_PRESETS, saveBrowseokayNtpState} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 
-// 'animation' is the merged 「动画与打开方式」 section.
-export type DesktopSection = 'layout' | 'icon' | 'font' | 'animation';
+export type DesktopSection =
+    'layout' | 'icon' | 'font' | 'animation' | 'open-target';
 
 interface LayoutPresetCard {
   id: string;
@@ -64,7 +62,9 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
       case 'font':
         return '字体';
       case 'animation':
-        return '动画与打开方式';
+        return '动画';
+      case 'open-target':
+        return '目标打开方式';
       default:
         return '桌面';
     }
@@ -90,8 +90,8 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
   }
 
   protected getLayoutPresetCards_(): LayoutPresetCard[] {
-    const customRows = Math.min(5, Math.max(1, this.config.customRows || 3));
-    const customCols = Math.min(9, Math.max(3, this.config.customCols || 7));
+    const customRows = Math.min(8, Math.max(1, this.config.customRows || 3));
+    const customCols = Math.min(12, Math.max(2, this.config.customCols || 7));
     return LAYOUT_PRESETS.map(p => {
       const cells: Array<{alt: boolean}> = [];
       if (!p.isCustom) {
@@ -136,26 +136,30 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
 
   protected onRowsStepClick_(e: Event) {
     const delta = Number((e.currentTarget as HTMLElement).dataset['delta']);
-    const next = Math.min(5, Math.max(1, (this.config.customRows || 3) + delta));
+    const next = Math.min(8, Math.max(1, (this.config.customRows || 3) + delta));
     this.savePatch_({layoutId: 'custom', customRows: next});
   }
 
   protected onColsStepClick_(e: Event) {
     const delta = Number((e.currentTarget as HTMLElement).dataset['delta']);
-    const next = Math.min(9, Math.max(3, (this.config.customCols || 7) + delta));
+    const next = Math.min(12, Math.max(2, (this.config.customCols || 7) + delta));
     this.savePatch_({layoutId: 'custom', customCols: next});
   }
 
-  protected onHideLabelChange_(e: Event) {
-    this.savePatch_({hideIconLabel: (e.target as CrToggleElement).checked});
+  protected onGridWidthInput_(e: Event) {
+    this.savePatch_({gridWidthPct: Number((e.target as HTMLInputElement).value)});
   }
 
-  protected onIconShadowChange_(e: Event) {
-    this.savePatch_({iconShadow: (e.target as CrToggleElement).checked});
+  protected onGridRowGapInput_(e: Event) {
+    this.savePatch_({gridRowGap: Number((e.target as HTMLInputElement).value)});
   }
 
-  protected onIconLaunchAnimChange_(e: Event) {
-    this.savePatch_({iconLaunchAnim: (e.target as CrToggleElement).checked});
+  protected onHideLabelClick_() {
+    this.savePatch_({hideIconLabel: !this.config.hideIconLabel});
+  }
+
+  protected onIconShadowClick_() {
+    this.savePatch_({iconShadow: this.config.iconShadow === false});
   }
 
   protected onIconRadiusInput_(e: Event) {
@@ -189,12 +193,12 @@ export class BrowseokayDesktopPageElement extends CrLitElement {
     this.savePatch_({pageAnimation: anim || 'slide'});
   }
 
-  protected onOpenSiteNewTabChange_(e: Event) {
-    this.savePatch_({openSiteNewTab: (e.target as CrToggleElement).checked});
+  protected onOpenSiteNewTabClick_() {
+    this.savePatch_({openSiteNewTab: !this.config.openSiteNewTab});
   }
 
-  protected onOpenSearchNewTabChange_(e: Event) {
-    this.savePatch_({openSearchNewTab: (e.target as CrToggleElement).checked});
+  protected onOpenSearchNewTabClick_() {
+    this.savePatch_({openSearchNewTab: !this.config.openSearchNewTab});
   }
 }
 

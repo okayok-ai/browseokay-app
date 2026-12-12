@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index 3c29336b824fa..83ff2d6277b08 100644
+index 3c29336b824fa..9ad59bc83ae05 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
 @@ -2,10 +2,12 @@
@@ -20,7 +20,7 @@ index 3c29336b824fa..83ff2d6277b08 100644
  import {getHtml} from './app.html.js';
  import {BackgroundManager} from './background_manager.js';
 +import type {BrowseokayCloudStateRecord, BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySite, BrowseokayWallpaperItem, SearchEngineId, SearchEngineInfo} from './browseokay_ntp_shared.js';
-+import {buildSyncPayload, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, fetchBrowseokayCloudState, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, getBrowseokayAccountStatus, getBrowseokayNtpState, getSearchEngine, listenBrowseokayNtpState, mergeBoConfig, mergeBrowseokayStates, openBrowseokayCustomize, pushBrowseokayCloudState, saveBrowseokayNtpState, SEARCH_ENGINES, statesMeaningfullyDiffer, toWebUiImageUrl, trackBrowseokayWallpaperUse} from './browseokay_ntp_shared.js';
++import {buildEngineSearchUrl, buildSyncPayload, createBrowseokaySnapshot, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, fetchBrowseokayCloudState, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, flattenAllSites, getBrowseokayAccountStatus, getBrowseokayNtpState, getSearchEngine, isSiteFolder, listenBrowseokayNtpState, mergeBoConfig, mergeBrowseokayStates, openBrowseokayCustomize, pushBrowseokayCloudState, renderSearchEngineSvg, saveBrowseokayNtpState, SEARCH_ENGINES, statesMeaningfullyDiffer, toWebUiImageUrl, trackBrowseokayWallpaperUse} from './browseokay_ntp_shared.js';
 +import type {BrowseokaySitesGridElement} from './browseokay_sites_grid.js';
  import type {CustomizeButtonsDocumentCallbackRouter, CustomizeButtonsHandlerInterface} from './customize_buttons.mojom-webui.js';
  import {browserProxyFactory as customizeButtonsProxyFactory, SidePanelOpenTrigger} from './customize_buttons.mojom-webui.js';
@@ -287,11 +287,11 @@ index 3c29336b824fa..83ff2d6277b08 100644
 -      });
 +    if (!this.oneGoogleBarLoaded_) {
 +      return;
-     }
++    }
 +    const oneGoogleBar = $$<IframeElement>(this, '#oneGoogleBar');
 +    if (!oneGoogleBar) {
 +      return;
-+    }
+     }
 +    const isNtpDarkTheme =
 +        !!this.theme_ && (!!this.theme_.backgroundImage || this.theme_.isDark);
 +    oneGoogleBar.postMessage({
@@ -356,7 +356,39 @@ index 3c29336b824fa..83ff2d6277b08 100644
    onVoiceSearchOverlayClose() {
      const dialog =
          this.shadowRoot.querySelector<HTMLDialogElement>('#voiceSearchDialog');
-@@ -1431,6 +1492,18 @@ export class AppElement extends AppElementBase {
+@@ -1394,6 +1455,18 @@ export class AppElement extends AppElementBase {
+     }
+     this.onVoiceSearchOverlayClose();
+ 
++    if (this.boConfig_.searchEngine !== 'default') {
++      const customUrl = buildEngineSearchUrl(this.boConfig_.searchEngine, e.detail);
++      if (customUrl) {
++        if (this.boConfig_.openSearchNewTab) {
++          window.open(customUrl, '_blank', 'noopener');
++        } else {
++          WindowProxy.getInstance().navigate(customUrl);
++        }
++        return;
++      }
++    }
++
+     const searchParams = new URLSearchParams();
+     searchParams.append('q', e.detail);
+     searchParams.append('gs_ivs', '1');
+@@ -1401,7 +1474,11 @@ export class AppElement extends AppElementBase {
+     const queryUrl =
+         new URL('/search', loadTimeData.getString('googleBaseUrl'));
+     queryUrl.search = searchParams.toString();
+-    WindowProxy.getInstance().navigate(queryUrl.href);
++    if (this.boConfig_.openSearchNewTab) {
++      window.open(queryUrl.href, '_blank', 'noopener');
++    } else {
++      WindowProxy.getInstance().navigate(queryUrl.href);
++    }
+   }
+ 
+   protected onVoiceSearchRecordingStopped_(e: CustomEvent<string>) {
+@@ -1431,6 +1508,22 @@ export class AppElement extends AppElementBase {
      // <if expr="is_macosx">
      ctrlKeyPressed = ctrlKeyPressed || e.metaKey;
      // </if>
@@ -368,14 +400,18 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +      }
 +      this.boContextMenuOpen_ = false;
 +      this.boEngineMenuOpen_ = false;
-+      this.shadowRoot
-+          .querySelector<BrowseokaySitesGridElement>('#browseokaySitesGrid')
-+          ?.exitEditMode();
++      const grid = this.shadowRoot.querySelector<BrowseokaySitesGridElement>(
++          '#browseokaySitesGrid');
++      if (grid?.closeFolder?.()) {
++        e.preventDefault();
++        return;
++      }
++      grid?.exitEditMode();
 +    }
      if (e.key === 'Escape' &&
          (this.composeboxOutsideClickEnabled_ ? this.composeboxFocused_ :
                                                 this.showComposebox_)) {
-@@ -1762,6 +1835,24 @@ export class AppElement extends AppElementBase {
+@@ -1762,6 +1855,24 @@ export class AppElement extends AppElementBase {
    }
  
    private onWindowClick_(e: Event) {
@@ -400,7 +436,7 @@ index 3c29336b824fa..83ff2d6277b08 100644
      if (this.ntpRealboxNextEnabled_) {
        const searchbox = this.shadowRoot.querySelector('ntp-searchbox');
        const isClickOnBubble = e.composedPath().some(
-@@ -1932,11 +2023,6 @@ export class AppElement extends AppElementBase {
+@@ -1932,11 +2043,6 @@ export class AppElement extends AppElementBase {
     * @param undoToastContext - An event that contains the undo toast message and
     *                           the undo callback function.
     */
@@ -412,7 +448,7 @@ index 3c29336b824fa..83ff2d6277b08 100644
    protected onModulesAutoRemoved_(
        undoToastContext: CustomEvent<{message: string, undo: () => void}>) {
      this.showUndoToast_(undoToastContext);
-@@ -2012,6 +2098,743 @@ export class AppElement extends AppElementBase {
+@@ -2012,6 +2118,894 @@ export class AppElement extends AppElementBase {
    private hasRealboxOverride(action?: FuseboxAction): boolean {
      return !!action && action?.searchboxOverride === SearchboxOverride.kRealbox;
    }
@@ -448,45 +484,12 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +        `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
 +  }
 +
-+  /**
-+   * Estimates the perceived brightness (0..1) of the current wallpaper,
-+   * before the dim scrim is applied.
-+   */
-+  private getBoWallpaperLuminance_(): number {
-+    const wp = this.boWallpaper_;
-+    if (!wp) {
-+      return 1;
-+    }
-+    const hex = (wp.dominant_color || '').trim();
-+    const match = /^#?([0-9a-f]{6})$/i.exec(hex);
-+    if (match) {
-+      const value = parseInt(match[1]!, 16);
-+      const r = (value >> 16) & 0xff;
-+      const g = (value >> 8) & 0xff;
-+      const b = value & 0xff;
-+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-+    }
-+    if (wp.tone === 'dark') {
-+      return 0.25;
-+    }
-+    if (wp.tone === 'light') {
-+      return 0.8;
-+    }
-+    // Unknown tone: photos are usually mid-tone; prefer white text.
-+    return 0.45;
-+  }
-+
 +  private syncBrowseokayHostFlags_() {
 +    this.hasBrowseokayWallpaper = this.boWallpaper_ !== null;
-+    if (!this.boWallpaper_) {
-+      this.browseokayWallpaperDark = false;
-+      return;
-+    }
-+    // Bare foreground text only: the scrim darkens the wallpaper, so combine
-+    // the wallpaper tone with the dim amount to pick white vs. ink text.
-+    const dim = Math.min(100, Math.max(0, this.boDim_)) / 100;
-+    const effective = this.getBoWallpaperLuminance_() * (1 - dim);
-+    this.browseokayWallpaperDark = effective < 0.55;
++    // Polarity depends ONLY on the wallpaper's intrinsic tone (never the
++    // 背景压暗 slider), so dragging 背景压暗 never flips font colors.
++    this.browseokayWallpaperDark =
++        this.boWallpaper_ !== null && this.boWallpaper_.tone !== 'light';
 +  }
 +
 +  private getTodayYmd_(): string {
@@ -651,8 +654,44 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +        this.boSuppressNextSync_ = true;
 +        await saveBrowseokayNtpState({config: this.boConfig_});
 +      }
++      await this.maybeRunScheduledAutoBackup_();
 +    } catch {
 +      this.boSyncCheckedOnLoad_ = true;
++    }
++  }
++
++  private async maybeRunScheduledAutoBackup_() {
++    if (!this.boSignedIn_ || this.boSyncConflictOpen_) {
++      return;
++    }
++    if (!this.boConfig_.autoBackupEnabled) {
++      return;
++    }
++    const unit = this.boConfig_.autoBackupUnit || 'day';
++    const val = Math.max(1, Math.round(this.boConfig_.autoBackupValue || 1));
++    const unitMs =
++        unit === 'hour' ? 60 * 60 * 1000 :
++        unit === 'week' ? 7 * 24 * 60 * 60 * 1000 :
++                          24 * 60 * 60 * 1000;
++    const intervalMs = val * unitMs;
++    const now = Date.now();
++    const last = this.boConfig_.lastAutoBackupAt || 0;
++    if (last > 0 && now - last < intervalMs) {
++      return;
++    }
++    try {
++      const payload = buildSyncPayload(this.getCurrentBoState_());
++      const res = await createBrowseokaySnapshot('auto', '定时备份', payload);
++      if (res.ok) {
++        this.boConfig_ = {
++          ...this.boConfig_,
++          lastAutoBackupAt: now,
++        };
++        this.boSuppressNextSync_ = true;
++        await saveBrowseokayNtpState({config: this.boConfig_});
++      }
++    } catch {
++      // Ignore background backup errors cleanly.
 +    }
 +  }
 +
@@ -660,10 +699,12 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +    if (this.boSyncPushTimer_ !== null) {
 +      window.clearTimeout(this.boSyncPushTimer_);
 +    }
++    // Near-real-time cloud sync (400ms coalesces fast slider drags while
++    // keeping clicks/toggles effectively instant).
 +    this.boSyncPushTimer_ = window.setTimeout(() => {
 +      this.boSyncPushTimer_ = null;
 +      void this.executeCloudPush_();
-+    }, 1500);
++    }, 400);
 +  }
 +
 +  private async executeCloudPush_() {
@@ -819,7 +860,7 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +  }
 +
 +  protected getCloudSiteCount_(): number {
-+    return this.boSyncCloudRecord_?.payload?.sites?.length || 0;
++    return flattenAllSites(this.boSyncCloudRecord_?.payload?.sites).length;
 +  }
 +
 +  private describeSyncError_(action: string, detail?: string): string {
@@ -971,21 +1012,8 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +    return id === 'default' ? '跟随浏览器默认' : getSearchEngine(id).name;
 +  }
 +
-+  protected getBoEngineGlyph_(id: SearchEngineId): string {
-+    switch (id) {
-+      case 'google':
-+        return 'G';
-+      case 'bing':
-+        return 'B';
-+      case 'baidu':
-+        return '百';
-+      case 'duckduckgo':
-+        return 'D';
-+      case 'perplexity':
-+        return 'P';
-+      default:
-+        return '';
-+    }
++  protected renderBoEngineSvg_(id: SearchEngineId) {
++    return renderSearchEngineSvg(id);
 +  }
 +
 +  protected onBoEngineButtonClick_(e: Event) {
@@ -1011,18 +1039,43 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +    this.$.searchbox.focusInput();
 +  }
 +
++  protected getBoUnsplashAttribution_():
++      {author: string, authorUrl: string, unsplashUrl: string}|null {
++    const wp = this.boWallpaper_;
++    if (!wp || !wp.id.startsWith('unsplash-')) {
++      return null;
++    }
++    const rawCredit = (wp.credit || '').trim();
++    if (!rawCredit) {
++      return null;
++    }
++    const author = rawCredit.replace(/\s*[·•-]\s*Unsplash$/i, '').trim() ||
++        rawCredit;
++    const utm = 'utm_source=Browseokay_Wallpapers&utm_medium=referral';
++    let authorUrl = `https://unsplash.com/?${utm}`;
++    if (wp.source_page_url) {
++      authorUrl = wp.source_page_url.includes('utm_source=')
++          ? wp.source_page_url
++          : `${wp.source_page_url}${wp.source_page_url.includes('?') ? '&' : '?'}${utm}`;
++    }
++    return {
++      author,
++      authorUrl,
++      unsplashUrl: `https://unsplash.com/?${utm}`,
++    };
++  }
++
 +  /**
 +   * One-line attribution for wallpapers from online providers, e.g.
-+   * "Jane Doe · Unsplash". Empty when not applicable.
++   * "Jane Doe · Wallhaven". Empty when not applicable.
 +   */
 +  protected getBoAttributionText_(): string {
 +    const wp = this.boWallpaper_;
 +    const credit = (wp?.credit || '').trim();
-+    if (!wp || !credit) {
++    if (!wp || !credit || wp.id.startsWith('unsplash-')) {
 +      return '';
 +    }
 +    const providers: Array<[string, string]> = [
-+      ['unsplash-', 'Unsplash'],
 +      ['wallhaven-', 'Wallhaven'],
 +      ['nasa-', 'NASA'],
 +      ['wikimedia-', 'Wikimedia Commons'],
@@ -1118,12 +1171,24 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +    void this.onBrowseokayPickRandomClick_();
 +  }
 +
-+  protected onBoEditSite_(e: CustomEvent<{index: number}>) {
-+    void openBrowseokayCustomize({action: 'edit-site', index: e.detail.index});
++  protected onBoEditSite_(
++      e: CustomEvent<{index: number, childIndex?: number}>) {
++    void openBrowseokayCustomize({
++      action: 'edit-site',
++      index: e.detail.index,
++      childIndex: e.detail.childIndex,
++    });
 +  }
 +
 +  protected onBoAddSite_() {
 +    void openBrowseokayCustomize({action: 'add-site', index: -1});
++  }
++
++  private commitBoSites_(nextSites: BrowseokaySite[]) {
++    this.boLastSitesJson_ = JSON.stringify(nextSites);
++    this.boSites_ = nextSites;
++    this.boConfig_ = {...this.boConfig_, localModifiedAt: Date.now()};
++    void saveBrowseokayNtpState({sites: nextSites, config: this.boConfig_});
 +  }
 +
 +  protected onBoReorderSites_(
@@ -1139,19 +1204,141 @@ index 3c29336b824fa..83ff2d6277b08 100644
 +      return;
 +    }
 +    nextSites.splice(toIndex, 0, moved);
-+    this.boLastSitesJson_ = JSON.stringify(nextSites);
-+    this.boSites_ = nextSites;
-+    this.boConfig_ = {...this.boConfig_, localModifiedAt: Date.now()};
-+    void saveBrowseokayNtpState({sites: nextSites, config: this.boConfig_});
++    this.commitBoSites_(nextSites);
 +  }
 +
 +  protected onBoRemoveSite_(e: CustomEvent<{index: number}>) {
 +    const idx = e.detail.index;
 +    const nextSites = this.boSites_.filter((_, i) => i !== idx);
-+    this.boLastSitesJson_ = JSON.stringify(nextSites);
-+    this.boSites_ = nextSites;
-+    this.boConfig_ = {...this.boConfig_, localModifiedAt: Date.now()};
-+    void saveBrowseokayNtpState({sites: nextSites, config: this.boConfig_});
++    this.commitBoSites_(nextSites);
++  }
++
++  protected async onBoGroupSites_(
++      e: CustomEvent<{fromIndex: number, toIndex: number}>) {
++    const {fromIndex, toIndex} = e.detail;
++    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex ||
++        fromIndex >= this.boSites_.length || toIndex >= this.boSites_.length) {
++      return;
++    }
++    const dragged = this.boSites_[fromIndex];
++    const target = this.boSites_[toIndex];
++    if (!dragged || !target || isSiteFolder(dragged)) {
++      return;
++    }
++
++    const nextSites = [...this.boSites_];
++    nextSites.splice(fromIndex, 1);
++    const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
++    const targetItem = nextSites[adjustedToIndex];
++    if (!targetItem) {
++      return;
++    }
++
++    let createdNewFolder = false;
++    if (isSiteFolder(targetItem)) {
++      const nextChildren = [...(targetItem.children || []), dragged];
++      nextSites[adjustedToIndex] = {...targetItem, children: nextChildren};
++    } else {
++      createdNewFolder = true;
++      nextSites[adjustedToIndex] = {
++        type: 'folder',
++        id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
++        title: '新建文件夹',
++        url: '',
++        children: [targetItem, dragged],
++      };
++    }
++
++    this.commitBoSites_(nextSites);
++    if (createdNewFolder) {
++      await this.updateComplete;
++      const grid = this.shadowRoot.querySelector<BrowseokaySitesGridElement>(
++          '#browseokaySitesGrid');
++      grid?.openFolder?.(adjustedToIndex, true);
++    }
++  }
++
++  protected onBoRenameFolder_(
++      e: CustomEvent<{folderIndex: number, title: string}>) {
++    const {folderIndex, title} = e.detail;
++    const folder = this.boSites_[folderIndex];
++    if (!folder || !isSiteFolder(folder)) {
++      return;
++    }
++    const clean = (title || '').trim() || '新建文件夹';
++    if (clean === folder.title) {
++      return;
++    }
++    const nextSites = [...this.boSites_];
++    nextSites[folderIndex] = {...folder, title: clean};
++    this.commitBoSites_(nextSites);
++  }
++
++  protected onBoDissolveFolder_(e: CustomEvent<{folderIndex: number}>) {
++    const {folderIndex} = e.detail;
++    const folder = this.boSites_[folderIndex];
++    if (!folder || !isSiteFolder(folder)) {
++      return;
++    }
++    const children = folder.children || [];
++    const nextSites = [...this.boSites_];
++    nextSites.splice(folderIndex, 1, ...children);
++    this.commitBoSites_(nextSites);
++  }
++
++  protected onBoReorderFolderChild_(
++      e: CustomEvent<{
++        folderIndex: number,
++        fromChildIndex: number,
++        toChildIndex: number,
++      }>) {
++    const {folderIndex, fromChildIndex, toChildIndex} = e.detail;
++    const folder = this.boSites_[folderIndex];
++    if (!folder || !isSiteFolder(folder)) {
++      return;
++    }
++    const children = [...(folder.children || [])];
++    if (fromChildIndex < 0 || toChildIndex < 0 ||
++        fromChildIndex === toChildIndex ||
++        fromChildIndex >= children.length || toChildIndex >= children.length) {
++      return;
++    }
++    const [moved] = children.splice(fromChildIndex, 1);
++    if (!moved) {
++      return;
++    }
++    children.splice(toChildIndex, 0, moved);
++    const nextSites = [...this.boSites_];
++    nextSites[folderIndex] = {...folder, children};
++    this.commitBoSites_(nextSites);
++  }
++
++  protected onBoExtractFromFolder_(
++      e: CustomEvent<{folderIndex: number, childIndex: number}>) {
++    const {folderIndex, childIndex} = e.detail;
++    const folder = this.boSites_[folderIndex];
++    if (!folder || !isSiteFolder(folder)) {
++      return;
++    }
++    const children = [...(folder.children || [])];
++    if (childIndex < 0 || childIndex >= children.length) {
++      return;
++    }
++    const [extracted] = children.splice(childIndex, 1);
++    if (!extracted) {
++      return;
++    }
++    const nextSites = [...this.boSites_];
++    if (children.length === 0) {
++      nextSites.splice(folderIndex, 1, extracted);
++    } else if (children.length === 1) {
++      // Auto-dissolve folder when only one item remains inside.
++      nextSites.splice(folderIndex, 1, children[0]!, extracted);
++    } else {
++      nextSites[folderIndex] = {...folder, children};
++      nextSites.splice(folderIndex + 1, 0, extracted);
++    }
++    this.commitBoSites_(nextSites);
 +  }
  }
  

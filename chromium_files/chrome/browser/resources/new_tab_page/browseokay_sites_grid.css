@@ -8,11 +8,11 @@
 :host {
   display: flex;
   justify-content: center;
-  margin-top: 28px;
-  max-width: 92vw;
+  margin-top: clamp(16px, 2.8cqh, 30px);
+  max-width: none;
   overscroll-behavior-x: contain;
   position: relative;
-  width: min(92vw, var(--bo-grid-width, 1140px));
+  width: 100%;
   z-index: 0;
 }
 
@@ -33,22 +33,27 @@
 
 .bo-pages-viewport {
   flex: 1;
-  margin: -10px 0 -4px;
+  margin: -12px 0 -8px;
   min-width: 0;
   overflow: hidden;
-  padding: 10px 0 4px;
+  padding: 12px 0 8px;
   width: 100%;
 }
 
 .bo-pages-track {
+  backface-visibility: hidden;
   display: flex;
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
   width: 100%;
   will-change: transform;
 }
 
+.bo-pages-track.dragging-track {
+  transition: none !important;
+}
+
 .bo-pages-track[data-animation='bounce'] {
-  transition: transform 460ms cubic-bezier(0.34, 1.32, 0.64, 1);
+  transition: transform 460ms cubic-bezier(0.22, 1.16, 0.36, 1);
 }
 
 .bo-pages-track[data-animation='fade'] {
@@ -77,13 +82,24 @@
   cursor: pointer;
   display: inline-flex;
   flex-shrink: 0;
-  height: 32px;
+  height: 34px;
   justify-content: center;
-  opacity: 0.78;
+  opacity: 0.72;
   padding: 0;
-  transition: opacity 140ms ease, transform 140ms ease, background 140ms ease;
-  width: 32px;
-  z-index: 2;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: opacity 140ms ease, background 140ms ease;
+  width: 34px;
+  z-index: 4;
+}
+
+.bo-page-arrow.prev {
+  inset-inline-start: clamp(14px, 2vw, 28px);
+}
+
+.bo-page-arrow.next {
+  inset-inline-end: clamp(14px, 2vw, 28px);
 }
 
 .bo-page-arrow:hover:not(:disabled) {
@@ -114,7 +130,7 @@
   display: flex;
   flex: 0 0 100%;
   justify-content: center;
-  padding: 0 12px;
+  padding: 0 clamp(44px, 5.5cqw, 92px);
   width: 100%;
 }
 
@@ -168,10 +184,7 @@
   justify-content: center;
   opacity: var(--bo-icon-opacity, 1);
   overflow: hidden;
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
-              box-shadow 120ms ease-out,
-              opacity 120ms ease,
-              border-radius 120ms ease;
+  transition: transform 120ms ease-out;
   width: var(--bo-icon-size, 64px);
 }
 
@@ -196,26 +209,8 @@
 }
 
 :host([has-wallpaper]) .bo-icon.add-tile-icon {
-  backdrop-filter: blur(12px);
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.24);
   color: #fff;
-}
-
-.bo-icon.style-dark {
-  background: #1c1c1e !important;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-              0 4px 12px rgba(0, 0, 0, 0.24);
-}
-
-.bo-icon.style-tinted {
-  background: var(--color-sys-tonal-container, #d3e3fd) !important;
-  color: var(--color-sys-on-tonal-container, #0b57d0) !important;
-}
-
-:host([is-dark]) .bo-icon.style-tinted,
-:host([has-wallpaper]) .bo-icon.style-tinted {
-  background: var(--color-sys-tonal-container, #22303c) !important;
-  color: var(--color-sys-on-tonal-container, #d3e3fd) !important;
 }
 
 .bo-tile:hover .bo-icon {
@@ -261,11 +256,11 @@
 }
 
 .bo-favicon-img {
-  border-radius: 6px;
+  border-radius: 20%;
   display: block;
-  height: calc(var(--bo-icon-size, 64px) * 0.54);
+  height: calc(var(--bo-icon-size, 64px) * 0.58);
   object-fit: contain;
-  width: calc(var(--bo-icon-size, 64px) * 0.54);
+  width: calc(var(--bo-icon-size, 64px) * 0.58);
 }
 
 .bo-solid-text,
@@ -296,13 +291,13 @@
 :host([is-dark]) .bo-label,
 :host([has-wallpaper]) .bo-label {
   color: var(--bo-label-color, #fff);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  text-shadow: none;
 }
 
-/* Light wallpaper (after dim): ink labels with a soft light halo. */
+/* Light wallpaper: crisp dark ink without any shadow or smudge box. */
 :host([has-wallpaper][ink-foreground]) .bo-label {
   color: var(--bo-label-color, #18181b);
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.45);
+  text-shadow: none;
 }
 
 .bo-sites-stage.no-label-shadow .bo-label {
@@ -384,4 +379,354 @@
 
 :host([has-wallpaper][ink-foreground]) .bo-page-dot.active {
   background: #18181b;
+}
+
+/* iOS-style Frosted Folder Tile (3x3 miniature grid) */
+.bo-folder-icon {
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: rgba(255, 255, 255, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: min(var(--bo-icon-radius, 50%), 26%);
+  box-sizing: border-box;
+  padding: 11%;
+}
+
+:host([is-dark]) .bo-folder-icon {
+  background: rgba(24, 24, 27, 0.56);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.bo-folder-mini-grid {
+  display: grid;
+  gap: 7%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  height: 100%;
+  width: 100%;
+}
+
+.bo-mini-icon {
+  align-items: center;
+  border-radius: 26%;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  padding: 12%;
+  width: 100%;
+}
+
+.bo-mini-icon.mode-custom {
+  padding: 0;
+}
+
+.bo-mini-svg-wrap {
+  align-items: center;
+  display: flex;
+  height: 82%;
+  justify-content: center;
+  width: 82%;
+}
+
+.bo-mini-svg-wrap svg {
+  height: 100%;
+  width: 100%;
+}
+
+.bo-mini-fav-img {
+  height: 78%;
+  object-fit: contain;
+  width: 78%;
+}
+
+.bo-mini-custom-img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.bo-mini-glyph {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Split-zone Drag Feedback (merge vs reorder bar) */
+.bo-tile.drag-merge .bo-icon {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9),
+              0 0 0 6px rgba(24, 24, 27, 0.28),
+              0 10px 24px rgba(0, 0, 0, 0.24);
+  transform: scale(1.12);
+}
+
+.bo-tile.drag-before::before,
+.bo-tile.drag-after::after {
+  background: var(--color-sys-primary, #18181b);
+  border-radius: 99px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.72);
+  content: '';
+  height: var(--bo-icon-size, 64px);
+  position: absolute;
+  top: 4px;
+  width: 3px;
+  z-index: 4;
+}
+
+.bo-tile.drag-before::before {
+  left: -4px;
+}
+
+.bo-tile.drag-after::after {
+  right: -4px;
+}
+
+/* Expanded iOS Frosted Folder Modal */
+.bo-folder-backdrop {
+  align-items: center;
+  animation: boFolderFadeIn 180ms ease-out;
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  background: rgba(9, 9, 11, 0.34);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  position: fixed;
+  z-index: 90;
+}
+
+.bo-folder-backdrop.extract-hint {
+  background: rgba(9, 9, 11, 0.44);
+}
+
+@keyframes boFolderFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bo-folder-shell {
+  align-items: center;
+  animation: boFolderPop 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 92vw;
+}
+
+@keyframes boFolderPop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.bo-folder-title-input {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  max-width: min(360px, 80vw);
+  outline: none;
+  padding: 6px 16px;
+  text-align: center;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.bo-folder-title-input:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.bo-folder-title-input:focus {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.bo-folder-dialog {
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 26px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  box-sizing: border-box;
+  padding: 22px 20px 14px;
+  width: min(460px, 88vw);
+}
+
+:host([is-dark]) .bo-folder-dialog {
+  background: rgba(24, 24, 27, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.bo-folder-grid {
+  display: grid;
+  gap: 18px 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 4px 2px 10px;
+}
+
+.bo-folder-child-tile {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  padding: 2px;
+  position: relative;
+  user-select: none;
+}
+
+.bo-folder-child-tile.dragging {
+  opacity: 0.4;
+}
+
+.bo-folder-child-tile.drag-over .bo-folder-child-icon {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #18181b;
+  transform: scale(1.06);
+}
+
+.bo-folder-child-icon {
+  align-items: center;
+  border-radius: min(var(--bo-icon-radius, 50%), 24%);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+  display: flex;
+  height: 58px;
+  justify-content: center;
+  overflow: hidden;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+  width: 58px;
+}
+
+.bo-folder-child-tile:hover .bo-folder-child-icon {
+  transform: translateY(-1px) scale(1.03);
+}
+
+.bo-folder-child-icon .bo-svg-wrap {
+  align-items: center;
+  display: flex;
+  height: 54%;
+  justify-content: center;
+  width: 54%;
+}
+
+.bo-folder-child-icon .bo-svg-wrap svg {
+  height: 100%;
+  width: 100%;
+}
+
+.bo-folder-child-icon .bo-favicon-img {
+  height: 58%;
+  width: 58%;
+}
+
+.bo-folder-child-label {
+  color: #18181b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  margin-top: 7px;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:host([is-dark]) .bo-folder-child-label {
+  color: #f4f4f5;
+}
+
+.bo-child-extract-btn {
+  align-items: center;
+  background: rgba(24, 24, 27, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  height: 18px;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  position: absolute;
+  right: 8px;
+  top: -2px;
+  transition: opacity 120ms ease, transform 120ms ease;
+  width: 18px;
+  z-index: 2;
+}
+
+.bo-folder-child-tile:hover .bo-child-extract-btn {
+  opacity: 1;
+}
+
+.bo-child-extract-btn:hover {
+  background: #18181b;
+  transform: scale(1.1);
+}
+
+.bo-folder-footer {
+  align-items: center;
+  border-top: 1px solid rgba(24, 24, 27, 0.08);
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 12px;
+}
+
+:host([is-dark]) .bo-folder-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.bo-folder-tip {
+  color: #71717a;
+  font-size: 11.5px;
+}
+
+:host([is-dark]) .bo-folder-tip {
+  color: #a1a1aa;
+}
+
+.bo-folder-dissolve-btn {
+  background: #fff;
+  border: 1px solid #e4e4e7;
+  border-radius: 7px;
+  color: #18181b;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  height: 28px;
+  padding: 0 12px;
+  transition: background-color 120ms ease;
+}
+
+.bo-folder-dissolve-btn:hover {
+  background: #f4f4f5;
+}
+
+:host([is-dark]) .bo-folder-dissolve-btn {
+  background: #18181b;
+  border-color: #27272a;
+  color: #fafafa;
+}
+
+:host([is-dark]) .bo-folder-dissolve-btn:hover {
+  background: #27272a;
 }

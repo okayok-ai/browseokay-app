@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index 60b3e6366a6dc..de32fcfcd9ae5 100644
+index 60b3e6366a6dc..25421ae0c79b6 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
-@@ -293,9 +293,681 @@ ntp-searchbox[shown] {
+@@ -293,14 +293,681 @@ ntp-searchbox[shown] {
  }
  
  #customizeButtons {
@@ -39,14 +39,16 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 + * rendered, so the default OGB padding is replaced per composition. */
 +
 +#rhsContent[data-composition='full'] {
-+  /* Room for the pagination dots anchored at the bottom. */
-+  padding-bottom: 56px;
-+  padding-top: clamp(56px, 13vh, 150px);
++  /* Optically centered vertical composition with symmetrical breathing room. */
++  justify-content: safe center;
++  padding-bottom: clamp(32px, 4.5cqh, 52px);
++  padding-top: clamp(32px, 4.5cqh, 52px);
 +}
 +
 +#rhsContent[data-composition='no-header'] {
-+  padding-bottom: 56px;
-+  padding-top: 10vh;
++  justify-content: safe center;
++  padding-bottom: clamp(32px, 4.5cqh, 52px);
++  padding-top: clamp(32px, 4.5cqh, 52px);
 +}
 +
 +/* Header and/or search only: the group sits around 40% of the viewport
@@ -61,14 +63,16 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 + * centered. */
 +#rhsContent[data-composition='no-search'] {
 +  justify-content: safe center;
-+  padding-bottom: 56px;
-+  padding-top: 24px;
++  padding-bottom: clamp(32px, 4.5cqh, 52px);
++  padding-top: clamp(32px, 4.5cqh, 52px);
 +}
 +
 +#rhsContent[data-composition='empty'] {
 +  padding-top: 0;
 +}
 +
++#rhsContent[data-composition='full'] #contentBottomSpacer,
++#rhsContent[data-composition='no-header'] #contentBottomSpacer,
 +#rhsContent[data-composition='centered'] #contentBottomSpacer,
 +#rhsContent[data-composition='no-search'] #contentBottomSpacer {
 +  display: none;
@@ -101,7 +105,7 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +  color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
 +  display: flex;
 +  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-+  font-size: 68px;
++  font-size: clamp(44px, 6.8cqh, 68px);
 +  font-variant-numeric: tabular-nums;
 +  font-weight: 250;
 +  letter-spacing: -0.035em;
@@ -208,16 +212,13 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +
 +.bo-engine-badge {
 +  align-items: center;
-+  border-radius: 6px;
-+  color: #fff;
++  border-radius: 5px;
++  color: inherit;
 +  display: inline-flex;
 +  flex-shrink: 0;
-+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-+  font-size: 11px;
-+  font-weight: 700;
 +  height: 20px;
 +  justify-content: center;
-+  line-height: 1;
++  overflow: hidden;
 +  width: 20px;
 +}
 +
@@ -226,24 +227,10 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +  opacity: 0.8;
 +}
 +
-+.bo-engine-badge[data-engine='google'] {
-+  background: #4285f4;
-+}
-+
-+.bo-engine-badge[data-engine='bing'] {
-+  background: #0c8484;
-+}
-+
-+.bo-engine-badge[data-engine='baidu'] {
-+  background: #2932e1;
-+}
-+
-+.bo-engine-badge[data-engine='duckduckgo'] {
-+  background: #de5833;
-+}
-+
-+.bo-engine-badge[data-engine='perplexity'] {
-+  background: #20808d;
++.bo-engine-svg {
++  display: block;
++  height: 17px;
++  width: 17px;
 +}
 +
 +#boEngineMenu {
@@ -297,7 +284,7 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +}
 +
 +.bo-engine-check {
-+  color: var(--color-sys-primary, #18181b);
++  color: #18181b;
 +  flex-shrink: 0;
 +}
 +
@@ -325,7 +312,7 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +}
 +
 +:host([browseokay-theme-dark]) .bo-engine-check {
-+  color: var(--color-sys-primary, #f4f4f5);
++  color: #f4f4f5;
 +}
 +
 +/* Wallpaper attribution (spec 4.1): bare foreground text, bottom-left. */
@@ -338,7 +325,7 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +  line-height: 16px;
 +  max-width: 40vw;
 +  overflow: hidden;
-   position: fixed;
++  position: fixed;
 +  text-decoration: none;
 +  text-overflow: ellipsis;
 +  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.3);
@@ -347,9 +334,16 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +  z-index: 6;
 +}
 +
-+a#boWallpaperAttribution:hover {
++a#boWallpaperAttribution:hover,
++#boWallpaperAttribution a:hover {
 +  color: rgba(24, 24, 27, 0.95);
 +  text-decoration: underline;
++}
++
++#boWallpaperAttribution a {
++  color: inherit;
++  text-decoration: underline;
++  text-underline-offset: 2px;
 +}
 +
 +:host([browseokay-wallpaper-dark]) #boWallpaperAttribution {
@@ -357,7 +351,8 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 +}
 +
-+:host([browseokay-wallpaper-dark]) a#boWallpaperAttribution:hover {
++:host([browseokay-wallpaper-dark]) a#boWallpaperAttribution:hover,
++:host([browseokay-wallpaper-dark]) #boWallpaperAttribution a:hover {
 +  color: #fff;
 +}
 +
@@ -444,7 +439,7 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
 +  inset: 0;
 +  justify-content: center;
 +  padding: 20px;
-+  position: fixed;
+   position: fixed;
 +  z-index: 2000;
 +}
 +
@@ -686,19 +681,62 @@ index 60b3e6366a6dc..de32fcfcd9ae5 100644
  }
  
  #contentBottomSpacer {
-@@ -622,11 +1294,13 @@ ntp-lens-upload-dialog {
+   flex-shrink: 0;
+-  height: 32px;
++  height: 8px;
+   width: 1px;
+ }
+ 
+@@ -562,12 +1229,11 @@ ntp-lens-upload-dialog {
+  * #rhsContent itself: a size container ignores its content when sizing,
+  * which would break the min-width: fit-content on #rhsContent. */
+ #rhsWrapper {
+-  container: rhsWrapper / inline-size;
+-  flex-grow: 1;
+-  /* #rhsContent scrolls vertically. This scrolls horizontally when
+-   * #rhsContent is wider, e.g. at 500% zoom. */
+-  overflow-x: auto;
+-  overflow-y: hidden;
++  container: rhsWrapper / size;
++  flex: 1 1 0;
++  height: 100%;
++  min-width: 0;
++  overflow: hidden;
+ }
+ 
+ /* With the LHS present, #rhsWrapper changes width on every frame of the LHS
+@@ -615,18 +1281,30 @@ ntp-lens-upload-dialog {
+ #rhsContent {
+   /* safe: children wider than this column are start-aligned instead of
+    * centered, so they can't spill over #lhsWrapper. */
++  --bo-canvas-h: 100cqh;
++  --bo-canvas-w: 100cqw;
+   align-items: safe center;
+   box-sizing: border-box;
+   display: flex;
+   flex-direction: column;
    height: 100%;
-   min-width: fit-content; /* Prevents OneGoogleBar cutoff at 500% zoom. */
-   overflow: auto;
+-  min-width: fit-content; /* Prevents OneGoogleBar cutoff at 500% zoom. */
+-  overflow: auto;
 -  padding-top: var(--ntp-one-google-bar-height);
-+  /* Browseokay: no OneGoogleBar; composition states adjust this. */
-+  padding-top: clamp(56px, 13vh, 150px);
++  min-width: 0;
++  overflow-x: hidden;
++  overflow-y: auto;
++  /* Browseokay: edge-to-edge full-screen horizontal bleed with balanced padding. */
++  padding-block: clamp(28px, 4.2cqh, 52px);
++  padding-inline: 0;
    position: relative;
++  scrollbar-width: none;
 +  transition: padding 360ms cubic-bezier(0.22, 1, 0.36, 1);
++  width: 100%;
    z-index: 1;
  }
  
 -:host(:not([show-background-image_])) #rhsContent {
++#rhsContent::-webkit-scrollbar {
++  display: none;
++}
++
 +:host(:not([show-background-image_]):not([has-browseokay-wallpaper])) #rhsContent {
    background-color: var(--color-new-tab-page-background);
  }

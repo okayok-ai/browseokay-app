@@ -2,14 +2,12 @@
 
 import 'chrome://customize-chrome-side-panel.top-chrome/shared/sp_heading.js';
 import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
-import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import '/strings.m.js';
 
-import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
-import type {BrowseokayAccountStatus, BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySnapshotSummary} from './browseokay_ntp_shared.js';
-import {buildSyncPayload, createBrowseokaySnapshot, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, listBrowseokaySnapshots, mergeBoConfig, pushBrowseokayCloudState, restoreBrowseokaySnapshot, saveBrowseokayNtpState, startBrowseokaySignIn} from './browseokay_ntp_shared.js';
+import type {AutoBackupUnit, BrowseokayAccountStatus, BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySnapshotSummary} from './browseokay_ntp_shared.js';
+import {buildSyncPayload, createBrowseokaySnapshot, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, listBrowseokaySnapshots, mergeBoConfig, pushBrowseokayCloudState, restoreBrowseokaySnapshot, saveBrowseokayNtpState, startBrowseokaySignIn, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {getHtml} from './browseokay_sync_page.html.js';
 
@@ -39,6 +37,7 @@ export class BrowseokaySyncPageElement extends CrLitElement {
       loadingSnapshots_: {type: Boolean},
       busy_: {type: Boolean},
       statusMessage_: {type: String},
+      avatarFailed_: {type: Boolean},
     };
   }
 
@@ -55,11 +54,12 @@ export class BrowseokaySyncPageElement extends CrLitElement {
 
   protected accessor viewMode_: SyncViewMode = 'main';
   protected accessor account_: BrowseokayAccountStatus = {signedIn: false};
-  protected accessor manualSnapshots_: BrowseokaySnapshotSummary[] = [];
-  protected accessor autoSnapshots_: BrowseokaySnapshotSummary[] = [];
+  private accessor manualSnapshots_: BrowseokaySnapshotSummary[] = [];
+  private accessor autoSnapshots_: BrowseokaySnapshotSummary[] = [];
   protected accessor loadingSnapshots_: boolean = false;
   protected accessor busy_: boolean = false;
   protected accessor statusMessage_: string = '';
+  private accessor avatarFailed_: boolean = false;
 
   override connectedCallback() {
     super.connectedCallback();
@@ -115,11 +115,115 @@ export class BrowseokaySyncPageElement extends CrLitElement {
 
   private async refreshAccount_() {
     try {
+      this.avatarFailed_ = false;
       const acct = await getBrowseokayAccountStatus();
       this.account_ = acct || {signedIn: false};
     } catch {
       this.account_ = {signedIn: false};
     }
+  }
+
+  protected getAccountAvatarSrc_(): string {
+    if (this.avatarFailed_) {
+      return '';
+    }
+    if (this.account_.avatarData) {
+      return this.account_.avatarData;
+    }
+    return toWebUiImageUrl(this.account_.avatarUrl);
+  }
+
+  protected getAccountInitial_(): string {
+    const label = (this.account_.name || this.account_.email || 'B').trim();
+    return label.slice(0, 1).toUpperCase();
+  }
+
+  protected onAvatarError_() {
+    this.avatarFailed_ = true;
+  }
+
+  protected getAutoBackupMaxValue_(): number {
+    const unit = this.config.autoBackupUnit || 'day';
+    return unit === 'hour' ? 24 : (unit === 'week' ? 12 : 30);
+  }
+
+  protected getAutoBackupUnitLabel_(): string {
+    const unit = this.config.autoBackupUnit || 'day';
+    return unit === 'hour' ? '小时' : (unit === 'week' ? '周' : '天');
+  }
+
+  protected onAutoBackupToggleClick_() {
+    const next: BrowseokayNtpConfig = {
+      ...this.config,
+      autoBackupEnabled: !this.config.autoBackupEnabled,
+      localModifiedAt: Date.now(),
+    };
+    this.config = next;
+    void saveBrowseokayNtpState({config: next});
+  }
+
+  protected onAutoBackupStepClick_(e: Event) {
+    const delta = Number((e.currentTarget as HTMLElement).dataset['delta']) || 0;
+    const maxVal = this.getAutoBackupMaxValue_();
+    const nextVal =
+        Math.min(maxVal, Math.max(1, (this.config.autoBackupValue || 1) + delta));
+    if (nextVal === this.config.autoBackupValue) {
+      return;
+    }
+    const next: BrowseokayNtpConfig = {
+      ...this.config,
+      autoBackupValue: nextVal,
+      localModifiedAt: Date.now(),
+    };
+    this.config = next;
+    void saveBrowseokayNtpState({config: next});
+  }
+
+  protected onAutoBackupValueChange_(e: Event) {
+    const raw = Number((e.target as HTMLInputElement).value);
+    if (!Number.isFinite(raw) || raw < 1) {
+      return;
+    }
+    const maxVal = this.getAutoBackupMaxValue_();
+    const nextVal = Math.min(maxVal, Math.max(1, Math.round(raw)));
+    const next: BrowseokayNtpConfig = {
+      ...this.config,
+      autoBackupValue: nextVal,
+      localModifiedAt: Date.now(),
+    };
+    this.config = next;
+    void saveBrowseokayNtpState({config: next});
+  }
+
+  protected onAutoBackupUnitClick_(e: Event) {
+    const unit = (e.currentTarget as HTMLElement).dataset['unit'] as
+        AutoBackupUnit;
+    if (!unit || unit === this.config.autoBackupUnit) {
+      return;
+    }
+    const maxVal = unit === 'hour' ? 24 : (unit === 'week' ? 12 : 30);
+    const nextVal = Math.min(maxVal, Math.max(1, this.config.autoBackupValue || 1));
+    const next: BrowseokayNtpConfig = {
+      ...this.config,
+      autoBackupUnit: unit,
+      autoBackupValue: nextVal,
+      localModifiedAt: Date.now(),
+    };
+    this.config = next;
+    void saveBrowseokayNtpState({config: next});
+  }
+
+  protected getTimelineSnapshots_(): BrowseokaySnapshotSummary[] {
+    const combined: BrowseokaySnapshotSummary[] = [
+      ...this.manualSnapshots_.map(item => ({...item, kind: 'manual' as const})),
+      ...this.autoSnapshots_.map(item => ({...item, kind: 'auto' as const})),
+    ];
+    combined.sort((a, b) => {
+      const ta = new Date(a.created_at).getTime() || 0;
+      const tb = new Date(b.created_at).getTime() || 0;
+      return tb - ta;
+    });
+    return combined;
   }
 
   private async loadSnapshots_() {
@@ -141,11 +245,10 @@ export class BrowseokaySyncPageElement extends CrLitElement {
     void startBrowseokaySignIn();
   }
 
-  protected onCloudSyncToggleChange_(e: Event) {
-    const checked = (e.target as CrToggleElement).checked;
+  protected onCloudSyncToggleClick_() {
     const next: BrowseokayNtpConfig = {
       ...this.config,
-      cloudSyncEnabled: checked,
+      cloudSyncEnabled: !this.config.cloudSyncEnabled,
     };
     this.config = next;
     void saveBrowseokayNtpState({config: next});

@@ -1,86 +1,152 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.css b/chrome/browser/resources/side_panel/customize_chrome/app.css
-index 7d84305c5889b..f63c3c05a2eef 100644
+index 7d84305c5889b..953cfa771d5ad 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.css
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.css
-@@ -32,17 +32,39 @@
-   /* Gap between grid tiles; always half the inline padding (8px at >= 360px,
-    * 4px at 200px). */
+@@ -11,124 +11,312 @@
+  * #css_wrapper_metadata_end */
+ 
+ :host {
+-  /* Content stops growing (and remains start-aligned) beyond this width. */
+ <if expr="is_android">
+-   /* The widest Android side panel's content width. */
+   --customize-chrome-max-width: 400px;
+ </if>
+ <if expr="not is_android">
+-   /* The default (and minimum) width on W/M/L. */
+   --customize-chrome-max-width: 360px;
+ </if>
+-  /* Inline padding is 16px when the side panel is at least 360px wide (the
+-   * default desktop width), and scales down linearly to 8px at 200px wide
+-   * (the narrowest Android side panel). */
+   --sp-card-inline-padding: clamp(8px, 5vw - 2px, 16px);
+-  /* sp_shared_vars.css declares this on the html element, where var() has
+-   * already resolved to the default 16px; re-declare it so it picks up the
+-   * override above. */
+   --sp-card-padding:
+       var(--sp-card-block-padding) var(--sp-card-inline-padding);
+-  /* Gap between grid tiles; always half the inline padding (8px at >= 360px,
+-   * 4px at 200px). */
    --customize-chrome-grid-gap: calc(var(--sp-card-inline-padding) / 2);
-+  /* Browseokay design tokens (mirrors browseokay_subpage_shared.css): shadcn
-+   * structure with colors taken from the browser theme (--color-sys-*). */
-+  --bo-card: var(--color-side-panel-card-background, var(--color-sys-base, #fff));
-+  --bo-fg: var(--color-sys-on-surface, var(--cr-primary-text-color, #18181b));
-+  --bo-muted-fg: var(--color-sys-on-surface-subtle,
-+      var(--cr-secondary-text-color, #71717a));
-+  --bo-muted: color-mix(in srgb, var(--bo-fg) 5%, transparent);
-+  --bo-muted-strong: color-mix(in srgb, var(--bo-fg) 9%, transparent);
-+  --bo-border: color-mix(
-+      in srgb, var(--color-sys-outline, var(--bo-muted-fg)) 30%, transparent);
-+  --bo-primary: var(--color-sys-primary, var(--bo-fg));
-+  --bo-primary-fg: var(--color-sys-on-primary, var(--bo-card));
-+  --bo-ring: color-mix(in srgb, var(--bo-primary) 40%, transparent);
-+  --bo-danger: var(--color-sys-error, #dc2626);
-+  --bo-radius: 12px;
-+  --bo-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
++
++  /* Authentic shadcn/ui (New York / Zinc) tokens. */
++  --bo-bg: #fff;
++  --bo-muted: #f4f4f5;
++  --bo-muted-hover: #e4e4e7;
++  --bo-border: #e4e4e7;
++  --bo-border-strong: #d4d4d8;
++  --bo-fg: #09090b;
++  --bo-muted-fg: #71717a;
++  --bo-primary: #18181b;
++  --bo-primary-fg: #fafafa;
++  --bo-ring: rgba(24, 24, 27, 0.2);
++  --bo-danger: #dc2626;
++  --bo-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
++
++  background: var(--bo-bg);
++  display: block;
++  height: 100%;
++  overflow: hidden;
++  width: 100%;
  }
  
++:host-context([data-bo-dark]) {
++  --bo-bg: #09090b;
++  --bo-muted: #18181b;
++  --bo-muted-hover: #27272a;
++  --bo-border: #27272a;
++  --bo-border-strong: #3f3f46;
++  --bo-fg: #fafafa;
++  --bo-muted-fg: #a1a1aa;
++  --bo-primary: #fafafa;
++  --bo-primary-fg: #18181b;
++  --bo-ring: rgba(250, 250, 250, 0.25);
++  --bo-danger: #ef4444;
++  --bo-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
++}
++
++/* Container never scrolls; each page owns its own header + scroll body. */
  #container {
++  background: var(--bo-bg);
    box-sizing: border-box;
 -  color: var(--cr-primary-text-color);
 +  color: var(--bo-fg);
    display: block;
    height: 100%;
 -  padding: var(--sp-body-padding) 0;
-+  padding: 0 0 var(--sp-body-padding);
++  overflow: hidden;
++  padding: 0;
    position: relative;
++  width: 100%;
  }
  
-+#overviewPage,
-+#appearancePage,
-+#toolbarPage {
-+  padding-top: var(--sp-body-padding);
+-.section {
+-  display: block;
++#container > .selected {
++  box-sizing: border-box;
++  display: flex;
++  flex-direction: column;
++  height: 100%;
++  overflow: hidden;
++  width: 100%;
+ }
+ 
+-sp-heading {
+-  margin: 8px var(--sp-card-inline-padding);
++#overviewPage.selected {
++  gap: 6px;
++  overflow-x: hidden;
++  overflow-y: auto;
++  padding: 10px 12px 16px;
+ }
+ 
+-.sp-card {
+-  font-size: 12px;
+-  font-weight: 500;
+-  line-height: 16px;
+-  max-width: calc(
+-      var(--customize-chrome-max-width) - 2 * var(--sp-body-padding));
++#overviewPage::-webkit-scrollbar,
++.bo-page-body::-webkit-scrollbar {
++  width: 6px;
 +}
 +
- .section {
-   display: block;
- }
-@@ -59,76 +81,249 @@ sp-heading {
-       var(--customize-chrome-max-width) - 2 * var(--sp-body-padding));
++#overviewPage::-webkit-scrollbar-thumb,
++.bo-page-body::-webkit-scrollbar-thumb {
++  background: var(--bo-border-strong);
++  border-radius: 9999px;
++}
++
++.bo-page-header {
++  background: var(--bo-bg);
++  border-bottom: 1px solid var(--bo-border);
++  box-sizing: border-box;
++  flex-shrink: 0;
++  padding: 6px 12px;
  }
  
 -#toolbarButton {
-+#appearancePage .sp-card {
-+  background: var(--bo-card);
-+  border: 1px solid var(--bo-border);
-+  border-radius: var(--bo-radius);
-+  box-shadow: var(--bo-shadow);
-+  padding-top: 0;
++.bo-page-header sp-heading {
++  margin: 0;
++  padding: 0;
 +}
 +
-+/* Sticky sub-page heading. */
-+#appearancePage sp-heading {
-+  background: var(--bo-card);
-+  border-bottom: 1px solid var(--bo-border);
-+  border-radius: calc(var(--bo-radius) - 1px) calc(var(--bo-radius) - 1px) 0 0;
-+  margin: 0 0 8px;
-+  padding: 8px 12px 8px var(--sp-card-inline-padding);
-+  position: sticky;
-+  top: 0;
-+  z-index: 5;
-+}
-+
-+/* Overview: one single-row card per section. */
-+.bo-list-card {
-+  background: var(--bo-card);
-+  border: 1px solid var(--bo-border);
-+  border-radius: var(--bo-radius);
-+  box-shadow: var(--bo-shadow);
++.bo-page-body {
 +  box-sizing: border-box;
-+  margin: 0 var(--sp-body-padding) 8px;
-+  max-width: calc(
-+      var(--customize-chrome-max-width) - 2 * var(--sp-body-padding));
++  flex: 1;
++  min-height: 0;
++  overflow-x: hidden;
++  overflow-y: auto;
++  padding: 12px 0 20px;
++}
++
++.bo-list-card {
++  background: var(--bo-bg);
++  border: 1px solid var(--bo-border);
++  border-radius: 8px;
++  box-sizing: border-box;
++  flex-shrink: 0;
 +  overflow: hidden;
-+  width: calc(100% - 2 * var(--sp-body-padding));
++  width: 100%;
 +}
 +
 +.bo-nav-row {
@@ -95,31 +161,30 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 -  height: 52px;
 +  flex-direction: row;
 +  font-family: inherit;
-+  height: 46px;
++  height: 44px;
    justify-content: space-between;
 -  padding: 8px var(--sp-card-inline-padding);
-+  padding: 0 12px;
-+  position: relative;
++  padding: 0 10px 0 12px;
 +  text-align: left;
 +  transition: background-color 120ms ease;
 +  width: 100%;
-+}
-+
+ }
+ 
+-#toolbar-customization-heading {
+-  padding: 0;
 +.bo-nav-row:hover {
 +  background: var(--bo-muted);
 +}
 +
 +.bo-nav-row:active {
-+  background: var(--bo-muted-strong);
++  background: var(--bo-muted-hover);
 +}
 +
 +.bo-nav-row:focus-visible {
 +  outline: 2px solid var(--bo-ring);
 +  outline-offset: -2px;
- }
- 
--#toolbar-customization-heading {
--  padding: 0;
++}
++
 +.bo-nav-left {
 +  align-items: center;
 +  display: flex;
@@ -130,23 +195,22 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 -#toolbar-customization-inner-heading {
 +.bo-nav-badge {
 +  align-items: center;
-+  background: var(--bo-card);
++  background: var(--bo-muted);
 +  border: 1px solid var(--bo-border);
-+  border-radius: 8px;
-+  box-sizing: border-box;
++  border-radius: 6px;
 +  color: var(--bo-fg);
 +  display: inline-flex;
 +  flex-shrink: 0;
-+  height: 28px;
++  height: 26px;
 +  justify-content: center;
 +  overflow: hidden;
-+  width: 28px;
++  width: 26px;
 +}
 +
 +.bo-nav-badge svg {
 +  display: block;
-+  height: 15px;
-+  width: 15px;
++  height: 14px;
++  width: 14px;
 +}
 +
 +.bo-nav-right {
@@ -165,10 +229,10 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 -customize-chrome-wallpaper-search,
 -customize-chrome-toolbar {
 +.bo-nav-right cr-icon {
-+  --iron-icon-height: 16px;
-+  --iron-icon-width: 16px;
 +  color: var(--bo-muted-fg);
 +  flex-shrink: 0;
++  --iron-icon-height: 15px;
++  --iron-icon-width: 15px;
 +}
 +
 +.bo-nav-title {
@@ -180,25 +244,25 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 +
 +.bo-nav-summary {
 +  color: var(--bo-muted-fg);
-+  font-size: 11.5px;
++  font-size: 12px;
 +  font-weight: 400;
-+  max-width: 140px;
++  max-width: 128px;
 +  overflow: hidden;
 +  text-overflow: ellipsis;
 +  white-space: nowrap;
 +}
 +
 +.bo-nav-summary.muted {
-+  opacity: 0.55;
++  opacity: 0.6;
 +}
 +
 +.bo-nav-swatch {
-+  border: 1px solid var(--bo-border);
++  border: 1px solid rgba(127, 127, 127, 0.28);
 +  border-radius: 50%;
    display: block;
 -  max-width: var(--customize-chrome-max-width);
-+  height: 16px;
-+  width: 16px;
++  height: 14px;
++  width: 14px;
 +}
 +
 +.bo-nav-thumb-img {
@@ -213,8 +277,9 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 +.bo-reset-footer {
 +  display: flex;
 +  flex-direction: column;
-+  padding: 6px var(--sp-body-padding) 10px;
-+  width: calc(100% - var(--sp-body-padding));
++  flex-shrink: 0;
++  padding: 6px 0 4px;
++  width: 100%;
  }
  
 -#extensions .description {
@@ -225,7 +290,7 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 +  align-self: center;
 +  background: transparent;
 +  border: none;
-+  border-radius: 8px;
++  border-radius: 6px;
 +  color: var(--bo-muted-fg);
 +  cursor: pointer;
 +  font-family: inherit;
@@ -244,10 +309,9 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 -#buttonContainer {
 +.bo-reset-confirm {
 +  align-items: center;
-+  background: var(--bo-card);
++  background: var(--bo-muted);
 +  border: 1px solid var(--bo-border);
-+  border-radius: var(--bo-radius);
-+  box-shadow: var(--bo-shadow);
++  border-radius: 8px;
 +  box-sizing: border-box;
    display: flex;
 -  flex-wrap: wrap;
@@ -263,73 +327,53 @@ index 7d84305c5889b..f63c3c05a2eef 100644
 +.bo-reset-confirm-text {
 +  color: var(--bo-muted-fg);
 +  font-size: 12px;
-+  line-height: 1.3;
- }
- 
--#writingButton .cr-icon {
--  --cr-icon-image: url(icons/writing.svg);
++  line-height: 1.35;
++}
++
 +.bo-reset-confirm-actions {
 +  display: flex;
 +  flex-shrink: 0;
 +  gap: 6px;
++}
++
++.bo-reset-cancel,
++.bo-reset-danger {
++  border-radius: 6px;
++  cursor: pointer;
++  font-family: inherit;
++  font-size: 12px;
++  font-weight: 500;
++  height: 28px;
++  padding: 0 10px;
+ }
+ 
+-#writingButton .cr-icon {
+-  --cr-icon-image: url(icons/writing.svg);
++.bo-reset-cancel {
++  background: var(--bo-bg);
++  border: 1px solid var(--bo-border);
++  color: var(--bo-fg);
  }
  
 -#productivityButton .cr-icon {
 -  --cr-icon-image: url(icons/productivity_old.svg);
-+.bo-reset-cancel,
-+.bo-reset-danger {
-+  border-radius: 7px;
-+  cursor: pointer;
-+  font-family: inherit;
-+  font-size: 11.5px;
-+  font-weight: 500;
-+  height: 26px;
-+  padding: 0 10px;
++.bo-reset-cancel:hover {
++  background: var(--bo-muted-hover);
  }
  
 -:host-context([webui-rounded-icons]) {
 -  #couponsButton .cr-icon {
 -    --cr-icon-image: url(icons/coupons.svg);
 -  }
-+.bo-reset-cancel {
-+  background: var(--bo-card);
-+  border: 1px solid var(--bo-border);
-+  color: var(--bo-fg);
-+}
-+
-+.bo-reset-cancel:hover {
-+  background: var(--bo-muted);
-+}
-+
 +.bo-reset-danger {
 +  background: var(--bo-danger);
-+  border: 1px solid var(--bo-danger);
++  border: none;
 +  color: #fff;
-+}
-+
-+.bo-reset-danger:hover {
-+  opacity: 0.9;
-+}
-+
-+customize-chrome-appearance,
-+customize-chrome-shortcuts,
-+customize-chrome-cards,
-+customize-chrome-categories,
-+customize-chrome-themes,
-+customize-chrome-wallpaper-search,
-+customize-chrome-toolbar,
-+browseokay-wallpaper-page,
-+browseokay-desktop-page,
-+browseokay-elements-page,
-+browseokay-site-editor-page {
-+  display: block;
-+  max-width: var(--customize-chrome-max-width);
-+  width: 100%;
 +}
  
 -  #productivityButton .cr-icon {
 -    --cr-icon-image: url(icons/productivity.svg);
 -  }
-+customize-chrome-appearance {
-+  margin-bottom: 0;
++.bo-reset-danger:hover {
++  opacity: 0.92;
  }

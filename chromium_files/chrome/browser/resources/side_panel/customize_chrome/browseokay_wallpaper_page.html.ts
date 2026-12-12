@@ -10,12 +10,14 @@ export function getHtml(this: BrowseokayWallpaperPageElement) {
     @change="${this.onFileInputChange_}">
 
 ${this.viewMode_ === 'main' ? html`
-  <section class="bo-card">
-    <sp-heading class="bo-card-head"
-        @back-button-click="${this.onHeadingBackButtonClick_}"
+  <div class="bo-header">
+    <sp-heading @back-button-click="${this.onHeadingBackButtonClick_}"
         back-button-aria-label="$i18n{backButton}">
       <h2 slot="heading">壁纸</h2>
     </sp-heading>
+  </div>
+
+  <div class="bo-scroll">
 
     <div class="wall-preview ${this.wallpaper ? '' : 'empty'}"
         style="${this.getPreviewStyle_()}">
@@ -33,7 +35,7 @@ ${this.viewMode_ === 'main' ? html`
     ${this.isPhotoWallpaper_() ? html`
       <div class="bo-slider-item">
         <div class="bo-slider-head">
-          <span class="bo-slider-title">遮罩浓度</span>
+          <span class="bo-slider-title">背景压暗</span>
           <span class="bo-slider-val">${this.dim}%</span>
         </div>
         <input class="bo-range" type="range" min="0" max="70" step="2"
@@ -42,7 +44,7 @@ ${this.viewMode_ === 'main' ? html`
       </div>
       <div class="bo-slider-item">
         <div class="bo-slider-head">
-          <span class="bo-slider-title">模糊度</span>
+          <span class="bo-slider-title">背景模糊</span>
           <span class="bo-slider-val">${this.blurPx}px</span>
         </div>
         <input class="bo-range" type="range" min="0" max="20" step="1"
@@ -118,26 +120,26 @@ ${this.viewMode_ === 'main' ? html`
       </div>
       <div class="bo-caption">「立即换一张」也会从该来源获取</div>
     ` : ''}
-  </section>
+  </div>
 ` : html`
-  <section class="bo-card">
-    <div class="bo-sticky">
-      <sp-heading class="bo-card-head"
-          @back-button-click="${this.onHeadingBackButtonClick_}"
-          back-button-aria-label="$i18n{backButton}">
-        <h2 slot="heading">壁纸库</h2>
-      </sp-heading>
-      <div class="bo-tabs" role="tablist">
-        <button type="button" role="tab"
-            class="bo-tab ${this.galleryTab_ === 'pick' ? 'active' : ''}"
-            aria-selected="${this.galleryTab_ === 'pick'}"
-            data-tab="pick" @click="${this.onGalleryTabClick_}">精选壁纸</button>
-        <button type="button" role="tab"
-            class="bo-tab ${this.galleryTab_ === 'sources' ? 'active' : ''}"
-            aria-selected="${this.galleryTab_ === 'sources'}"
-            data-tab="sources" @click="${this.onGalleryTabClick_}">壁纸源</button>
-      </div>
+  <div class="bo-header has-tabs">
+    <sp-heading @back-button-click="${this.onHeadingBackButtonClick_}"
+        back-button-aria-label="$i18n{backButton}">
+      <h2 slot="heading">壁纸库</h2>
+    </sp-heading>
+    <div class="bo-tabs" role="tablist">
+      <button type="button" role="tab"
+          class="bo-tab ${this.galleryTab_ === 'pick' ? 'active' : ''}"
+          aria-selected="${this.galleryTab_ === 'pick'}"
+          data-tab="pick" @click="${this.onGalleryTabClick_}">精选壁纸</button>
+      <button type="button" role="tab"
+          class="bo-tab ${this.galleryTab_ === 'sources' ? 'active' : ''}"
+          aria-selected="${this.galleryTab_ === 'sources'}"
+          data-tab="sources" @click="${this.onGalleryTabClick_}">壁纸源</button>
     </div>
+  </div>
+
+  <div id="galleryScroll" class="bo-scroll">
 
     ${this.galleryTab_ === 'pick' ? html`
       <div class="wall-pill-row">
@@ -149,7 +151,7 @@ ${this.viewMode_ === 'main' ? html`
         `)}
       </div>
 
-      ${this.pickSubTab_ === 'curated' ? html`
+      ${this.pickSubTab_ === 'curated' || this.pickSubTab_ === 'studio' ? html`
         <div class="wall-color-row">
           ${this.getColorFilters_().map(item => html`
             <button type="button"
@@ -329,7 +331,7 @@ ${this.viewMode_ === 'main' ? html`
             aria-hidden="true"></div>
       ` : ''}
     `}
-  </section>
+  </div>
 `}
 <!--_html_template_end_-->`;
 }

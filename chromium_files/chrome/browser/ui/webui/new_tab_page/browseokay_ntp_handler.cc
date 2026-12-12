@@ -10,7 +10,10 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/memory/ref_counted_memory.h"
 #include "base/no_destructor.h"
+#include "content/public/browser/browser_thread.h"
+#include "content/public/browser/web_ui_data_source.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -63,6 +66,160 @@ constexpr net::NetworkTrafficAnnotationTag kNtpCloudSyncTrafficAnnotation =
         cookies_allowed: NO
         setting: "Controlled via '与其他设备保持同步' in Browseokay Customize panel."
       })");
+
+constexpr net::NetworkTrafficAnnotationTag kBrowseokayIconProxyTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("browseokay_icon_proxy", R"(
+      semantics {
+        sender: "Browseokay New Tab Page"
+        description:
+          "Fetches vector icon assets from Simple Icons or Lobe Icons CDN "
+          "on behalf of same-origin chrome:// WebUI pages."
+        trigger: "User views or edits a shortcut using Simple Icons or Lobe Icons."
+        data: "Icon slug or filename."
+        destination: OTHER
+        destination_other: "cdn.simpleicons.org / cdn.jsdelivr.net"
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Icons are only loaded for configured or previewed site shortcuts."
+      })");
+
+std::string_view StripQueryAndLeadingSlash(std::string_view path) {
+  if (path.starts_with('/')) {
+    path.remove_prefix(1);
+  }
+  const size_t q = path.find('?');
+  if (q != std::string_view::npos) {
+    path = path.substr(0, q);
+  }
+  return path;
+}
+
+bool IsValidSimpleIconPath(std::string_view rest,
+                           std::string* out_slug,
+                           std::string* out_hex) {
+  if (!rest.ends_with(".svg")) {
+    return false;
+  }
+  rest.remove_suffix(4);
+  const size_t slash = rest.find('/');
+  if (slash == std::string_view::npos) {
+    return false;
+  }
+  const std::string_view slug = rest.substr(0, slash);
+  const std::string_view hex = rest.substr(slash + 1);
+  if (slug.empty() || slug.size() > 64 || hex.size() != 6) {
+    return false;
+  }
+  for (char c : slug) {
+    if (!base::IsAsciiLower(c) && !base::IsAsciiDigit(c) && c != '_') {
+      return false;
+    }
+  }
+  for (char c : hex) {
+    if (!base::IsHexDigit(c)) {
+      return false;
+    }
+  }
+  *out_slug = std::string(slug);
+  *out_hex = std::string(hex);
+  return true;
+}
+
+bool IsValidLobeIconFilename(std::string_view name) {
+  if (name.size() < 5 || name.size() > 80 || !name.ends_with(".svg") ||
+      name.find("..") != std::string_view::npos) {
+    return false;
+  }
+  for (char c : name) {
+    if (!base::IsAsciiLower(c) && !base::IsAsciiDigit(c) && c != '-' &&
+        c != '_' && c != '.') {
+      return false;
+    }
+  }
+  return true;
+}
+
+void HandleBrowseokayIconRequest(
+    scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory,
+    const std::string& raw_path,
+    content::WebUIDataSource::GotDataCallback callback) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  const std::string clean_path(StripQueryAndLeadingSlash(raw_path));
+
+  static base::NoDestructor<
+      std::map<std::string, scoped_refptr<base::RefCountedString>>>
+      icon_cache;
+  if (auto it = icon_cache->find(clean_path); it != icon_cache->end()) {
+    std::move(callback).Run(it->second);
+    return;
+  }
+
+  std::string upstream_url;
+  constexpr std::string_view kSimplePrefix = "bo-icon/simple/";
+  constexpr std::string_view kLobePrefix = "bo-icon/lobe/";
+  if (std::string_view(clean_path).starts_with(kSimplePrefix)) {
+    std::string slug;
+    std::string hex;
+    if (!IsValidSimpleIconPath(
+            std::string_view(clean_path).substr(kSimplePrefix.size()), &slug,
+            &hex)) {
+      std::move(callback).Run(nullptr);
+      return;
+    }
+    upstream_url = base::StrCat({"https://cdn.simpleicons.org/", slug, "/", hex});
+  } else if (std::string_view(clean_path).starts_with(kLobePrefix)) {
+    const std::string_view name =
+        std::string_view(clean_path).substr(kLobePrefix.size());
+    if (!IsValidLobeIconFilename(name)) {
+      std::move(callback).Run(nullptr);
+      return;
+    }
+    upstream_url = base::StrCat(
+        {"https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/",
+         name});
+  } else {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+
+  auto request = std::make_unique<network::ResourceRequest>();
+  request->url = GURL(upstream_url);
+  request->method = "GET";
+  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+
+  auto loader = network::SimpleURLLoader::Create(
+      std::move(request), kBrowseokayIconProxyTrafficAnnotation);
+  loader->SetTimeoutDuration(base::Seconds(8));
+  network::SimpleURLLoader* raw_loader = loader.get();
+  raw_loader->DownloadToString(
+      url_loader_factory.get(),
+      base::BindOnce(
+          [](std::unique_ptr<network::SimpleURLLoader> /*keep_alive*/,
+             std::string cache_key,
+             content::WebUIDataSource::GotDataCallback cb,
+             std::optional<std::string> body) {
+            if (!body.has_value() || body->empty()) {
+              std::move(cb).Run(nullptr);
+              return;
+            }
+            std::string lower_prefix =
+                base::ToLowerASCII(body->substr(0, std::min<size_t>(512, body->size())));
+            if (lower_prefix.find("<svg") == std::string::npos) {
+              std::move(cb).Run(nullptr);
+              return;
+            }
+            auto data =
+                base::MakeRefCounted<base::RefCountedString>(std::move(*body));
+            if (icon_cache->size() >= 512) {
+              icon_cache->clear();
+            }
+            icon_cache->insert_or_assign(std::move(cache_key), data);
+            std::move(cb).Run(data);
+          },
+          std::move(loader), clean_path, std::move(callback)),
+      256 * 1024);
+}
 
 constexpr net::NetworkTrafficAnnotationTag kWallpapersTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("browseokay_ntp_wallpapers", R"(
@@ -321,13 +478,34 @@ base::DictValue BrowseokayNtpHandler::BuildStateDict() {
   std::string daily_last_date;
 
   if (prefs) {
-    const std::string& wallpaper_json =
-        prefs->GetString(browseokay::kNtpWallpaperJsonPref);
-    if (!wallpaper_json.empty()) {
-      if (auto parsed =
-              base::JSONReader::ReadDict(wallpaper_json, base::JSON_PARSE_RFC)) {
-        wallpaper_val = base::Value(std::move(*parsed));
+    if (prefs->HasPrefPath(browseokay::kNtpWallpaperJsonPref)) {
+      const std::string& wallpaper_json =
+          prefs->GetString(browseokay::kNtpWallpaperJsonPref);
+      if (!wallpaper_json.empty()) {
+        if (auto parsed = base::JSONReader::ReadDict(wallpaper_json,
+                                                     base::JSON_PARSE_RFC)) {
+          wallpaper_val = base::Value(std::move(*parsed));
+        }
       }
+    } else {
+      // Default wallpaper for new users and after Reset All: 光束 · 薄荷.
+      base::DictValue default_wp;
+      default_wp.Set("id", "studio-rays-mint");
+      default_wp.Set("collection", "studio-rays");
+      default_wp.Set("type", "image");
+      default_wp.Set("title", "光束 · 薄荷");
+      default_wp.Set("credit", "Okayok Studio");
+      default_wp.Set("tone", "light");
+      default_wp.Set("dominant_color", "#bce1dc");
+      default_wp.Set("width", 3456);
+      default_wp.Set("height", 2304);
+      default_wp.Set(
+          "url",
+          "https://models.okayok.ai/wallpapers/v1/full/studio-rays-mint.webp");
+      default_wp.Set(
+          "thumb_url",
+          "https://models.okayok.ai/wallpapers/v1/thumb/studio-rays-mint.webp");
+      wallpaper_val = base::Value(std::move(default_wp));
     }
     const std::string& config_json =
         prefs->GetString(browseokay::kNtpConfigJsonPref);
@@ -354,7 +532,10 @@ base::DictValue BrowseokayNtpHandler::BuildStateDict() {
       }
     }
 
-    dim = std::clamp(prefs->GetInteger(browseokay::kNtpDimPref), 0, 70);
+    dim = prefs->HasPrefPath(browseokay::kNtpDimPref)
+              ? std::clamp(prefs->GetInteger(browseokay::kNtpDimPref), 0, 70)
+              : (prefs->HasPrefPath(browseokay::kNtpWallpaperJsonPref) ? 18
+                                                                      : 0);
     blur = std::clamp(prefs->GetInteger(browseokay::kNtpBlurPref), 0, 20);
     minimal_mode = prefs->GetBoolean(browseokay::kNtpMinimalModePref);
     show_clock = prefs->GetBoolean(browseokay::kNtpShowClockPref);
@@ -417,7 +598,9 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
           prefs->SetString(browseokay::kNtpWallpaperJsonPref, serialized);
         }
       } else if (wallpaper->is_none()) {
-        prefs->ClearPref(browseokay::kNtpWallpaperJsonPref);
+        // Store empty string explicitly so HasPrefPath() stays true and the
+        // cleared state is preserved instead of reverting to the default image.
+        prefs->SetString(browseokay::kNtpWallpaperJsonPref, "");
       }
     }
     if (const base::Value* config = payload.Find("config")) {
@@ -1189,4 +1372,22 @@ void BrowseokayNtpHandler::OnCloudJsonFetched(
   res.Set("ok", true);
   res.Set("data", std::move(*parsed));
   ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void InstallBrowseokayIconRequestFilter(Profile* profile,
+                                        content::WebUIDataSource* source) {
+  if (!profile || !source) {
+    return;
+  }
+  scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory =
+      profile->GetDefaultStoragePartition()
+          ->GetURLLoaderFactoryForBrowserProcess();
+  source->SetRequestFilter(
+      base::BindRepeating([](const std::string& path) {
+        const std::string_view clean = StripQueryAndLeadingSlash(path);
+        return clean.starts_with("bo-icon/simple/") ||
+               clean.starts_with("bo-icon/lobe/");
+      }),
+      base::BindRepeating(&HandleBrowseokayIconRequest,
+                          std::move(url_loader_factory)));
 }

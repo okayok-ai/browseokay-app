@@ -15,7 +15,8 @@ import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 type BusyAction = '' | 'random';
 type ViewMode = 'main' | 'gallery';
 type GalleryTab = 'pick' | 'sources';
-type PickSubTab = 'curated' | 'solid' | 'local' | 'recent' | 'favorites';
+type PickSubTab =
+    'curated' | 'studio' | 'solid' | 'local' | 'recent' | 'favorites';
 type ColorBucket =
     'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' |
     'black';
@@ -42,10 +43,31 @@ interface RotationSourceInfo {
 
 const PICK_SUB_TABS: PickSubTabInfo[] = [
   {id: 'curated', label: '5K 精选'},
+  {id: 'studio', label: '设计精选'},
   {id: 'solid', label: '纯色'},
   {id: 'local', label: '本地'},
   {id: 'recent', label: '最近'},
   {id: 'favorites', label: '收藏'},
+];
+
+const STUDIO_TAGS: CuratedTag[] = [
+  {id: 'all', label: '全部', collections: [], keywords: []},
+  {id: 'fold', label: '折光', collections: ['studio-fold'], keywords: []},
+  {id: 'ribbon', label: '光带', collections: ['studio-ribbon'], keywords: []},
+  {id: 'hills', label: '丘陵', collections: ['studio-hills'], keywords: []},
+  {id: 'petal', label: '花瓣', collections: ['studio-petal'], keywords: []},
+  {id: 'rays', label: '光束', collections: ['studio-rays'], keywords: []},
+  {id: 'silk', label: '丝绸', collections: ['studio-silk'], keywords: []},
+  {id: 'arc', label: '光弧', collections: ['studio-arc'], keywords: []},
+  {id: 'waves', label: '波浪', collections: ['studio-waves'], keywords: []},
+  {id: 'land', label: '风景', collections: ['studio-land'], keywords: []},
+  {id: 'cosmic', label: '宇宙', collections: ['studio-cosmic'], keywords: []},
+  {
+    id: 'gradient',
+    label: '渐变',
+    collections: ['studio-gradient'],
+    keywords: [],
+  },
 ];
 
 // The only sources 「自动更换壁纸」 may rotate through. Bing and NASA are excluded.
@@ -303,6 +325,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       return;
     }
     this.teardownScrollObserver_();
+    const scrollRoot = this.shadowRoot.querySelector('#galleryScroll');
     this.scrollObserver_ = new IntersectionObserver(
         entries => {
           if (entries.some(e => e.isIntersecting) && !this.providerLoading_ &&
@@ -310,7 +333,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
             void this.loadProviderPage_(true);
           }
         },
-        {rootMargin: '260px 0px'});
+        {root: scrollRoot, rootMargin: '260px 0px'});
     this.scrollObserver_.observe(sentinel);
     this.observedSentinel_ = sentinel;
   }
@@ -389,11 +412,17 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   protected getCuratedTags_(): CuratedTag[] {
-    return CURATED_TAGS;
+    return this.pickSubTab_ === 'studio' ? STUDIO_TAGS : CURATED_TAGS;
   }
 
   private getCurated5kItems_(): BrowseokayWallpaperItem[] {
-    return this.manifestItems_.filter(i => i.type === 'image');
+    return this.manifestItems_.filter(
+        i => i.type === 'image' && !i.id.startsWith('studio-'));
+  }
+
+  private getStudioItems_(): BrowseokayWallpaperItem[] {
+    return this.manifestItems_.filter(
+        i => i.type === 'image' && i.id.startsWith('studio-'));
   }
 
   private getGradientItems_(): BrowseokayWallpaperItem[] {
@@ -407,7 +436,8 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   private matchesCuratedTag_(item: BrowseokayWallpaperItem): boolean {
-    const tag = CURATED_TAGS.find(t => t.id === this.curatedTag_);
+    const tags = this.getCuratedTags_();
+    const tag = tags.find(t => t.id === this.curatedTag_);
     if (!tag || tag.id === 'all') {
       return true;
     }
@@ -420,7 +450,9 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   }
 
   private getFilteredCuratedItems_(): BrowseokayWallpaperItem[] {
-    return this.getCurated5kItems_().filter(item => {
+    const pool = this.pickSubTab_ === 'studio' ? this.getStudioItems_() :
+                                                 this.getCurated5kItems_();
+    return pool.filter(item => {
       if (this.curatedColor_ &&
           classifyDominantColor(item.dominant_color) !== this.curatedColor_) {
         return false;
@@ -441,6 +473,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   protected getPickItems_(): BrowseokayWallpaperItem[] {
     switch (this.pickSubTab_) {
       case 'curated':
+      case 'studio':
         return this.getFilteredCuratedItems_();
       case 'solid':
         return this.getGradientItems_();
@@ -453,9 +486,9 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     }
   }
 
-  // True while the curated manifest is loading or failed, in the 5K tab.
+  // True while the curated manifest is loading or failed, in image tabs.
   protected isCatalogPending_(): boolean {
-    return this.pickSubTab_ === 'curated' &&
+    return (this.pickSubTab_ === 'curated' || this.pickSubTab_ === 'studio') &&
         (this.catalogLoading_ || !!this.catalogError_);
   }
 
@@ -464,6 +497,9 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
       case 'curated':
         return this.getCurated5kItems_().length === 0 ? '暂无精选壁纸' :
                                                         '没有符合筛选条件的壁纸';
+      case 'studio':
+        return this.getStudioItems_().length === 0 ? '暂无设计壁纸' :
+                                                     '没有符合筛选条件的壁纸';
       case 'recent':
         return '使用过的壁纸会出现在这里';
       case 'favorites':
@@ -600,6 +636,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     const pools = [
       this.providerItems_,
       this.getCurated5kItems_(),
+      this.getStudioItems_(),
       this.getGradientItems_(),
       this.getFavoriteWallpapers_(),
       this.getRecentWallpapers_(),
@@ -780,7 +817,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   protected onGalleryTabClick_(e: Event) {
     const tab = (e.currentTarget as HTMLElement).dataset['tab'] as GalleryTab;
     this.galleryTab_ = tab;
-    this.parentElement?.scrollTo({top: 0});
+    this.shadowRoot.querySelector('#galleryScroll')?.scrollTo({top: 0});
     if (tab === 'sources' && !this.providerLoadedOnce_) {
       void this.loadProviderPage_(false);
     } else if (tab === 'pick') {
@@ -791,6 +828,9 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
   protected onPickSubTabClick_(e: Event) {
     const sub = (e.currentTarget as HTMLElement).dataset['sub'] as PickSubTab;
     this.pickSubTab_ = sub;
+    this.curatedColor_ = '';
+    this.curatedTag_ = 'all';
+    this.shadowRoot.querySelector('#galleryScroll')?.scrollTo({top: 0});
   }
 
   protected onCuratedColorClick_(e: Event) {
@@ -819,7 +859,7 @@ export class BrowseokayWallpaperPageElement extends CrLitElement {
     this.providerTag_ = 'all';
     this.providerColor_ = '';
     this.providerQuery_ = '';
-    this.parentElement?.scrollTo({top: 0});
+    this.shadowRoot.querySelector('#galleryScroll')?.scrollTo({top: 0});
     void this.loadProviderPage_(false);
   }
 

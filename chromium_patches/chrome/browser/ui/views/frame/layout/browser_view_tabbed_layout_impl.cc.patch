@@ -1,0 +1,47 @@
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+index 9a3cbaabc1fc2..55b1c54e9c19c 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -294,20 +294,22 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
+   switch (layout_data_->window_state) {
+     case WindowState::kNormal:
+     case WindowState::kMaximized: {
+-      // In content-height mode, split view outline serves as shadow box.
+-      info.shadow_box =
+-          has_side_panel && (has_infobar || !is_split_view || !is_force_to_top);
+-      const bool suppress_separator = info.shadow_box && is_force_to_top;
+-      info.multi_contents_separator = !suppress_separator && !has_infobar;
+-      info.top_container_separator = !suppress_separator && has_infobar;
++      // Browseokay: MultiContentsView always renders a permanent Island card
++      // (TLBR 4,6,6,6, 10px radius) and SidePanel paints a matching twin card.
++      // Never wrap the main area in Chromium's dynamic side-panel shadow_box,
++      // which caused a sudden double-card jump whenever a side panel opened.
++      info.shadow_box = false;
++      // Both the main web contents and side panel are floating Island cards
++      // below the toolbar, so the top hairline separator above only the left
++      // pane is redundant and visually breaks across the two-card gutter.
++      info.multi_contents_separator = false;
++      info.top_container_separator = has_infobar;
+       info.side_panel_top_padding = !is_force_to_top;
+-      info.adjust_for_missing_separator =
+-          suppress_separator && would_have_separator;
++      info.adjust_for_missing_separator = false;
+       break;
+     }
+     case WindowState::kFullscreen:
+-      // In fullscreen, split view outline serves as shadow box.
+-      info.shadow_box = has_side_panel && (has_infobar || !is_split_view);
++      info.shadow_box = false;
+       // Mac and ChromeOS display separators on their slide-in top containers.
+       // However, if top container elements are not visible (for example,
+       // because they are offscreen), the separator is not shown.
+@@ -316,8 +318,7 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
+       info.side_panel_top_padding = true;
+       break;
+     case WindowState::kFullscreenWithToolbar:
+-      // In fullscreen, split view outline serves as shadow box.
+-      info.shadow_box = has_side_panel && (has_infobar || !is_split_view);
++      info.shadow_box = false;
+       info.top_container_separator = !info.shadow_box && would_have_separator;
+       info.adjust_for_missing_separator =
+           info.shadow_box && would_have_separator;

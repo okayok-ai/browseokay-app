@@ -6,14 +6,15 @@ import type {BrowseokayDesktopPageElement} from './browseokay_desktop_page.js';
 
 export function getHtml(this: BrowseokayDesktopPageElement) {
   return html`<!--_html_template_start_-->
-<section class="bo-card">
-  <sp-heading class="bo-card-head"
-      @back-button-click="${this.onHeadingBackButtonClick_}"
+<div class="bo-header">
+  <sp-heading @back-button-click="${this.onHeadingBackButtonClick_}"
       back-button-aria-label="$i18n{backButton}">
     <h2 slot="heading">${this.getSectionHeading_()}</h2>
   </sp-heading>
+</div>
 
-  ${this.section !== 'animation' && this.isShortcutsHidden_() ? html`
+<div class="bo-scroll">
+  ${this.section !== 'open-target' && this.isShortcutsHidden_() ? html`
     <div class="bo-notice-bar">
       <span>已隐藏全部图标，以下设置暂不生效</span>
       <button type="button" class="bo-notice-btn"
@@ -61,7 +62,7 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
                 @click="${this.onRowsStepClick_}">-</button>
             <span class="step-val">${this.config.customRows}</span>
             <button type="button" class="step-btn" data-delta="1"
-                ?disabled="${this.config.customRows >= 5}"
+                ?disabled="${this.config.customRows >= 8}"
                 @click="${this.onRowsStepClick_}">+</button>
           </div>
         </div>
@@ -70,16 +71,40 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
           <span class="stepper-label">列数</span>
           <div class="stepper-ctrl">
             <button type="button" class="step-btn" data-delta="-1"
-                ?disabled="${this.config.customCols <= 3}"
+                ?disabled="${this.config.customCols <= 2}"
                 @click="${this.onColsStepClick_}">-</button>
             <span class="step-val">${this.config.customCols}</span>
             <button type="button" class="step-btn" data-delta="1"
-                ?disabled="${this.config.customCols >= 9}"
+                ?disabled="${this.config.customCols >= 12}"
                 @click="${this.onColsStepClick_}">+</button>
           </div>
         </div>
       </div>
     ` : ''}
+
+    <hr class="bo-divider">
+
+    <div class="bo-slider-item">
+      <div class="bo-slider-head">
+        <span class="bo-slider-title">区域宽度</span>
+        <span class="bo-slider-val">${this.config.gridWidthPct || 86}%</span>
+      </div>
+      <input class="bo-range" type="range" min="45" max="100" step="1"
+          style="${this.rangeStyle_(this.config.gridWidthPct || 86, 45, 100)}"
+          .value="${String(this.config.gridWidthPct || 86)}"
+          @input="${this.onGridWidthInput_}">
+    </div>
+
+    <div class="bo-slider-item">
+      <div class="bo-slider-head">
+        <span class="bo-slider-title">行间距</span>
+        <span class="bo-slider-val">${this.config.gridRowGap || 40}px</span>
+      </div>
+      <input class="bo-range" type="range" min="12" max="80" step="2"
+          style="${this.rangeStyle_(this.config.gridRowGap || 40, 12, 80)}"
+          .value="${String(this.config.gridRowGap || 40)}"
+          @input="${this.onGridRowGapInput_}">
+    </div>
   </div>
   ` : ''}
 
@@ -87,18 +112,21 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
   <div class="${this.isShortcutsHidden_() ? 'bo-section-disabled' : ''}">
     <div class="bo-toggle-row">
       <span class="bo-toggle-label">隐藏图标名称</span>
-      <cr-toggle ?checked="${this.config.hideIconLabel}"
-          @change="${this.onHideLabelChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.hideIconLabel)}"
+          aria-label="隐藏图标名称"
+          @click="${this.onHideLabelClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
     <div class="bo-toggle-row">
       <span class="bo-toggle-label">图标阴影</span>
-      <cr-toggle ?checked="${this.config.iconShadow !== false}"
-          @change="${this.onIconShadowChange_}"></cr-toggle>
-    </div>
-    <div class="bo-toggle-row">
-      <span class="bo-toggle-label">启动动画</span>
-      <cr-toggle ?checked="${this.config.iconLaunchAnim !== false}"
-          @change="${this.onIconLaunchAnimChange_}"></cr-toggle>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.iconShadow !== false)}"
+          aria-label="图标阴影"
+          @click="${this.onIconShadowClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
 
     <div class="bo-slider-item">
@@ -128,8 +156,8 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         <span class="bo-slider-title">图标大小</span>
         <span class="bo-slider-val">${this.config.iconSize}px</span>
       </div>
-      <input class="bo-range" type="range" min="44" max="84" step="1"
-          style="${this.rangeStyle_(this.config.iconSize, 44, 84)}"
+      <input class="bo-range" type="range" min="44" max="108" step="1"
+          style="${this.rangeStyle_(this.config.iconSize, 44, 108)}"
           .value="${String(this.config.iconSize)}"
           @input="${this.onIconSizeInput_}">
     </div>
@@ -226,11 +254,9 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         <span>淡入</span>
       </button>
     </div>
-    ${this.isShortcutsHidden_() ? html`
-      <div class="bo-caption">已隐藏全部图标，翻页动画暂不生效</div>
-    ` : ''}
+  ` : ''}
 
-    <div class="bo-group-title bo-section-spaced">打开方式</div>
+  ${this.section === 'open-target' ? html`
     <div class="bo-toggle-row ${this.isShortcutsHidden_() ? 'disabled' : ''}">
       <div class="bo-toggle-text">
         <span class="bo-toggle-label">在新标签页中打开网站</span>
@@ -238,9 +264,13 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
           <span class="bo-toggle-hint">已隐藏全部图标</span>
         ` : ''}
       </div>
-      <cr-toggle ?checked="${this.config.openSiteNewTab}"
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.openSiteNewTab)}"
+          aria-label="在新标签页中打开网站"
           ?disabled="${this.isShortcutsHidden_()}"
-          @change="${this.onOpenSiteNewTabChange_}"></cr-toggle>
+          @click="${this.onOpenSiteNewTabClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
     <div class="bo-toggle-row ${this.isSearchboxHidden_() ? 'disabled' : ''}">
       <div class="bo-toggle-text">
@@ -249,11 +279,15 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
           <span class="bo-toggle-hint">已隐藏搜索框</span>
         ` : ''}
       </div>
-      <cr-toggle ?checked="${this.config.openSearchNewTab}"
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(this.config.openSearchNewTab)}"
+          aria-label="在新标签页中打开搜索结果"
           ?disabled="${this.isSearchboxHidden_()}"
-          @change="${this.onOpenSearchNewTabChange_}"></cr-toggle>
+          @click="${this.onOpenSearchNewTabClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
     </div>
   ` : ''}
-</section>
+</div>
 <!--_html_template_end_-->`;
 }

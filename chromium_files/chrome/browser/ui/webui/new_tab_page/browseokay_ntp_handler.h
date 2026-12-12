@@ -13,9 +13,18 @@
 #include "components/prefs/pref_change_registrar.h"
 #include "content/public/browser/web_ui_message_handler.h"
 
+class Profile;
+
+namespace content {
+class WebUIDataSource;
+}  // namespace content
+
 namespace network {
 class SimpleURLLoader;
 }
+
+void InstallBrowseokayIconRequestFilter(Profile* profile,
+                                        content::WebUIDataSource* source);
 
 // Handles Browseokay New Tab Page preferences, custom site links, self-hosted
 // R2 wallpaper catalog fetches (with optional Pixabay search proxy via

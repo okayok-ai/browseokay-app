@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.ts b/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
-index 11bb25bb6fec9..b18c71341e20d 100644
+index 11bb25bb6fec9..f11f4b5840d5e 100644
 --- a/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
 +++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
 @@ -25,20 +25,113 @@ import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
@@ -228,7 +228,7 @@ index 11bb25bb6fec9..b18c71341e20d 100644
    }
  
    async handleFuseboxAction(action?: FuseboxAction) {
-@@ -429,10 +581,30 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+@@ -429,10 +581,36 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
    }
  
    protected shouldShowVoiceLens_(isEnabled: boolean): boolean {
@@ -237,6 +237,12 @@ index 11bb25bb6fec9..b18c71341e20d 100644
          !(this.dropdownIsVisible && this.composeButtonEnabled);
    }
  
++  protected shouldShowLensButton_(): boolean {
++    return this.shouldShowVoiceLens_(this.searchboxLensSearchEnabled_) &&
++        (this.searchEngineOverride === 'default' ||
++         this.searchEngineOverride === 'google');
++  }
++
 +  override navigateToMatch(matchIndex: number, e: KeyboardEvent|MouseEvent) {
 +    const match = this.result?.matches?.[matchIndex];
 +    if (this.openSearchNewTab && !e.metaKey && !e.ctrlKey && !e.altKey &&
@@ -260,7 +266,7 @@ index 11bb25bb6fec9..b18c71341e20d 100644
    override async handleKeyNavigation(e: KeyboardEvent) {
      if (this.composeButtonEnabled && e.key === 'Tab' &&
          this.$.input === this.shadowRoot.activeElement &&
-@@ -458,7 +630,95 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+@@ -458,7 +636,95 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
  
    override onInputWrapperFocusout(e: FocusEvent) {
      super.onInputWrapperFocusout(e);
@@ -357,7 +363,7 @@ index 11bb25bb6fec9..b18c71341e20d 100644
    }
  
    //============================================================================
-@@ -895,6 +1155,18 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+@@ -895,6 +1161,18 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
    protected onSearchboxInputTextUpdated_(
        e: CustomEvent<{value: string, isComposing: boolean}>) {
      this.hasUserInput_ = !!e.detail.value.trim();
@@ -376,7 +382,7 @@ index 11bb25bb6fec9..b18c71341e20d 100644
      this.onSearchboxInputTextUpdated(e);
    }
  
-@@ -952,6 +1224,9 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+@@ -952,6 +1230,9 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
    }
  
    protected computePlaceholderText_(placeholderText: string): string {
