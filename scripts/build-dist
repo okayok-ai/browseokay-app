@@ -15,6 +15,6 @@ verify_ninja_toolchain "$CHROMIUM_SRC/$DIST_OUT"
 cp "$ROOT/scripts/args.dist.gn" "$DIST_OUT/args.gn"
 ./buildtools/mac/gn gen "$DIST_OUT"
 NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"
-"$NINJA" -C "$DIST_OUT" chrome
+"$NINJA" -C "$DIST_OUT" -j "$NINJA_JOBS" chrome
 [ -d "$CHROMIUM_SRC/$DIST_OUT/Browseokay.app" ] && touch "$CHROMIUM_SRC/$DIST_OUT/Browseokay.app" || true
 echo "built: $CHROMIUM_SRC/$DIST_OUT/Browseokay.app"

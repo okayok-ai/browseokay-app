@@ -34,6 +34,8 @@ if [ -d "$CHROMIUM_SRC/third_party/ninja" ]; then
   export PATH="$CHROMIUM_SRC/third_party/ninja:$PATH"
 fi
 export NINJA="${NINJA:-$CHROMIUM_SRC/third_party/ninja/ninja}"
+# 默认限制 ninja 并发为 6，避免 24GB 内存机型编译重型目标时 OOM / 系统重启（可用 NINJA_JOBS 覆盖）。
+export NINJA_JOBS="${NINJA_JOBS:-6}"
 
 verify_ninja_toolchain() {
   local out_dir="$1"
