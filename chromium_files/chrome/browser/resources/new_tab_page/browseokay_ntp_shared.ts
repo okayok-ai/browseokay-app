@@ -6,6 +6,7 @@ import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {TemplateResult} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 export type HeaderMode = 'logo' | 'clock' | 'hidden';
+export type HeaderTimeFormat = 'auto' | '24h' | '12h';
 export type ShortcutMode = 'custom' | 'top';
 export type IconDensity = 'compact' | 'normal' | 'relaxed';
 export type IconStyle = 'original' | 'dark' | 'tinted';
@@ -103,6 +104,8 @@ export interface BrowseokayNtpConfig {
   pageLoop: boolean;
   keepSearchText: boolean;
   hideSearchButtons: boolean;
+  showVoiceSearch: boolean;
+  showLensSearch: boolean;
   wallpaperAutoInterval: WallpaperAutoInterval;
   wallpaperLastRotatedAt: number;
   openSearchNewTab: boolean;
@@ -114,6 +117,15 @@ export interface BrowseokayNtpConfig {
   localModifiedAt: number;
   lastSyncedLocalModifiedAt: number;
   showHeader: boolean;
+  headerTimeFormat: HeaderTimeFormat;
+  headerShowSeconds: boolean;
+  headerShowDate: boolean;
+  headerShowWeekday: boolean;
+  headerSubtitle: string;
+  headerSize: number;
+  headerOpacity: number;
+  headerColor: string;
+  headerShadow: boolean;
   searchEngine: SearchEngineId;
   showCornerButton: boolean;
 }
@@ -449,7 +461,7 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   showSearchbox: true,
   searchSize: 60,
   searchRadius: 28,
-  searchOpacity: 94,
+  searchOpacity: 50,
   showOneGoogleBar: true,
   showCards: false,
   showRandomFab: false,
@@ -463,7 +475,7 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   iconStyle: 'original',
   iconRadius: 50,
   iconSize: 72,
-  iconOpacity: 100,
+  iconOpacity: 75,
   iconShadow: true,
   hideIconLabel: false,
   wallpaperSource: 'all',
@@ -477,6 +489,8 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   pageLoop: true,
   keepSearchText: false,
   hideSearchButtons: false,
+  showVoiceSearch: true,
+  showLensSearch: true,
   wallpaperAutoInterval: 'never',
   wallpaperLastRotatedAt: 0,
   openSearchNewTab: false,
@@ -488,6 +502,15 @@ export const DEFAULT_BO_CONFIG: BrowseokayNtpConfig = {
   localModifiedAt: 0,
   lastSyncedLocalModifiedAt: 0,
   showHeader: true,
+  headerTimeFormat: 'auto',
+  headerShowSeconds: false,
+  headerShowDate: true,
+  headerShowWeekday: true,
+  headerSubtitle: 'BROWSEOKAY',
+  headerSize: 100,
+  headerOpacity: 75,
+  headerColor: '',
+  headerShadow: true,
   searchEngine: 'default',
   showCornerButton: true,
 };
@@ -1539,7 +1562,31 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
   // Deprecated knobs: kept in the schema, no longer user-configurable.
   merged.iconStyle = 'original';
   merged.labelShadow = true;
-  merged.showOneGoogleBar = false;
+  merged.showOneGoogleBar = merged.showOneGoogleBar !== false;
+  merged.keepSearchText = false;
+  const legacyHideButtons = src['hideSearchButtons'] === true;
+  merged.showVoiceSearch = typeof src['showVoiceSearch'] === 'boolean' ?
+      src['showVoiceSearch'] :
+      !legacyHideButtons;
+  merged.showLensSearch = typeof src['showLensSearch'] === 'boolean' ?
+      src['showLensSearch'] :
+      !legacyHideButtons;
+  if (!['auto', '24h', '12h'].includes(merged.headerTimeFormat)) {
+    merged.headerTimeFormat = 'auto';
+  }
+  merged.headerShowSeconds = merged.headerShowSeconds === true;
+  merged.headerShowDate = merged.headerShowDate !== false;
+  merged.headerShowWeekday = merged.headerShowWeekday !== false;
+  merged.headerSubtitle = typeof src['headerSubtitle'] === 'string' ?
+      src['headerSubtitle'].slice(0, 48) :
+      DEFAULT_BO_CONFIG.headerSubtitle;
+  merged.headerSize =
+      Math.min(150, Math.max(60, Math.round(merged.headerSize || 100)));
+  merged.headerOpacity =
+      Math.min(100, Math.max(10, Math.round(merged.headerOpacity ?? 75)));
+  merged.headerColor =
+      typeof merged.headerColor === 'string' ? merged.headerColor : '';
+  merged.headerShadow = merged.headerShadow !== false;
   if (!['slide', 'bounce', 'fade'].includes(merged.pageAnimation)) {
     merged.pageAnimation = 'slide';
   }
@@ -1552,6 +1599,12 @@ export function mergeBoConfig(raw?: Partial<BrowseokayNtpConfig> | null): Browse
       !Number.isFinite(merged.lastSyncedLocalModifiedAt)) {
     merged.lastSyncedLocalModifiedAt = 0;
   }
+  merged.searchRadius =
+      Math.min(28, Math.max(0, Math.round(merged.searchRadius ?? 28)));
+  merged.searchOpacity =
+      Math.min(100, Math.max(10, Math.round(merged.searchOpacity ?? 50)));
+  merged.iconOpacity =
+      Math.min(100, Math.max(10, Math.round(merged.iconOpacity ?? 75)));
   merged.gridWidthPct =
       Math.min(100, Math.max(50, Math.round(merged.gridWidthPct || 84)));
   merged.gridColGap =

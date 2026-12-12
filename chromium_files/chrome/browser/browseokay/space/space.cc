@@ -183,6 +183,11 @@ void Space::SetAgentTaskState(std::string state) {
   NotifyOverlay();
 }
 
+void Space::SetTemporaryAgentTitle(std::string title) {
+  temporary_agent_title_ = std::move(title);
+  NotifyOverlay();
+}
+
 void Space::SetDownloadBehavior(SpaceDownloadBehavior behavior,
                                 std::string path) {
   download_behavior_ = behavior;

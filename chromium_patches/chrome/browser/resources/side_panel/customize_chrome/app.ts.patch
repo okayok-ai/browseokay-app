@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.ts b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-index 9ec2ca049b633..91c753d50f2b6 100644
+index 9ec2ca049b633..028883553c7fd 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.ts
 @@ -10,6 +10,11 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
@@ -64,7 +64,7 @@ index 9ec2ca049b633..91c753d50f2b6 100644
  
 +export type DesktopSubSection =
 +    'layout' | 'icon' | 'font' | 'animation' | 'open-target';
-+export type ElementsSubSection = 'search' | 'view';
++export type ElementsSubSection = 'header' | 'search' | 'view';
 +
  const AppElementBase = HelpBubbleMixinLit(CrLitElement);
  
@@ -346,7 +346,7 @@ index 9ec2ca049b633..91c753d50f2b6 100644
          break;
        case CustomizeChromePage.OVERVIEW:
          assertNotReached();
-@@ -265,6 +362,192 @@ export class AppElement extends AppElementBase {
+@@ -265,6 +362,200 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -501,6 +501,14 @@ index 9ec2ca049b633..91c753d50f2b6 100644
 +        this.boConfig_.labelColor ? '自定义颜色' : '自动颜色'}`;
 +  }
 +
++  protected isHeaderHidden_(): boolean {
++    return !this.boConfig_.showHeader;
++  }
++
++  protected getHeaderSummary_(): string {
++    return this.boConfig_.showHeader ? '显示' : '已隐藏';
++  }
++
 +  protected isSearchboxHidden_(): boolean {
 +    return !this.boConfig_.showSearchbox;
 +  }
@@ -510,7 +518,7 @@ index 9ec2ca049b633..91c753d50f2b6 100644
 +  }
 +
 +  protected getViewSummary_(): string {
-+    return this.boConfig_.showHeader ? '显示标识' : '隐藏标识';
++    return this.boConfig_.showShortcuts ? '显示图标' : '极简视图';
 +  }
 +
 +  protected getAnimationSummary_(): string {
@@ -539,7 +547,7 @@ index 9ec2ca049b633..91c753d50f2b6 100644
    protected async onEditThemeClick_() {
      this.page_ = CustomizeChromePage.CATEGORIES;
      await this.updateComplete;
-@@ -284,7 +567,6 @@ export class AppElement extends AppElementBase {
+@@ -284,7 +575,6 @@ export class AppElement extends AppElementBase {
    protected async onLocalImageUpload_() {
      this.page_ = CustomizeChromePage.OVERVIEW;
      await this.updateComplete;
@@ -547,7 +555,7 @@ index 9ec2ca049b633..91c753d50f2b6 100644
    }
  
    protected onWallpaperSearchClick_() {
-@@ -299,32 +581,6 @@ export class AppElement extends AppElementBase {
+@@ -299,32 +589,6 @@ export class AppElement extends AppElementBase {
      page.focusOnBackButton();
    }
  
@@ -580,7 +588,7 @@ index 9ec2ca049b633..91c753d50f2b6 100644
    protected onToolbarCustomizationButtonClick_() {
      this.openToolbarCustomizationPage();
      chrome.metricsPrivate.recordUserAction(
-@@ -340,7 +596,8 @@ export class AppElement extends AppElementBase {
+@@ -340,7 +604,8 @@ export class AppElement extends AppElementBase {
    }
  
    private pageSupportedOnNonFirstPartyNtps() {

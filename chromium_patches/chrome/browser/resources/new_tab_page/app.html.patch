@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.html b/chrome/browser/resources/new_tab_page/app.html
-index 349f1471a2e70..67faa3a2cbc74 100644
+index 349f1471a2e70..27577f290bb3a 100644
 --- a/chrome/browser/resources/new_tab_page/app.html
 +++ b/chrome/browser/resources/new_tab_page/app.html
 @@ -1,6 +1,24 @@
@@ -27,7 +27,7 @@ index 349f1471a2e70..67faa3a2cbc74 100644
  <div id="content">
    ${this.enableThreadsRail_ ? html`
      <cr-left-hand-side id="lhsWrapper"
-@@ -12,27 +30,13 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -12,11 +30,14 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          data-position-x="${this.theme_?.backgroundImage?.positionX || ''}">
        <slot name="backgroundImage"></slot>
      </div>
@@ -39,27 +39,12 @@ index 349f1471a2e70..67faa3a2cbc74 100644
          <iframe id="microsoftAuth" src="${this.microsoftAuthIframePath_}"></iframe>
        ` : ''}
 -      ${this.lazyRender_ && this.oneGoogleBarEnabled_ ? html`
--        ${this.ntpRealboxNextEnabled_ ? html`
--          <div id="oneGoogleBarStackingContext">
--            <div id="oneGoogleBarScrim" ?hidden="${!this.showBackgroundImage_}"
--                ?fixed="${this.scrolledToTop_}"></div>
--            <ntp-iframe id="oneGoogleBar" src="${this.oneGoogleBarIframePath_}"
--                ?hidden="${!this.oneGoogleBarLoaded_}">
--            </ntp-iframe>
--          </div>
--        ` : html`
--          <div id="oneGoogleBarScrim" ?hidden="${!this.showBackgroundImage_}"
--              ?fixed="${this.scrolledToTop_}"></div>
--          <ntp-iframe id="oneGoogleBar" src="${this.oneGoogleBarIframePath_}"
--              ?hidden="${!this.oneGoogleBarLoaded_}">
--          </ntp-iframe>
--        `}
--      ` : ''}
-+      <!-- Browseokay: the OneGoogleBar is never rendered on this NTP. -->
-       ${this.lazyRender_ && this.widgetPlatformEnabled_ ? html`
-         <ntp-preset-chip id="presetChip"
-             .presets="${this.presets_}"
-@@ -41,23 +45,77 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
++      ${this.lazyRender_ && this.oneGoogleBarEnabled_ &&
++        this.boConfig_.showOneGoogleBar ? html`
+         ${this.ntpRealboxNextEnabled_ ? html`
+           <div id="oneGoogleBarStackingContext">
+             <div id="oneGoogleBarScrim" ?hidden="${!this.showBackgroundImage_}"
+@@ -41,23 +62,85 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
              @preset-selected="${this.onPresetSelected_}">
          </ntp-preset-chip>
        ` : ''}
@@ -72,16 +57,24 @@ index 349f1471a2e70..67faa3a2cbc74 100644
 -      </ntp-logo>
 +      <!-- Browseokay: the Google logo / Doodle is replaced by the clock. -->
 +      ${this.boConfig_.showHeader ? html`
-+        <div id="browseokayHeader">
++        <div id="browseokayHeader"
++            class="${this.boConfig_.headerShadow === false ? 'no-shadow' : ''}"
++            style="${this.getBoHeaderStyle_()}">
 +          <div id="browseokayClock" role="timer" aria-label="${this.boTimeText_}">
 +            <span class="bo-clock-digits">${this.boClockHour_}</span>
 +            <span class="bo-clock-colon" aria-hidden="true">:</span>
 +            <span class="bo-clock-digits">${this.boClockMinute_}</span>
++            ${this.boConfig_.headerShowSeconds ? html`
++              <span class="bo-clock-colon" aria-hidden="true">:</span>
++              <span class="bo-clock-digits">${this.boClockSecond_}</span>
++            ` : ''}
 +            ${this.boClockPeriod_ ? html`
 +              <span class="bo-clock-period">${this.boClockPeriod_}</span>
 +            ` : ''}
 +          </div>
-+          <div id="browseokaySubline">${this.boDateText_} · BROWSEOKAY</div>
++          ${this.boDateText_ ? html`
++            <div id="browseokaySubline">${this.boDateText_}</div>
++          ` : ''}
 +        </div>
 +      ` : ''}
        ${this.ntpRealboxNextEnabled_ ? html`
@@ -144,7 +137,7 @@ index 349f1471a2e70..67faa3a2cbc74 100644
              ?color-source-is-baseline="${this.colorSourceIsBaseline}"
              @open-composebox="${this.onOpenComposebox_}"
              @open-lens-search="${this.onOpenLensSearch_}"
-@@ -71,11 +129,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -71,11 +154,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
              searchbox-layout-mode="${this.ntpRealboxNextEnabled_ ? 'Compact' : ''}"
              .inVoiceSearchMode="${this.showVoiceSearchOverlay_}"
              ?ntp-realbox-next-enabled="${this.ntpRealboxNextEnabled_}"
@@ -155,13 +148,13 @@ index 349f1471a2e70..67faa3a2cbc74 100644
              .energyEffectAnimationEnabled="${this.energyEffectAnimationEnabled_}"
              .contextManagementInComposeboxEnabled="${this.contextManagementInComposeboxEnabled_}"
              ?multi-line-enabled="${this.multiLineEnabled_}"
-+            ?hide-action-buttons="${this.boConfig_.hideSearchButtons}"
-+            .keepSearchText="${this.boConfig_.keepSearchText}"
++            ?hide-voice-search="${!this.boConfig_.showVoiceSearch}"
++            ?hide-lens-search="${!this.boConfig_.showLensSearch}"
 +            .openSearchNewTab="${this.boConfig_.openSearchNewTab}"
              ?inert="${!this.realboxShown_}">
          </ntp-searchbox>
          <div id="dialogAnchor"></div>
-@@ -124,20 +186,29 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -124,20 +211,29 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          </cr-toast>
        ` : ''}
        ${this.lazyRender_ ? html`
@@ -204,7 +197,7 @@ index 349f1471a2e70..67faa3a2cbc74 100644
            <ntp-modules id="modules"
                ?modules-shown-to-user="${this.modulesShownToUser}"
                .containerWidth="${this.rhsWidth_}"
-@@ -162,7 +233,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -162,7 +258,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          ${ this.showIndividualPromos_() ? html`
              <individual-promos></individual-promos>
          ` : '' }
@@ -213,7 +206,7 @@ index 349f1471a2e70..67faa3a2cbc74 100644
            <a id="backgroundImageAttribution"
                href="${this.backgroundImageAttributionUrl_}"
                ?hidden="${!this.backgroundImageAttribution1_}">
-@@ -177,19 +248,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -177,19 +273,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
                ${this.backgroundImageAttribution2_}
              </div>
            </a>
@@ -233,7 +226,7 @@ index 349f1471a2e70..67faa3a2cbc74 100644
          ` : ''}
          ${this.showThemeAttribution_() ? html`
            <div id="themeAttribution">
-@@ -250,6 +308,122 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -250,6 +333,122 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
      </div>
    </div>
  </div>

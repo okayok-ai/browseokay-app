@@ -1,7 +1,16 @@
 diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts b/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
-index f4ed7981570c8..cb0582d81e5ab 100644
+index f4ed7981570c8..f5dfca676592d 100644
 --- a/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
 +++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
+@@ -46,7 +46,7 @@ export function getHtml(this: NtpSearchboxElement) {
+         ${getContextualEntrypointHtml.bind(this)()}
+       </div>
+     ` : ''}
+-    ${this.shouldShowVoiceLens_(this.searchboxVoiceSearchEnabled_) ? html`
++    ${this.shouldShowVoiceButton_() ? html`
+       <div slot="action-buttons" class="searchbox-icon-button-container voice">
+         <button id="voiceSearchButton" class="searchbox-icon-button"
+             tabindex="${
 @@ -56,7 +56,7 @@ export function getHtml(this: NtpSearchboxElement) {
          </button>
        </div>

@@ -1,0 +1,67 @@
+diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.css b/chrome/browser/resources/new_tab_page/ntp_searchbox.css
+index edec01c6839b7..810ebf16d3bd3 100644
+--- a/chrome/browser/resources/new_tab_page/ntp_searchbox.css
++++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.css
+@@ -13,7 +13,7 @@
+   /* --ntp-search-box-width is defined by ntp-app (app.css) and varies with
+    * its container queries, so it's read here directly. */
+   --cr-searchbox-width: var(--ntp-search-box-width);
+-  --cr-searchbox-border-radius: calc(0.5 * var(--cr-searchbox-height));
++  --cr-searchbox-border-radius: var(--bo-search-radius, calc(0.5 * var(--cr-searchbox-height)));
+   --cr-searchbox-icon-width: 26px;
+   --cr-searchbox-inner-icon-margin: 8px;
+   --cr-searchbox-voice-icon-offset: 16px;
+@@ -81,6 +81,12 @@
+   box-shadow: none;
+ }
+ 
++:host(:focus-within),
++:host([dropdown-is-visible]) {
++  --color-searchbox-background: var(--bo-search-solid-bg, #fff);
++  --color-searchbox-results-background: var(--bo-search-solid-bg, #fff);
++}
++
+ #inputWrapper {
+   background-color: var(--color-searchbox-background);
+   border-radius: var(--cr-searchbox-border-radius);
+@@ -90,6 +96,7 @@
+   height: auto;
+   min-height: var(--cr-searchbox-height);
+   position: relative;
++  transition: background-color 140ms ease;
+   width: 100%;
+ }
+ 
+@@ -160,8 +167,13 @@ cr-searchbox-input::part(searchbox-input) {
+   color: var(--color-searchbox-selection-foreground);
+ }
+ 
++:host cr-searchbox-input::part(icon),
+ :host(:not([ntp-realbox-next-enabled])) cr-searchbox-input::part(icon) {
+-  align-self: center;
++  display: none;
++}
++
++cr-searchbox-input::part(input-inner-container) {
++  padding-inline-start: 56px;
+ }
+ 
+ .searchbox-icon-button {
+@@ -248,7 +260,7 @@ cr-searchbox-input::part(searchbox-input) {
+ }
+ 
+ :host([ntp-realbox-next-enabled]) {
+-  --cr-searchbox-border-radius: 28px;
++  --cr-searchbox-border-radius: var(--bo-search-radius, 28px);
+   --cr-searchbox-dropdown-padding-bottom: 10px;
+   --cr-searchbox-dropdown-padding-top: 10px;
+   --cr-searchbox-height: 56px;
+@@ -312,7 +324,7 @@ cr-searchbox-dropdown::part(dropdown-content) {
+ 
+ #inputContainer {
+   background-color: var(--color-searchbox-background);
+-  border-radius: 26px;
++  border-radius: var(--cr-searchbox-border-radius);
+   box-shadow: var(--cr-searchbox-shadow);
+   display: flex;
+   flex-direction: column;

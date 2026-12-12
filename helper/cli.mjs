@@ -34,6 +34,7 @@ const USAGE = `Usage:
   browseokay ntp <get|sites|config|wallpaper> [options]
   browseokay bookmarks <list|add|update|move|remove> [options]
   browseokay prefs <list|get|set> [options]
+  browseokay control <start|status|stop> [options]
   browseokay import list
   browseokay import --browser <chrome|edge|brave|arc> [--profile <dir>]
   browseokay help
@@ -58,6 +59,8 @@ Commands:
         Inspect and organize browser bookmarks and bookmark folders.
   prefs <list|get|set> [options]
         Inspect or update allowlisted browser preferences safely.
+  control <start|status|stop> [options]
+        Engage, update, or release the unified Agent control overlay on a user Space.
   import list
         List installed Chrome/Edge/Brave/Arc profiles available for import.
   import --browser <browser> [--profile <dir>]
@@ -376,7 +379,7 @@ async function main() {
         continue;
       }
       if (a.startsWith("-")) continue;
-      if (a === "ntp" || a === "bookmarks" || a === "prefs") {
+      if (a === "ntp" || a === "bookmarks" || a === "prefs" || a === "control") {
         workspaceCmdIdx = i;
       }
       break;

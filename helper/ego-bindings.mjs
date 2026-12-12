@@ -198,6 +198,36 @@ export function installEgoBindings(client, options = {}) {
       return call("setAgentTaskState", [state]);
     },
 
+    beginAgentControl(options) {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `beginAgentControl: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      if (
+        options !== undefined &&
+        (!options || typeof options !== "object" || Array.isArray(options))
+      ) {
+        throw invalidArgument("beginAgentControl: expected options object");
+      }
+      return call("beginAgentControl", options !== undefined ? [options] : []);
+    },
+
+    endAgentControl(options) {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `endAgentControl: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      if (
+        options !== undefined &&
+        (!options || typeof options !== "object" || Array.isArray(options))
+      ) {
+        throw invalidArgument("endAgentControl: expected options object");
+      }
+      return call("endAgentControl", options !== undefined ? [options] : []);
+    },
+
     createTab(url) {
       requireArity("createTab", arguments, 1);
       requireString("createTab", url);

@@ -640,7 +640,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   }
 
   protected getHostStyle_(): string {
-    const iconOpacity = Math.min(100, Math.max(30, this.config.iconOpacity ?? 100)) / 100;
+    const iconOpacity = Math.min(100, Math.max(10, this.config.iconOpacity ?? 75)) / 100;
     const m = this.computeFluidMetrics_();
     const parts = [
       `--bo-icon-size: ${m.effectiveIconSize}px`,

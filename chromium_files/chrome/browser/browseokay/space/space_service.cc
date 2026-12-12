@@ -233,6 +233,18 @@ SpaceCardSnapshot::SpaceCardSnapshot(const SpaceCardSnapshot&) = default;
 SpaceCardSnapshot::SpaceCardSnapshot(SpaceCardSnapshot&&) = default;
 SpaceCardSnapshot& SpaceCardSnapshot::operator=(SpaceCardSnapshot&&) = default;
 
+struct SpaceService::TemporaryControlLease {
+  TemporaryControlLease() = default;
+  ~TemporaryControlLease() = default;
+
+  std::string prev_ownership = "user";
+  TaskStatus prev_task_status = TaskStatus::kNone;
+  bool explicit_session = false;
+  bool user_stopped = false;
+  base::TimeDelta ttl = base::Milliseconds(1800);
+  base::OneShotTimer release_timer;
+};
+
 // static
 SpaceService* SpaceService::GetInstance() {
   static base::NoDestructor<SpaceService> instance;
@@ -1808,11 +1820,15 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
   }
   const std::string closed_profile_id = space->profile_id();
   if (!space->pending_removal()) {
+    if (temporary_control_leases_.contains(id)) {
+      ReleaseTemporaryControlLease(id, /*clear_stop_guard=*/true);
+    }
     // Closing the window keeps the Space so Space Manager can reopen it.
     RememberClosedSpace(*space);
   } else {
     DeletePrivateDownloadDirectory(*space);
     RemoveClosedRecord(*space);
+    temporary_control_leases_.erase(id);
     spaces_.erase(id);
     EraseSpaceFromOrder(id);
   }
@@ -1878,6 +1894,22 @@ void SpaceService::PersistSpace(const Space& space) {
     return;
   }
   const SessionID window_id = browser->GetSessionID();
+  const auto lease_it = temporary_control_leases_.find(space.id());
+  const std::string& persisted_ownership =
+      lease_it != temporary_control_leases_.end()
+          ? lease_it->second->prev_ownership
+          : space.ownership();
+  const bool persisted_user_in_control =
+      lease_it != temporary_control_leases_.end() ? false
+                                                  : space.user_in_control();
+  const std::string persisted_reason =
+      lease_it != temporary_control_leases_.end()
+          ? std::string()
+          : space.user_in_control_reason();
+  const TaskStatus persisted_status =
+      lease_it != temporary_control_leases_.end()
+          ? lease_it->second->prev_task_status
+          : space.task_status();
   using space_session::kSpaceCreatedByKey;
   using space_session::kSpaceIdKey;
   using space_session::kSpaceNameKey;
@@ -1886,15 +1918,15 @@ void SpaceService::PersistSpace(const Space& space) {
                               base::NumberToString(space.id()));
   session->AddWindowExtraData(window_id, kSpaceNameKey, space.name());
   session->AddWindowExtraData(window_id, kSpaceCreatedByKey, space.created_by());
-  session->AddWindowExtraData(window_id, kSpaceOwnershipKey, space.ownership());
+  session->AddWindowExtraData(window_id, kSpaceOwnershipKey,
+                              persisted_ownership);
   session->AddWindowExtraData(window_id, space_session::kSpaceUserInControlKey,
-                              space.user_in_control() ? "1" : "0");
+                              persisted_user_in_control ? "1" : "0");
   session->AddWindowExtraData(
-      window_id, space_session::kSpaceUserInControlReasonKey,
-      space.user_in_control_reason());
+      window_id, space_session::kSpaceUserInControlReasonKey, persisted_reason);
   session->AddWindowExtraData(
       window_id, space_session::kSpaceTaskStatusKey,
-      base::NumberToString(static_cast<int>(space.task_status())));
+      base::NumberToString(static_cast<int>(persisted_status)));
   session->AddWindowExtraData(window_id, space_session::kSpacePinnedKey,
                               space.is_pinned() ? "1" : "0");
   session->AddWindowExtraData(window_id, space_session::kSpaceDetachedKey,
@@ -2080,12 +2112,23 @@ void SpaceService::HandleOverlayTakeOverPressed(int space_id) {
     // not by the overlay Take over button.
     return;
   }
+  auto lease_it = temporary_control_leases_.find(space_id);
   if (space->user_in_control()) {
     // "Return to agent" hands the same task back. Ownership stays agent.
     space->SetUserInControl(false);
+    if (lease_it != temporary_control_leases_.end() && lease_it->second) {
+      lease_it->second->release_timer.Start(
+          FROM_HERE, lease_it->second->ttl,
+          base::BindOnce(&SpaceService::ReleaseTemporaryControlLease,
+                         weak_factory_.GetWeakPtr(), space_id,
+                         /*clear_stop_guard=*/true));
+    }
   } else {
     // "Take over" is the user taking the running task.
     space->SetUserInControl(true, "manual_takeover");
+    if (lease_it != temporary_control_leases_.end() && lease_it->second) {
+      lease_it->second->release_timer.Stop();
+    }
   }
   OnSpaceControlChanged(*space);
 }
@@ -2093,6 +2136,17 @@ void SpaceService::HandleOverlayTakeOverPressed(int space_id) {
 void SpaceService::HandleOverlayStopPressed(int space_id) {
   Space* space = FindSpace(space_id);
   if (!space) {
+    return;
+  }
+  auto lease_it = temporary_control_leases_.find(space_id);
+  if (lease_it != temporary_control_leases_.end() && lease_it->second) {
+    ReleaseTemporaryControlLease(space_id, /*clear_stop_guard=*/false);
+    lease_it->second->user_stopped = true;
+    lease_it->second->release_timer.Start(
+        FROM_HERE, base::Milliseconds(3000),
+        base::BindOnce(&SpaceService::ReleaseTemporaryControlLease,
+                       weak_factory_.GetWeakPtr(), space_id,
+                       /*clear_stop_guard=*/true));
     return;
   }
   if (space->task_status() == TaskStatus::kDone ||
@@ -2485,6 +2539,7 @@ base::Value SpaceService::CloseTaskSpace(
   }
   DeletePrivateDownloadDirectory(*space);
   RemoveClosedRecord(*space);
+  temporary_control_leases_.erase(id);
   spaces_.erase(id);
   EraseSpaceFromOrder(id);
   NotifySpacesChanged();
@@ -2552,6 +2607,29 @@ base::Value SpaceService::TakeOverTaskSpace(
 base::Value SpaceService::SetAgentTaskState(
     std::optional<int> selected_space_id,
     const std::string& state) {
+  if (!selected_space_id.has_value()) {
+    for (const auto& [sid, lease] : temporary_control_leases_) {
+      if (!lease || lease->user_stopped) {
+        continue;
+      }
+      if (Space* leased_space = FindSpace(sid)) {
+        if (leased_space->user_in_control()) {
+          return ErrorResult(
+              EgoControlErrorMessage(leased_space->user_in_control_reason()),
+              ego_errors::kTaskSpaceUserInControl);
+        }
+        leased_space->SetAgentTaskState(state);
+        lease->release_timer.Start(
+            FROM_HERE, lease->ttl,
+            base::BindOnce(&SpaceService::ReleaseTemporaryControlLease,
+                           weak_factory_.GetWeakPtr(), sid,
+                           /*clear_stop_guard=*/true));
+        NotifySpacesChanged();
+        return base::Value(base::NumberToString(leased_space->id()) +
+                           " state updated.");
+      }
+    }
+  }
   base::Value error;
   Space* space = RequireSelectedSpace(selected_space_id, &error);
   if (!space) {
@@ -2563,6 +2641,304 @@ base::Value SpaceService::SetAgentTaskState(
   space->SetAgentTaskState(state);
   NotifySpacesChanged();
   return base::Value(base::NumberToString(space->id()) + " state updated.");
+}
+
+Space* SpaceService::ResolveWorkspaceControlSpace(
+    std::optional<int> preferred_space_id,
+    const std::optional<std::string>& profile_id) {
+  if (preferred_space_id.has_value()) {
+    if (Space* s = FindSpace(*preferred_space_id); s && s->browser()) {
+      return s;
+    }
+  }
+  std::string target_profile;
+  if (profile_id.has_value() && !profile_id->empty()) {
+    target_profile = *profile_id;
+  } else if (g_browser_process && g_browser_process->profile_manager()) {
+    target_profile = g_browser_process->profile_manager()
+                         ->GetLastUsedProfileDir()
+                         .BaseName()
+                         .AsUTF8Unsafe();
+  }
+
+  for (const auto& [sid, lease] : temporary_control_leases_) {
+    if (!lease || lease->user_stopped) {
+      continue;
+    }
+    if (Space* s = FindSpace(sid);
+        s && s->browser() &&
+        (target_profile.empty() || s->profile_id() == target_profile)) {
+      return s;
+    }
+  }
+
+  for (const auto& [id, space] : spaces_) {
+    if (!space || !space->browser() || !space->browser()->GetWindow()) {
+      continue;
+    }
+    if (!target_profile.empty() && space->profile_id() != target_profile) {
+      continue;
+    }
+    if (IsSpaceWindowActiveOnStage(
+            space->browser()->GetWindow()->GetNativeWindow())) {
+      return space.get();
+    }
+  }
+
+  if (GlobalBrowserCollection::GetInstance()) {
+    BrowserWindowInterface* target_browser = nullptr;
+    GlobalBrowserCollection::GetInstance()->ForEach(
+        [&](BrowserWindowInterface* browser) {
+          if (!IsSpaceEligibleBrowser(browser) || !browser->GetWindow()) {
+            return true;
+          }
+          if (!target_profile.empty() &&
+              ProfileIdForBrowserPtr(browser) != target_profile) {
+            return true;
+          }
+          target_browser = browser;
+          return false;
+        },
+        BrowserCollection::Order::kActivation);
+    if (!target_browser && !target_profile.empty()) {
+      GlobalBrowserCollection::GetInstance()->ForEach(
+          [&](BrowserWindowInterface* browser) {
+            if (!IsSpaceEligibleBrowser(browser) || !browser->GetWindow()) {
+              return true;
+            }
+            target_browser = browser;
+            return false;
+          },
+          BrowserCollection::Order::kActivation);
+    }
+    if (target_browser) {
+      if (Space* existing = FindSpaceByBrowser(target_browser)) {
+        return existing;
+      }
+      return EnsureBrowserIsSpace(target_browser);
+    }
+  }
+
+  for (const auto& [id, space] : spaces_) {
+    if (space && space->browser()) {
+      if (target_profile.empty() || space->profile_id() == target_profile) {
+        return space.get();
+      }
+    }
+  }
+  return nullptr;
+}
+
+void SpaceService::ReleaseTemporaryControlLease(int space_id,
+                                                bool clear_stop_guard) {
+  auto it = temporary_control_leases_.find(space_id);
+  if (it == temporary_control_leases_.end()) {
+    return;
+  }
+  std::unique_ptr<TemporaryControlLease>& lease = it->second;
+  const bool already_stopped = lease && lease->user_stopped;
+  const std::string prev_ownership =
+      lease ? lease->prev_ownership : std::string("user");
+  const TaskStatus prev_status =
+      lease ? lease->prev_task_status : TaskStatus::kNone;
+  if (lease) {
+    lease->release_timer.Stop();
+  }
+  if (clear_stop_guard) {
+    temporary_control_leases_.erase(it);
+  }
+  if (!already_stopped) {
+    if (Space* space = FindSpace(space_id)) {
+      space->SetTemporaryAgentTitle({});
+      space->SetAgentTaskState({});
+      space->SetOwnership(prev_ownership);
+      space->SetTaskStatus(prev_status);
+      space->SetUserInControl(false);
+      PersistSpace(*space);
+    }
+    NotifySpacesChanged();
+  }
+}
+
+base::Value SpaceService::BeginAgentControl(
+    std::optional<int> selected_space_id,
+    const base::DictValue& options) {
+  std::optional<int> opt_space_id = options.FindInt("spaceId");
+  std::optional<std::string> profile_id;
+  if (const std::string* p = options.FindString("profileId"); p && !p->empty()) {
+    profile_id = *p;
+  }
+  const std::string* raw_title = options.FindString("title");
+  const std::string title =
+      (raw_title && !raw_title->empty()) ? *raw_title : "Browseokay Agent";
+  const std::string* raw_status = options.FindString("status");
+  const std::string status =
+      (raw_status && !raw_status->empty()) ? *raw_status : "Agent 正在操控";
+  int ttl_ms = options.FindInt("ttlMs").value_or(300000);
+  ttl_ms = std::clamp(ttl_ms, 3000, 600000);
+
+  Space* space = ResolveWorkspaceControlSpace(
+      opt_space_id.has_value() ? opt_space_id : selected_space_id, profile_id);
+  if (!space) {
+    base::DictValue res;
+    res.Set("ok", true);
+    res.Set("attached", false);
+    return base::Value(std::move(res));
+  }
+
+  const int id = space->id();
+  if (!temporary_control_leases_.contains(id) &&
+      space->ownership() == "agent") {
+    base::Value error;
+    if (!EnsureAgentControl(*space, &error)) {
+      return error;
+    }
+    space->SetAgentTaskState(status);
+    NotifySpacesChanged();
+    base::DictValue res;
+    res.Set("ok", true);
+    res.Set("attached", true);
+    res.Set("spaceId", id);
+    res.Set("temporary", false);
+    return base::Value(std::move(res));
+  }
+
+  auto& lease = temporary_control_leases_[id];
+  if (!lease) {
+    lease = std::make_unique<TemporaryControlLease>();
+    lease->prev_ownership = space->ownership();
+    lease->prev_task_status = space->task_status();
+  }
+  lease->user_stopped = false;
+  lease->explicit_session = true;
+  lease->ttl = base::Milliseconds(ttl_ms);
+
+  space->SetTemporaryAgentTitle(title);
+  space->SetTaskStatus(TaskStatus::kRunning);
+  space->SetOwnership("agent");
+  space->SetUserInControl(false);
+  space->SetAgentTaskState(status);
+  lease->release_timer.Start(
+      FROM_HERE, lease->ttl,
+      base::BindOnce(&SpaceService::ReleaseTemporaryControlLease,
+                     weak_factory_.GetWeakPtr(), id,
+                     /*clear_stop_guard=*/true));
+  NotifySpacesChanged();
+
+  base::DictValue res;
+  res.Set("ok", true);
+  res.Set("attached", true);
+  res.Set("spaceId", id);
+  res.Set("temporary", true);
+  res.Set("title", title);
+  res.Set("status", status);
+  return base::Value(std::move(res));
+}
+
+base::Value SpaceService::EndAgentControl(
+    std::optional<int> selected_space_id,
+    const base::DictValue& options) {
+  std::optional<int> target_id = options.FindInt("spaceId");
+  if (!target_id.has_value()) {
+    target_id = selected_space_id;
+  }
+  std::string target_profile;
+  if (const std::string* p = options.FindString("profileId"); p && !p->empty()) {
+    target_profile = *p;
+  }
+  if (!target_id.has_value() || !temporary_control_leases_.contains(*target_id)) {
+    target_id.reset();
+    for (const auto& [sid, lease] : temporary_control_leases_) {
+      Space* s = FindSpace(sid);
+      if (target_profile.empty() || !s || s->profile_id() == target_profile) {
+        target_id = sid;
+        break;
+      }
+    }
+  }
+  base::DictValue res;
+  res.Set("ok", true);
+  if (target_id.has_value() && temporary_control_leases_.contains(*target_id)) {
+    ReleaseTemporaryControlLease(*target_id, /*clear_stop_guard=*/true);
+    res.Set("spaceId", *target_id);
+    res.Set("released", true);
+  } else {
+    res.Set("released", false);
+  }
+  return base::Value(std::move(res));
+}
+
+bool SpaceService::AcquireWorkspaceAgentControl(
+    std::optional<int> selected_space_id,
+    const std::optional<std::string>& profile_id,
+    const std::string& title,
+    const std::string& status,
+    base::Value* error_out) {
+  Space* space = ResolveWorkspaceControlSpace(selected_space_id, profile_id);
+  if (!space) {
+    return true;
+  }
+  const int id = space->id();
+  auto lease_it = temporary_control_leases_.find(id);
+  if (lease_it != temporary_control_leases_.end() && lease_it->second) {
+    TemporaryControlLease* lease = lease_it->second.get();
+    if (lease->user_stopped) {
+      if (error_out) {
+        *error_out = ErrorResult("Agent control was stopped by the user.",
+                                 ego_errors::kTaskSpaceInactive);
+      }
+      return false;
+    }
+    if (space->user_in_control()) {
+      if (error_out) {
+        *error_out = ErrorResult(
+            EgoControlErrorMessage(space->user_in_control_reason()),
+            ego_errors::kTaskSpaceUserInControl);
+      }
+      return false;
+    }
+    if (!lease->explicit_session) {
+      lease->ttl = base::Milliseconds(1800);
+      space->SetTemporaryAgentTitle(title);
+    }
+    space->SetAgentTaskState(status);
+    lease->release_timer.Start(
+        FROM_HERE, lease->ttl,
+        base::BindOnce(&SpaceService::ReleaseTemporaryControlLease,
+                       weak_factory_.GetWeakPtr(), id,
+                       /*clear_stop_guard=*/true));
+    NotifySpacesChanged();
+    return true;
+  }
+
+  if (space->IsAssignedToAgent()) {
+    if (!EnsureAgentControl(*space, error_out)) {
+      return false;
+    }
+    space->SetAgentTaskState(status);
+    NotifySpacesChanged();
+    return true;
+  }
+
+  auto& lease = temporary_control_leases_[id];
+  lease = std::make_unique<TemporaryControlLease>();
+  lease->prev_ownership = space->ownership();
+  lease->prev_task_status = space->task_status();
+  lease->explicit_session = false;
+  lease->ttl = base::Milliseconds(1800);
+
+  space->SetTemporaryAgentTitle(title);
+  space->SetTaskStatus(TaskStatus::kRunning);
+  space->SetOwnership("agent");
+  space->SetUserInControl(false);
+  space->SetAgentTaskState(status);
+  lease->release_timer.Start(
+      FROM_HERE, lease->ttl,
+      base::BindOnce(&SpaceService::ReleaseTemporaryControlLease,
+                     weak_factory_.GetWeakPtr(), id,
+                     /*clear_stop_guard=*/true));
+  NotifySpacesChanged();
+  return true;
 }
 
 base::Value SpaceService::CreateTab(std::optional<int> selected_space_id,
@@ -2821,6 +3197,7 @@ base::Value SpaceService::DeleteSpaces(const base::DictValue& options) {
     } else {
       DeletePrivateDownloadDirectory(*space);
       RemoveClosedRecord(*space);
+      temporary_control_leases_.erase(id);
       spaces_.erase(id);
       EraseSpaceFromOrder(id);
     }

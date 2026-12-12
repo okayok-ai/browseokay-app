@@ -38,6 +38,12 @@ const PREFS_HELP = `Usage:
   browseokay prefs set <key> <value> [--profile <id>] [--pretty]
 `;
 
+const CONTROL_HELP = `Usage:
+  browseokay control start [--title <text>] [--status <text>] [--space <id>] [--profile <id>] [--ttl <ms>] [--pretty]
+  browseokay control status <text> [--pretty]
+  browseokay control stop [--space <id>] [--profile <id>] [--pretty]
+`;
+
 function validateServerName(name) {
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(name)) {
     throw new Error(
@@ -135,6 +141,9 @@ function parseWorkspaceArgs(argv, initialServerName) {
     "url",
     "urls",
     "title",
+    "status",
+    "space",
+    "ttl",
     "folder",
     "name",
     "index",
@@ -574,11 +583,61 @@ async function handlePrefsCommand(client, positionals, flags) {
 function helpForCommand(command) {
   if (command === "ntp") return NTP_HELP;
   if (command === "bookmarks") return BOOKMARKS_HELP;
+  if (command === "control") return CONTROL_HELP;
   return PREFS_HELP;
 }
 
+async function handleControlCommand(client, positionals, flags) {
+  const sub = positionals[0] || "start";
+  const parseSpaceFlag = () => {
+    if (flags.space === undefined) return undefined;
+    const n = Number(flags.space);
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new Error("--space must be a positive integer");
+    }
+    return n;
+  };
+  if (sub === "start") {
+    const opts = {};
+    if (flags.title !== undefined) opts.title = flags.title;
+    if (flags.status !== undefined) opts.status = flags.status;
+    if (flags.profile !== undefined) opts.profileId = flags.profile;
+    const spaceId = parseSpaceFlag();
+    if (spaceId !== undefined) opts.spaceId = spaceId;
+    if (flags.ttl !== undefined) {
+      const ttl = Number(flags.ttl);
+      if (!Number.isFinite(ttl) || ttl <= 0) {
+        throw new Error("--ttl must be a positive number");
+      }
+      opts.ttlMs = ttl;
+    }
+    const res = await callRpc(client, "beginAgentControl", [opts]);
+    writeJson(res, flags.pretty);
+    return 0;
+  }
+  if (sub === "status") {
+    const text = positionals.slice(1).join(" ") || flags.status;
+    if (!text) {
+      throw new Error("control status requires <text>");
+    }
+    const res = await callRpc(client, "setAgentTaskState", [text]);
+    writeJson(res, flags.pretty);
+    return 0;
+  }
+  if (sub === "stop") {
+    const opts = {};
+    if (flags.profile !== undefined) opts.profileId = flags.profile;
+    const spaceId = parseSpaceFlag();
+    if (spaceId !== undefined) opts.spaceId = spaceId;
+    const res = await callRpc(client, "endAgentControl", [opts]);
+    writeJson(res, flags.pretty);
+    return 0;
+  }
+  throw new Error(`Unknown control subcommand: ${sub}`);
+}
+
 /**
- * Execute `ntp`, `bookmarks`, or `prefs` workspace CLI command.
+ * Execute `ntp`, `bookmarks`, `prefs`, or `control` workspace CLI command.
  */
 export async function runWorkspaceCommand(
   command,
@@ -610,6 +669,9 @@ export async function runWorkspaceCommand(
     }
     if (command === "prefs") {
       return await handlePrefsCommand(client, parsed.positionals, parsed.flags);
+    }
+    if (command === "control") {
+      return await handleControlCommand(client, parsed.positionals, parsed.flags);
     }
     throw new Error(`Unsupported workspace command: ${command}`);
   } finally {

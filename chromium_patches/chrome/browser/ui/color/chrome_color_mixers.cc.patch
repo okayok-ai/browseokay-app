@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
-index 721cb586c20bd..6b2e768ae54bd 100644
+index 721cb586c20bd..175742c1c9f92 100644
 --- a/chrome/browser/ui/color/chrome_color_mixers.cc
 +++ b/chrome/browser/ui/color/chrome_color_mixers.cc
 @@ -9,6 +9,7 @@
@@ -23,39 +23,18 @@ index 721cb586c20bd..6b2e768ae54bd 100644
  
  namespace {
  
-@@ -66,6 +72,49 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
+@@ -66,6 +72,28 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
    // Must be the last one in order to override other mixer colors.
    AddNativeChromeColorMixer(provider, key);
  
-+  // Browseokay: airy light flat chrome palette aligned with ego lite
-+  // (pure off-white #F7F7F8 tabstrip + white toolbar + borderless omnibox +
-+  // soft rounded pill active tab). Respects dark mode and user themes.
++  // Browseokay: airy light toolbar palette aligned with ego lite (pure off-white
++  // #F7F7F8 chrome + white toolbar + borderless omnibox), while leaving tabstrip
++  // and tabs using Chromium's native GM3 colors.
 +  if (!key.custom_theme &&
 +      key.color_mode == ui::ColorProviderKey::ColorMode::kLight) {
 +    ui::ColorMixer& mixer = provider->AddMixer();
 +    constexpr SkColor kEgoChromeBg = SkColorSetRGB(0xF7, 0xF7, 0xF8);
-+    constexpr SkColor kEgoActiveTabPill = SkColorSetRGB(0xE8, 0xE8, 0xEB);
-+    constexpr SkColor kEgoHoverTabPill = SkColorSetRGB(0xEF, 0xEF, 0xF2);
 +    constexpr SkColor kEgoDivider = SkColorSetRGB(0xEB, 0xEB, 0xED);
-+
-+    mixer[ui::kColorFrameActive] = {kEgoChromeBg};
-+    mixer[ui::kColorFrameInactive] = {kEgoChromeBg};
-+    mixer[kColorTabBackgroundInactiveFrameActive] = {kEgoChromeBg};
-+    mixer[kColorTabBackgroundInactiveFrameInactive] = {kEgoChromeBg};
-+    mixer[kColorTabBackgroundActiveFrameActive] = {kEgoActiveTabPill};
-+    mixer[kColorTabBackgroundActiveFrameInactive] = {kEgoActiveTabPill};
-+    mixer[kColorTabBackgroundInactiveHoverFrameActive] = {kEgoHoverTabPill};
-+    mixer[kColorTabBackgroundInactiveHoverFrameInactive] = {kEgoHoverTabPill};
-+    mixer[kColorTabForegroundActiveFrameActive] = {
-+        SkColorSetRGB(0x1D, 0x1D, 0x1F)};
-+    mixer[kColorTabForegroundActiveFrameInactive] = {
-+        SkColorSetRGB(0x1D, 0x1D, 0x1F)};
-+    mixer[kColorTabForegroundInactiveFrameActive] = {
-+        SkColorSetRGB(0x5A, 0x5A, 0x60)};
-+    mixer[kColorTabForegroundInactiveFrameInactive] = {
-+        SkColorSetRGB(0x78, 0x78, 0x80)};
-+    mixer[kColorTabDividerFrameActive] = {SkColorSetRGB(0xE2, 0xE2, 0xE6)};
-+    mixer[kColorTabDividerFrameInactive] = {SkColorSetRGB(0xE6, 0xE6, 0xEA)};
 +
 +    mixer[kColorToolbar] = {SK_ColorWHITE};
 +    mixer[kColorBookmarkBarBackground] = {SK_ColorWHITE};

@@ -115,10 +115,10 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         <span class="bo-slider-title">图标不透明度</span>
         <span class="bo-slider-val">${this.config.iconOpacity}%</span>
       </div>
-      <input class="bo-range" type="range" min="30" max="100" step="1"
+      <input class="bo-range" type="range" min="10" max="100" step="1"
           title="双击恢复默认值"
           data-field="iconOpacity"
-          style="${this.rangeStyle_(this.config.iconOpacity, 30, 100)}"
+          style="${this.rangeStyle_(this.config.iconOpacity, 10, 100)}"
           .value="${String(this.config.iconOpacity)}"
           @input="${this.onIconOpacityInput_}"
           @dblclick="${this.onRangeDblclick_}"

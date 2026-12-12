@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index 60b3e6366a6dc..f839fe7f595ae 100644
+index 60b3e6366a6dc..e91b02ccc6302 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
 @@ -199,7 +199,8 @@ cr-most-visited {
@@ -12,7 +12,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
    position: relative;
    z-index: 2;
  }
-@@ -293,14 +294,717 @@ ntp-searchbox[shown] {
+@@ -293,14 +294,723 @@ ntp-searchbox[shown] {
  }
  
  #customizeButtons {
@@ -92,18 +92,19 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +    transform: translateY(6px);
 +  }
 +  to {
-+    opacity: 1;
++    opacity: var(--bo-header-opacity, 1);
 +    transform: none;
 +  }
 +}
 +
 +#browseokayHeader {
 +  align-items: center;
-+  animation: bo-fade-up 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
++  animation: bo-fade-up 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 +  display: flex;
 +  flex-direction: column;
 +  flex-shrink: 0;
 +  margin-bottom: clamp(10px, 2.0cqh, 22px);
++  opacity: var(--bo-header-opacity, 0.75);
 +  text-align: center;
 +  user-select: none;
 +}
@@ -118,10 +119,10 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +
 +#browseokayClock {
 +  align-items: baseline;
-+  color: var(--color-new-tab-page-primary-foreground, #1f1f1f);
++  color: var(--bo-header-color, var(--color-new-tab-page-primary-foreground, #1f1f1f));
 +  display: flex;
 +  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-+  font-size: round(down, clamp(36px, min(6.2cqw, 9.8cqh), 136px), 1px);
++  font-size: calc(round(down, clamp(36px, min(6.2cqw, 9.8cqh), 136px), 1px) * var(--bo-header-scale, 1));
 +  font-variant-numeric: tabular-nums;
 +  font-weight: 280;
 +  letter-spacing: -0.035em;
@@ -130,7 +131,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +}
 +
 +#rhsContent[data-composition='centered'] #browseokayClock {
-+  font-size: round(down, clamp(64px, min(11.5cqh, 9cqw), 144px), 1px);
++  font-size: calc(round(down, clamp(64px, min(11.5cqh, 9cqw), 144px), 1px) * var(--bo-header-scale, 1));
 +}
 +
 +.bo-clock-colon {
@@ -149,9 +150,9 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +}
 +
 +#browseokaySubline {
-+  color: var(--color-new-tab-page-secondary-foreground, #5f6368);
++  color: var(--bo-header-color, var(--color-new-tab-page-secondary-foreground, #5f6368));
 +  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-+  font-size: round(down, clamp(10.5px, min(0.95cqw, 1.5cqh), 16px), 1px);
++  font-size: calc(round(down, clamp(10.5px, min(0.95cqw, 1.5cqh), 16px), 1px) * clamp(0.8, var(--bo-header-scale, 1), 1.35));
 +  font-weight: 300;
 +  letter-spacing: 0.22em;
 +  line-height: 1.35;
@@ -176,7 +177,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +  }
 +
 +  #browseokayClock {
-+    font-size: round(down, clamp(30px, min(5.8cqw, 9.2cqh), 52px), 1px);
++    font-size: calc(round(down, clamp(30px, min(5.8cqw, 9.2cqh), 52px), 1px) * var(--bo-header-scale, 1));
 +  }
 +
 +  #browseokaySubline {
@@ -192,27 +193,32 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +
 +/* Over a wallpaper: ink or white text based on wallpaper tone + dim only. */
 +:host([has-browseokay-wallpaper]) #browseokayClock {
-+  color: #18181b;
++  color: var(--bo-header-color, #18181b);
 +  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.28),
 +               0 0 24px rgba(255, 255, 255, 0.22);
 +}
 +
 +:host([has-browseokay-wallpaper]) #browseokaySubline {
-+  color: rgba(24, 24, 27, 0.78);
++  color: var(--bo-header-color, rgba(24, 24, 27, 0.78));
 +  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.28),
 +               0 0 16px rgba(255, 255, 255, 0.2);
 +}
 +
 +:host([browseokay-wallpaper-dark]) #browseokayClock {
-+  color: #fff;
++  color: var(--bo-header-color, #fff);
 +  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.24),
 +               0 4px 24px rgba(0, 0, 0, 0.3);
 +}
 +
 +:host([browseokay-wallpaper-dark]) #browseokaySubline {
-+  color: rgba(255, 255, 255, 0.86);
++  color: var(--bo-header-color, rgba(255, 255, 255, 0.86));
 +  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.24),
 +               0 2px 14px rgba(0, 0, 0, 0.28);
++}
++
++#browseokayHeader.no-shadow #browseokayClock,
++#browseokayHeader.no-shadow #browseokaySubline {
++  text-shadow: none;
 +}
 +
 +#searchboxContainer:not([hidden]) {
@@ -371,7 +377,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +  line-height: 16px;
 +  max-width: min(30cqw, 240px);
 +  overflow: hidden;
-+  position: fixed;
+   position: fixed;
 +  text-decoration: none;
 +  text-overflow: ellipsis;
 +  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.3);
@@ -431,7 +437,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
 +  display: flex;
 +  gap: 8px;
 +  inset-inline-end: var(--ntp-bottom-controls-inset_, 18px);
-   position: fixed;
++  position: fixed;
 +  z-index: 6;
 +}
 +
@@ -733,7 +739,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
    width: 1px;
  }
  
-@@ -562,12 +1266,11 @@ ntp-lens-upload-dialog {
+@@ -562,12 +1272,11 @@ ntp-lens-upload-dialog {
   * #rhsContent itself: a size container ignores its content when sizing,
   * which would break the min-width: fit-content on #rhsContent. */
  #rhsWrapper {
@@ -751,7 +757,7 @@ index 60b3e6366a6dc..f839fe7f595ae 100644
  }
  
  /* With the LHS present, #rhsWrapper changes width on every frame of the LHS
-@@ -615,18 +1318,33 @@ ntp-lens-upload-dialog {
+@@ -615,18 +1324,33 @@ ntp-lens-upload-dialog {
  #rhsContent {
    /* safe: children wider than this column are start-aligned instead of
     * centered, so they can't spill over #lhsWrapper. */

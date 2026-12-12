@@ -273,25 +273,72 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     return RejectResult("snapshot requires async dispatch",
                         ego_errors::kSnapshotFailed);
   }
+  if (name == "beginAgentControl") {
+    base::DictValue opts;
+    if (!params.empty() && params[0].is_dict()) {
+      opts = params[0].GetDict().Clone();
+    }
+    return spaces->BeginAgentControl(selected_space_id_, opts);
+  }
+  if (name == "endAgentControl") {
+    base::DictValue opts;
+    if (!params.empty() && params[0].is_dict()) {
+      opts = params[0].GetDict().Clone();
+    }
+    return spaces->EndAgentControl(selected_space_id_, opts);
+  }
+  auto acquire_workspace_control = [&](const std::string& title,
+                                       const std::string& status,
+                                       base::Value* error_out) {
+    std::optional<std::string> profile_id;
+    if (params.size() > 1 && params[1].is_dict()) {
+      if (const std::string* p = params[1].GetDict().FindString("profileId");
+          p && !p->empty()) {
+        profile_id = *p;
+      }
+    }
+    return spaces->AcquireWorkspaceAgentControl(selected_space_id_, profile_id,
+                                                title, status, error_out);
+  };
   if (name == "ntpGetState") {
     return workspace::NtpGetState(params);
   }
   if (name == "ntpSaveState") {
+    base::Value error;
+    if (!acquire_workspace_control("新标签页操作", "正在更新新标签页", &error)) {
+      return error;
+    }
     return workspace::NtpSaveState(params);
   }
   if (name == "bookmarksList") {
     return workspace::BookmarksList(params);
   }
   if (name == "bookmarksAdd") {
+    base::Value error;
+    if (!acquire_workspace_control("书签整理", "正在添加书签", &error)) {
+      return error;
+    }
     return workspace::BookmarksAdd(params);
   }
   if (name == "bookmarksUpdate") {
+    base::Value error;
+    if (!acquire_workspace_control("书签整理", "正在更新书签", &error)) {
+      return error;
+    }
     return workspace::BookmarksUpdate(params);
   }
   if (name == "bookmarksMove") {
+    base::Value error;
+    if (!acquire_workspace_control("书签整理", "正在移动书签", &error)) {
+      return error;
+    }
     return workspace::BookmarksMove(params);
   }
   if (name == "bookmarksRemove") {
+    base::Value error;
+    if (!acquire_workspace_control("书签整理", "正在移除书签", &error)) {
+      return error;
+    }
     return workspace::BookmarksRemove(params);
   }
   if (name == "prefsList") {
@@ -301,6 +348,10 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     return workspace::PrefsGet(params);
   }
   if (name == "prefsSet") {
+    base::Value error;
+    if (!acquire_workspace_control("浏览器设置", "正在更新浏览器设置", &error)) {
+      return error;
+    }
     return workspace::PrefsSet(params);
   }
   return NotImplemented(name);

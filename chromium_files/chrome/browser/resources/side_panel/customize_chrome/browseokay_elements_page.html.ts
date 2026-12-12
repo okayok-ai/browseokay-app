@@ -14,6 +14,146 @@ export function getHtml(this: BrowseokayElementsPageElement) {
 </div>
 
 <div class="bo-scroll">
+  ${this.section === 'header' ? html`
+    <div class="bo-toggle-row">
+      <span class="bo-toggle-label">隐藏顶部标识</span>
+      <button type="button" role="switch" class="bo-switch"
+          aria-checked="${String(!this.config.showHeader)}"
+          aria-label="隐藏顶部标识"
+          @click="${this.onHideHeaderClick_}">
+        <span class="bo-switch-thumb"></span>
+      </button>
+    </div>
+
+    ${this.config.showHeader ? html`
+      <div class="bo-group-title bo-section-spaced">时间制式</div>
+      <div class="bo-chip-grid">
+        <button type="button"
+            class="bo-chip ${(this.config.headerTimeFormat || 'auto') === 'auto' ? 'active' : ''}"
+            data-format="auto" @click="${this.onHeaderTimeFormatClick_}">跟随系统</button>
+        <button type="button"
+            class="bo-chip ${this.config.headerTimeFormat === '24h' ? 'active' : ''}"
+            data-format="24h" @click="${this.onHeaderTimeFormatClick_}">24 小时</button>
+        <button type="button"
+            class="bo-chip ${this.config.headerTimeFormat === '12h' ? 'active' : ''}"
+            data-format="12h" @click="${this.onHeaderTimeFormatClick_}">12 小时</button>
+      </div>
+
+      <div class="bo-toggle-row bo-section-spaced">
+        <span class="bo-toggle-label">显示秒数</span>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.headerShowSeconds)}"
+            aria-label="显示秒数"
+            @click="${this.onHeaderShowSecondsClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
+      </div>
+      <div class="bo-toggle-row">
+        <span class="bo-toggle-label">显示日期</span>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.headerShowDate !== false)}"
+            aria-label="显示日期"
+            @click="${this.onHeaderShowDateClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
+      </div>
+      <div class="bo-toggle-row">
+        <span class="bo-toggle-label">显示星期</span>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.headerShowWeekday !== false)}"
+            aria-label="显示星期"
+            @click="${this.onHeaderShowWeekdayClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="bo-slider-item">
+        <div class="bo-slider-head">
+          <span class="bo-slider-title">副标题文案</span>
+        </div>
+        <input class="edit-input" type="text" maxlength="48"
+            placeholder="留空不显示，如 BROWSEOKAY"
+            .value="${this.config.headerSubtitle ?? ''}"
+            @input="${this.onHeaderSubtitleInput_}">
+      </div>
+
+      <div class="bo-slider-item">
+        <div class="bo-slider-head">
+          <span class="bo-slider-title">大小缩放</span>
+          <span class="bo-slider-val">${this.config.headerSize || 100}%</span>
+        </div>
+        <input class="bo-range" type="range" min="60" max="150" step="1"
+            title="双击恢复默认值"
+            data-field="headerSize"
+            style="${this.rangeStyle_(this.config.headerSize || 100, 60, 150)}"
+            .value="${String(this.config.headerSize || 100)}"
+            @dblclick="${this.onRangeDblclick_}"
+            @input="${this.onHeaderSizeInput_}">
+      </div>
+
+      <div class="bo-slider-item">
+        <div class="bo-slider-head">
+          <span class="bo-slider-title">不透明度</span>
+          <span class="bo-slider-val">${this.config.headerOpacity ?? 75}%</span>
+        </div>
+        <input class="bo-range" type="range" min="10" max="100" step="1"
+            title="双击恢复默认值"
+            data-field="headerOpacity"
+            style="${this.rangeStyle_(this.config.headerOpacity ?? 75, 10, 100)}"
+            .value="${String(this.config.headerOpacity ?? 75)}"
+            @dblclick="${this.onRangeDblclick_}"
+            @input="${this.onHeaderOpacityInput_}">
+      </div>
+
+      <div class="bo-toggle-row">
+        <span class="bo-toggle-label">文字阴影</span>
+        <button type="button" role="switch" class="bo-switch"
+            aria-checked="${String(this.config.headerShadow !== false)}"
+            aria-label="文字阴影"
+            @click="${this.onHeaderShadowClick_}">
+          <span class="bo-switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="bo-slider-item">
+        <div class="bo-slider-head">
+          <span class="bo-slider-title">文字颜色</span>
+        </div>
+        <div class="font-swatch-row">
+          ${this.getHeaderColorPresets_().map(item => html`
+            ${item === '' ? html`
+              <button type="button"
+                  class="font-swatch-btn auto ${(this.config.headerColor || '') === '' ? 'selected' : ''}"
+                  title="自动" data-color=""
+                  @click="${this.onHeaderColorClick_}">
+                ${(this.config.headerColor || '') === '' ? html`
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none"
+                      stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2.5 6.2L5 8.7 9.5 3.6"></path>
+                  </svg>
+                ` : ''}
+              </button>
+            ` : html`
+              <button type="button"
+                  class="font-swatch-btn ${(this.config.headerColor || '').toLowerCase() === item.toLowerCase() ? 'selected' : ''}"
+                  style="background:${item};"
+                  title="${item}" data-color="${item}"
+                  @click="${this.onHeaderColorClick_}"></button>
+            `}
+          `)}
+          <label class="font-swatch-btn rainbow ${this.isCustomHeaderColor_() ? 'selected' : ''}"
+              title="自定义文字颜色">
+            <input type="color"
+                .value="${this.config.headerColor || '#ffffff'}"
+                @input="${this.onHeaderColorPickerInput_}">
+          </label>
+        </div>
+      </div>
+    ` : html`
+      <div class="bo-notice">已隐藏顶部标识，关闭上方开关即可恢复并调整其余选项。</div>
+    `}
+  ` : ''}
   ${this.section === 'search' ? html`
     <div class="bo-toggle-row">
       <span class="bo-toggle-label">隐藏搜索框</span>
@@ -38,20 +178,23 @@ export function getHtml(this: BrowseokayElementsPageElement) {
       <div class="bo-caption">仅影响新标签页</div>
 
       <div class="bo-toggle-row bo-section-spaced">
-        <span class="bo-toggle-label">保留搜索框内容</span>
+        <span class="bo-toggle-label">显示语音搜索</span>
         <button type="button" role="switch" class="bo-switch"
-            aria-checked="${String(this.config.keepSearchText)}"
-            aria-label="保留搜索框内容"
-            @click="${this.onKeepSearchTextClick_}">
+            aria-checked="${String(this.config.showVoiceSearch)}"
+            aria-label="显示语音搜索"
+            @click="${this.onShowVoiceSearchClick_}">
           <span class="bo-switch-thumb"></span>
         </button>
       </div>
       <div class="bo-toggle-row">
-        <span class="bo-toggle-label">隐藏搜索按钮</span>
+        <div class="bo-toggle-text">
+          <span class="bo-toggle-label">显示图片搜索</span>
+          <span class="bo-toggle-hint">仅 Google 引擎支持</span>
+        </div>
         <button type="button" role="switch" class="bo-switch"
-            aria-checked="${String(this.config.hideSearchButtons)}"
-            aria-label="隐藏搜索按钮"
-            @click="${this.onHideSearchButtonsClick_}">
+            aria-checked="${String(this.config.showLensSearch)}"
+            aria-label="显示图片搜索"
+            @click="${this.onShowLensSearchClick_}">
           <span class="bo-switch-thumb"></span>
         </button>
       </div>
@@ -89,10 +232,10 @@ export function getHtml(this: BrowseokayElementsPageElement) {
           <span class="bo-slider-title">搜索框不透明度</span>
           <span class="bo-slider-val">${this.config.searchOpacity}%</span>
         </div>
-        <input class="bo-range" type="range" min="40" max="100" step="1"
+        <input class="bo-range" type="range" min="10" max="100" step="1"
             title="双击恢复默认值"
             data-field="searchOpacity"
-            style="${this.rangeStyle_(this.config.searchOpacity, 40, 100)}"
+            style="${this.rangeStyle_(this.config.searchOpacity, 10, 100)}"
             .value="${String(this.config.searchOpacity)}"
             @dblclick="${this.onRangeDblclick_}"
             @input="${this.onSearchOpacityInput_}">
@@ -100,13 +243,17 @@ export function getHtml(this: BrowseokayElementsPageElement) {
     ` : html`
       <div class="bo-notice">已隐藏新标签页搜索框，关闭上方开关即可恢复并调整其余选项。</div>
     `}
-  ` : html`
+  ` : ''}
+  ${this.section === 'view' ? html`
     <div class="bo-toggle-row">
-      <span class="bo-toggle-label">显示顶部标识</span>
+      <div class="bo-toggle-text">
+        <span class="bo-toggle-label">显示顶部 Google 快捷栏</span>
+        <span class="bo-toggle-hint">Gmail、图片、Google 应用与账号入口</span>
+      </div>
       <button type="button" role="switch" class="bo-switch"
-          aria-checked="${String(this.config.showHeader)}"
-          aria-label="显示顶部标识"
-          @click="${this.onShowHeaderClick_}">
+          aria-checked="${String(this.config.showOneGoogleBar)}"
+          aria-label="显示顶部 Google 快捷栏"
+          @click="${this.onShowOneGoogleBarClick_}">
         <span class="bo-switch-thumb"></span>
       </button>
     </div>
@@ -166,7 +313,7 @@ export function getHtml(this: BrowseokayElementsPageElement) {
         </button>
       </div>
     ` : ''}
-  `}
+  ` : ''}
 </div>
 <!--_html_template_end_-->`;
 }

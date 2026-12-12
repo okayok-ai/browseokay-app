@@ -6,12 +6,12 @@ import '/strings.m.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {getHtml} from './browseokay_elements_page.html.js';
-import type {BrowseokayNtpConfig, SearchEngineId, SearchEngineInfo} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, saveBrowseokayNtpState, SEARCH_ENGINES} from './browseokay_ntp_shared.js';
+import type {BrowseokayNtpConfig, HeaderTimeFormat, SearchEngineId, SearchEngineInfo} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, LABEL_COLOR_PRESETS, saveBrowseokayNtpState, SEARCH_ENGINES} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_subpage_shared.css.js';
 import {browserProxyFactory} from './customize_chrome.mojom-webui.js';
 
-export type ElementsSection = 'search' | 'view';
+export type ElementsSection = 'header' | 'search' | 'view';
 
 export class BrowseokayElementsPageElement extends CrLitElement {
   static get is() {
@@ -49,6 +49,9 @@ export class BrowseokayElementsPageElement extends CrLitElement {
   }
 
   protected getHeading_(): string {
+    if (this.section === 'header') {
+      return '顶部标识';
+    }
     return this.section === 'view' ? '视图' : '搜索框';
   }
 
@@ -86,13 +89,75 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     this.savePatch_({searchEngine: id});
   }
 
-  protected onShowHeaderClick_() {
+  protected onHideHeaderClick_() {
     const next = !this.config.showHeader;
     // Keep the legacy headerMode in sync for older clients reading it.
     this.savePatch_({
       showHeader: next,
       headerMode: next ? 'clock' : 'hidden',
     });
+  }
+
+  protected onHeaderTimeFormatClick_(e: Event) {
+    const fmt = (e.currentTarget as HTMLElement).dataset['format'] as
+        HeaderTimeFormat | undefined;
+    if (!fmt) {
+      return;
+    }
+    this.savePatch_({headerTimeFormat: fmt});
+  }
+
+  protected onHeaderShowSecondsClick_() {
+    this.savePatch_({headerShowSeconds: !this.config.headerShowSeconds});
+  }
+
+  protected onHeaderShowDateClick_() {
+    this.savePatch_({headerShowDate: this.config.headerShowDate === false});
+  }
+
+  protected onHeaderShowWeekdayClick_() {
+    this.savePatch_({headerShowWeekday: this.config.headerShowWeekday === false});
+  }
+
+  protected onHeaderSubtitleInput_(e: Event) {
+    const val = (e.target as HTMLInputElement).value.slice(0, 48);
+    this.savePatch_({headerSubtitle: val});
+  }
+
+  protected onHeaderSizeInput_(e: Event) {
+    this.savePatch_({headerSize: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onHeaderOpacityInput_(e: Event) {
+    this.savePatch_(
+        {headerOpacity: Number((e.target as HTMLInputElement).value)});
+  }
+
+  protected onHeaderShadowClick_() {
+    this.savePatch_({headerShadow: this.config.headerShadow === false});
+  }
+
+  protected getHeaderColorPresets_(): string[] {
+    return LABEL_COLOR_PRESETS;
+  }
+
+  protected isCustomHeaderColor_(): boolean {
+    const cur = (this.config.headerColor || '').toLowerCase();
+    return Boolean(cur) &&
+        !LABEL_COLOR_PRESETS.some(c => c.toLowerCase() === cur);
+  }
+
+  protected onHeaderColorClick_(e: Event) {
+    const color = (e.currentTarget as HTMLElement).dataset['color'] || '';
+    this.savePatch_({headerColor: color});
+  }
+
+  protected onHeaderColorPickerInput_(e: Event) {
+    this.savePatch_({headerColor: (e.target as HTMLInputElement).value});
+  }
+
+  protected onShowOneGoogleBarClick_() {
+    this.savePatch_({showOneGoogleBar: !this.config.showOneGoogleBar});
   }
 
   protected onShowCornerButtonClick_() {
@@ -123,19 +188,20 @@ export class BrowseokayElementsPageElement extends CrLitElement {
     this.savePatch_({showSearchbox: !this.config.showSearchbox});
   }
 
-  protected onKeepSearchTextClick_() {
-    this.savePatch_({keepSearchText: !this.config.keepSearchText});
+  protected onShowVoiceSearchClick_() {
+    this.savePatch_({showVoiceSearch: !this.config.showVoiceSearch});
   }
 
-  protected onHideSearchButtonsClick_() {
-    this.savePatch_({hideSearchButtons: !this.config.hideSearchButtons});
+  protected onShowLensSearchClick_() {
+    this.savePatch_({showLensSearch: !this.config.showLensSearch});
   }
 
   protected onRangeDblclick_(e: Event) {
     e.preventDefault();
     const input = e.currentTarget as HTMLInputElement;
     const field = input.dataset['field'] as
-        'searchSize' | 'searchRadius' | 'searchOpacity' | undefined;
+        'searchSize' | 'searchRadius' | 'searchOpacity' |
+        'headerSize' | 'headerOpacity' | undefined;
     if (!field) {
       return;
     }

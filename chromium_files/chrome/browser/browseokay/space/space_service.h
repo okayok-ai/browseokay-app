@@ -17,6 +17,8 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "ui/gfx/geometry/rect.h"
@@ -321,6 +323,19 @@ class SpaceService {
   void NotifyDeviceChooserShown(content::WebContents* contents,
                                 const std::string& reason);
 
+  // Explicit Agent control overlay lifecycle for user Spaces and workspace
+  // operations (NTP organization, bookmarks, preferences).
+  base::Value BeginAgentControl(std::optional<int> selected_space_id,
+                                const base::DictValue& options);
+  base::Value EndAgentControl(std::optional<int> selected_space_id,
+                              const base::DictValue& options);
+  bool AcquireWorkspaceAgentControl(
+      std::optional<int> selected_space_id,
+      const std::optional<std::string>& profile_id,
+      const std::string& title,
+      const std::string& status,
+      base::Value* error_out);
+
  private:
   friend class base::NoDestructor<SpaceService>;
   SpaceService();
@@ -332,9 +347,15 @@ class SpaceService {
                            const std::string& error_code) const;
   base::Value SuccessTask(const Space& space) const;
 
+  struct TemporaryControlLease;
+
   Space* RequireSelectedSpace(std::optional<int> selected_space_id,
                               base::Value* error_out);
   bool EnsureAgentControl(Space& space, base::Value* error_out);
+  Space* ResolveWorkspaceControlSpace(
+      std::optional<int> preferred_space_id,
+      const std::optional<std::string>& profile_id);
+  void ReleaseTemporaryControlLease(int space_id, bool clear_stop_guard);
 
   // Resolves profileId: omitted / "" / "default" → last-used profile.
   Profile* ResolveProfile(const std::optional<std::string>& profile_id,
@@ -398,6 +419,7 @@ class SpaceService {
   std::vector<int> space_order_;
   std::vector<ClosedSpaceSnapshot> last_closed_spaces_;
   std::map<int, std::unique_ptr<Space>> spaces_;
+  std::map<int, std::unique_ptr<TemporaryControlLease>> temporary_control_leases_;
   std::map<raw_ptr<BrowserWindowInterface>, raw_ptr<SpaceOverlayView>>
       browser_overlays_;
   base::RepeatingClosureList spaces_changed_callbacks_;

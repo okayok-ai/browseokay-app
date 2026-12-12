@@ -338,6 +338,10 @@ std::u16string StatusLineFor(const Space& space) {
     }
     return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_NEED_YOUR_ACTION);
   }
+  if (!space.temporary_agent_title().empty() &&
+      !space.agent_task_state().empty()) {
+    return base::UTF8ToUTF16(space.agent_task_state());
+  }
   return l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_IN_CONTROL);
 }
 
@@ -1412,10 +1416,13 @@ class SpaceOverlayView::FullWindowAgentStage
 
   void RefreshFromSpace(const Space& space) {
     if (title_label_) {
+      const std::string& display_title = !space.temporary_agent_title().empty()
+                                             ? space.temporary_agent_title()
+                                             : space.name();
       const std::u16string name =
-          space.name().empty()
+          display_title.empty()
               ? l10n_util::GetStringUTF16(IDS_BROWSEOKAY_AGENT_TASK)
-              : base::UTF8ToUTF16(space.name());
+              : base::UTF8ToUTF16(display_title);
       title_label_->SetText(name);
     }
     if (status_label_) {

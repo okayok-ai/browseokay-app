@@ -160,12 +160,11 @@ features:
     description: >-
       对齐 Ego Lite 的浏览器主窗体视觉与交互：默认关闭 AimEnabled/Glic/LensOverlay/
       GlassFrame/OmniboxToolbelt 等 Chrome 杂项特性；极简浅灰白扁平顶栏 + 无边框地址栏 +
-      悬浮圆角胶囊标签页 + 网页视口圆角内嵌画布。
+      网页视口圆角内嵌画布（标签页恢复为 Chrome 原生样式）。
     files:
       - chrome/app/chrome_main_delegate.cc
       - chrome/browser/ui/color/chrome_color_mixers.cc
       - chrome/browser/ui/views/location_bar/location_bar_view.cc
-      - chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
       - chrome/browser/ui/views/frame/multi_contents_view.cc
 
   handoff_permissions:
