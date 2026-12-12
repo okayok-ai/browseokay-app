@@ -289,6 +289,16 @@ export class BrowseokaySiteEditorPageElement extends CrLitElement {
     return toWebUiImageUrl(this.customIconUrl_);
   }
 
+  protected getPreviewSolidFontSize_(): number {
+    const text = this.getGlyphText_();
+    const units = Array.from(text).reduce(
+        (sum, ch) => sum + (/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 1.85 : 1),
+        0);
+    const scaled = Math.round(this.iconFontSize_ * (46 / 72));
+    const maxFit = Math.floor(38 / Math.max(1, units * 0.56));
+    return Math.max(9, Math.min(24, scaled, maxFit));
+  }
+
   protected getPreviewPreset_() {
     return resolveBrandPreset({url: this.urlValue_});
   }

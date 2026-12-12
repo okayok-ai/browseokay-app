@@ -1564,20 +1564,24 @@ input:focus-visible,
 
 .choice-box {
   align-items: center;
-  border: 1.5px solid var(--bo-border);
+  border: 1px solid rgba(0, 0, 0, 0.08);
   border-radius: 12px;
   box-sizing: border-box;
   display: flex;
   font-weight: 600;
   height: 46px;
   justify-content: center;
+  line-height: 1;
   overflow: hidden;
+  padding: 0 3px;
+  white-space: nowrap;
   width: 46px;
 }
 
 .choice-btn.active .choice-box {
-  border-color: var(--bo-primary);
-  box-shadow: 0 0 0 2px var(--bo-ring);
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--bo-bg, #fff),
+              0 0 0 4px #2563eb;
 }
 
 .choice-svg {

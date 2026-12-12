@@ -26,7 +26,8 @@ export function getHtml(this: BrowseokaySitesGridElement) {
           style="${this.getTrackStyle_()}">
       ${this.getRenderedPages_().map(page => html`
         <div class="bo-page-slide"
-            aria-hidden="${page.pageIndex !== this.getGridInfo_().safePage ? 'true' : 'false'}">
+            aria-hidden="${page.pageIndex !== this.getGridInfo_().safePage ? 'true' : 'false'}"
+            ?inert="${page.pageIndex !== this.getGridInfo_().safePage}">
           <div class="bo-sites-grid ${this.editMode_ ? 'edit-mode' : ''}"
               style="${this.getGridStyle_()}">
             ${page.cells.map(item => html`
@@ -105,7 +106,7 @@ export function getHtml(this: BrowseokaySitesGridElement) {
                     ` : html`
                       ${item.mode === 'solid' ? html`
                         <span class="bo-solid-text"
-                            style="font-size:${item.site.iconFontSize || 20}px;">
+                            style="${this.getSolidTextStyle_(item.site, item.glyph)}">
                           ${item.glyph}
                         </span>
                       ` : html`
@@ -228,7 +229,7 @@ export function getHtml(this: BrowseokaySitesGridElement) {
                   ` : html`
                     ${item.mode === 'solid' ? html`
                       <span class="bo-solid-text"
-                          style="font-size:${item.site.iconFontSize || 18}px;">
+                          style="${this.getSolidTextStyle_(item.site, item.glyph)}">
                         ${item.glyph}
                       </span>
                     ` : html`

@@ -1,9 +1,10 @@
 // Copyright 2026 Okayok AI
 
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import type {BrowseokayNtpConfig, BrowseokaySite, BrandPreset} from './browseokay_ntp_shared.js';
-import {DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, favicon2Url, getLayoutDims, getSiteFallbackGradient, getSiteGlyphText, isSiteFolder, normalizeSiteUrl, resolveBrandPreset, resolveLobeIcon, resolveSimpleIcon, toWebUiImageUrl} from './browseokay_ntp_shared.js';
+import {DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, favicon2Url, getSiteFallbackGradient, getSiteGlyphText, isSiteFolder, normalizeSiteUrl, resolveBrandPreset, resolveLobeIcon, resolveSimpleIcon, toWebUiImageUrl} from './browseokay_ntp_shared.js';
 import {getCss} from './browseokay_sites_grid.css.js';
 import {getHtml} from './browseokay_sites_grid.html.js';
 
@@ -80,6 +81,8 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       dragMode_: {type: String},
       draggingChildIndex_: {type: Number},
       dragOverChildIndex_: {type: Number},
+      viewportW_: {type: Number},
+      viewportH_: {type: Number},
     };
   }
 
@@ -104,6 +107,9 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   protected accessor dragMode_: '' | 'merge' | 'before' | 'after' = '';
   protected accessor draggingChildIndex_: number = -1;
   protected accessor dragOverChildIndex_: number = -1;
+  private accessor viewportW_: number = 1280;
+  private accessor viewportH_: number = 600;
+  private resizeObserver_: ResizeObserver|null = null;
 
   private wheelAccum_: number = 0;
   private wheelLastTs_: number = 0;
@@ -126,6 +132,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   private boundPointerMove_ = (e: PointerEvent) => this.onWindowPointerMove_(e);
   private boundPointerUp_ = (e: PointerEvent) => this.onWindowPointerUp_(e);
   private boundKeyDown_ = (e: KeyboardEvent) => this.onWindowKeyDown_(e);
+  private boundResize_ = () => this.measureViewport_();
 
   override connectedCallback() {
     super.connectedCallback();
@@ -134,6 +141,10 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     window.addEventListener('pointerup', this.boundPointerUp_);
     window.addEventListener('pointercancel', this.boundPointerUp_);
     window.addEventListener('keydown', this.boundKeyDown_);
+    window.addEventListener('resize', this.boundResize_);
+    this.resizeObserver_ = new ResizeObserver(() => this.measureViewport_());
+    this.resizeObserver_.observe(this);
+    requestAnimationFrame(() => this.measureViewport_());
   }
 
   override disconnectedCallback() {
@@ -143,9 +154,33 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     window.removeEventListener('pointerup', this.boundPointerUp_);
     window.removeEventListener('pointercancel', this.boundPointerUp_);
     window.removeEventListener('keydown', this.boundKeyDown_);
+    window.removeEventListener('resize', this.boundResize_);
+    if (this.resizeObserver_) {
+      this.resizeObserver_.disconnect();
+      this.resizeObserver_ = null;
+    }
     if (this.wheelSettleTimer_) {
       window.clearTimeout(this.wheelSettleTimer_);
       this.wheelSettleTimer_ = 0;
+    }
+  }
+
+  override updated(changedProperties: PropertyValues<this>) {
+    super.updated(changedProperties);
+    if (changedProperties.has('config')) {
+      requestAnimationFrame(() => this.measureViewport_());
+    }
+  }
+
+  private measureViewport_() {
+    const rect = this.getBoundingClientRect();
+    const w = Math.max(320, Math.round(rect.width || window.innerWidth || 1280));
+    const top = Math.max(0, Math.round(rect.top || 220));
+    const h = Math.max(120, Math.round((window.innerHeight || 800) - top - 68));
+    if (Math.abs(w - this.viewportW_) >= 2 ||
+        Math.abs(h - this.viewportH_) >= 2) {
+      this.viewportW_ = w;
+      this.viewportH_ = h;
     }
   }
 
@@ -215,23 +250,53 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     };
   }
 
+  private computeFluidMetrics_() {
+    const iconSize = Math.min(96, Math.max(48, Math.round(this.config.iconSize || 72)));
+    const gapX = Math.min(72, Math.max(16, Math.round(this.config.gridColGap ?? 36)));
+    const gapY = Math.min(72, Math.max(16, Math.round(this.config.gridRowGap ?? 36)));
+    const gridWidthPct =
+        Math.min(100, Math.max(50, Math.round(this.config.gridWidthPct || 84)));
+    const labelSize = Math.min(20, Math.max(10, Math.round(this.config.labelSize || 12)));
+    const sidePad = Math.round(Math.min(84, Math.max(40, this.viewportW_ * 0.048)));
+    const maxInnerW = Math.max(180, this.viewportW_ - sidePad * 2);
+    const gridW = Math.max(180, Math.floor(maxInnerW * (gridWidthPct / 100)));
+    const effectiveIconSize = Math.max(
+        40, Math.min(iconSize, Math.floor((gridW - gapX) / 2) - 16));
+    const tileW = effectiveIconSize + 16;
+    const labelH = this.config.hideIconLabel ? 0 : (labelSize + 4 + 9);
+    const tileH = effectiveIconSize + labelH + 10;
+    const cols = Math.max(
+        2, Math.min(12, Math.floor((gridW + gapX) / (tileW + gapX))));
+    const rows = Math.max(
+        1, Math.min(8, Math.floor((this.viewportH_ + gapY) / (tileH + gapY))));
+    return {
+      cols,
+      rows,
+      gridW,
+      effectiveIconSize,
+      gapX,
+      gapY,
+      labelSize,
+    };
+  }
+
   protected getGridInfo_() {
-    const dims = getLayoutDims(this.config);
-    const pageSize = dims.rows * dims.cols;
+    const m = this.computeFluidMetrics_();
+    const pageSize = m.rows * m.cols;
     const totalSlots = this.sites.length + 1;
     const totalPages = Math.max(1, Math.ceil(totalSlots / pageSize));
     const safePage = Math.min(this.currentPage_, totalPages - 1);
     return {
-      rows: dims.rows,
-      cols: dims.cols,
+      rows: m.rows,
+      cols: m.cols,
       safePage,
       totalPages,
     };
   }
 
   protected getRenderedPages_(): RenderedPage[] {
-    const dims = getLayoutDims(this.config);
-    const pageSize = dims.rows * dims.cols;
+    const m = this.computeFluidMetrics_();
+    const pageSize = m.rows * m.cols;
     const totalSlots = this.sites.length + 1;
     const totalPages = Math.max(1, Math.ceil(totalSlots / pageSize));
     const safePage = Math.min(this.currentPage_, totalPages - 1);
@@ -286,14 +351,11 @@ export class BrowseokaySitesGridElement extends CrLitElement {
 
   protected getHostStyle_(): string {
     const iconOpacity = Math.min(100, Math.max(30, this.config.iconOpacity ?? 100)) / 100;
-    const labelSize = Math.min(20, Math.max(10, this.config.labelSize || 12));
-    const gridWidthPct =
-        Math.min(100, Math.max(45, this.config.gridWidthPct || 86));
+    const m = this.computeFluidMetrics_();
     const parts = [
-      `--bo-grid-width-pct: ${gridWidthPct}%`,
       `--bo-icon-opacity: ${iconOpacity.toFixed(2)}`,
-      `--bo-label-size: ${labelSize}px`,
-      `--bo-label-line-height: ${labelSize + 4}px`,
+      `--bo-label-size: ${m.labelSize}px`,
+      `--bo-label-line-height: ${m.labelSize + 4}px`,
     ];
     if (this.config.labelColor) {
       parts.push(`--bo-label-color: ${this.config.labelColor}`);
@@ -307,28 +369,36 @@ export class BrowseokaySitesGridElement extends CrLitElement {
   }
 
   protected getGridStyle_(): string {
-    const dims = getLayoutDims(this.config);
-    const iconSize = Math.min(108, Math.max(44, this.config.iconSize || 72));
-    const labelSize = Math.min(20, Math.max(10, this.config.labelSize || 12));
-    const gridWidthPct =
-        Math.min(100, Math.max(45, this.config.gridWidthPct || 86));
-    const gapY = Math.min(80, Math.max(12, this.config.gridRowGap || 40));
-    const responsiveIcon = `clamp(36px, min(${iconSize}px, calc((var(--bo-canvas-w, 100vw) * ${(gridWidthPct / 100).toFixed(2)} - 112px) / ${dims.cols} - 16px), calc((var(--bo-canvas-h, 100vh) - 245px) / ${dims.rows} - 44px)), ${iconSize}px)`;
-    const responsiveGapY =
-        `clamp(10px, min(${gapY}px, calc(var(--bo-canvas-h, 100vh) * 0.038)), ${gapY}px)`;
-    const responsiveLabel =
-        `clamp(10px, min(${labelSize}px, calc(var(--bo-icon-size) * 0.21)), ${labelSize}px)`;
+    const m = this.computeFluidMetrics_();
+    const pageSize = m.rows * m.cols;
+    const totalSlots = this.sites.length + 1;
+    const singleSparse = totalSlots <= pageSize && totalSlots < m.cols;
+    const trackCols = singleSparse
+        ? `repeat(${Math.max(1, totalSlots)}, minmax(0, ${m.effectiveIconSize + 32}px))`
+        : `repeat(${m.cols}, minmax(0, 1fr))`;
     return [
-      `grid-template-columns: repeat(${dims.cols}, minmax(0, 1fr))`,
-      `grid-template-rows: repeat(${dims.rows}, auto)`,
-      `--bo-icon-size: ${responsiveIcon}`,
-      `--bo-label-size: ${responsiveLabel}`,
-      `--bo-label-line-height: calc(${responsiveLabel} + 4px)`,
+      `grid-template-columns: ${trackCols}`,
+      `grid-template-rows: repeat(${m.rows}, auto)`,
+      `justify-content: ${singleSparse ? 'center' : 'stretch'}`,
+      `--bo-icon-size: ${m.effectiveIconSize}px`,
+      `--bo-label-size: ${m.labelSize}px`,
+      `--bo-label-line-height: ${m.labelSize + 4}px`,
       `--bo-icon-radius: ${this.config.iconRadius}%`,
-      `width: min(100%, ${gridWidthPct}%)`,
-      `max-width: ${Math.round(gridWidthPct * 18.5)}px`,
-      `gap: ${responsiveGapY} clamp(8px, 1.4cqw, 28px)`,
+      `width: ${m.gridW}px`,
+      `column-gap: ${m.gapX}px`,
+      `row-gap: ${m.gapY}px`,
     ].join('; ');
+  }
+
+  protected getSolidTextStyle_(site: BrowseokaySite, glyph: string): string {
+    const m = this.computeFluidMetrics_();
+    const userPx = Math.min(32, Math.max(12, site.iconFontSize || 20));
+    const units = Array.from(glyph || 'A').reduce(
+        (sum, ch) => sum + (/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 1.85 : 1),
+        0);
+    const fitRatio = Math.min(0.42, 0.80 / Math.max(1.4, units * 0.56));
+    const px = Math.max(10, Math.min(userPx, Math.floor(m.effectiveIconSize * fitRatio)));
+    return `font-size: ${px}px;`;
   }
 
   private getIconBoxInfo_(site: BrowseokaySite) {

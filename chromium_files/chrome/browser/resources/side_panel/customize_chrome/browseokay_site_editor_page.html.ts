@@ -96,7 +96,7 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
           class="choice-btn ${this.iconMode_ === 'solid' ? 'active' : ''}"
           data-mode="solid" @click="${this.onModeClick_}">
         <div class="choice-box"
-            style="background:${this.solidColor_};color:#fff;font-size:${this.iconFontSize_}px;">
+            style="background:${this.solidColor_};color:#fff;font-size:${this.getPreviewSolidFontSize_()}px;">
           ${this.getGlyphText_()}
         </div>
         <span>纯色图标</span>

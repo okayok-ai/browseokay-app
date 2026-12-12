@@ -24,86 +24,55 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
 
   ${this.section === 'layout' ? html`
   <div class="${this.isShortcutsHidden_() ? 'bo-section-disabled' : ''}">
-    <div class="layout-visual-grid">
-      ${this.getLayoutPresetCards_().map(preset => html`
+    <div class="bo-group-title">布局密度预设</div>
+    <div class="bo-seg bo-seg-3" role="radiogroup" aria-label="布局密度预设">
+      ${this.getDensityPresets_().map(item => html`
         <button type="button"
-            class="layout-visual-btn ${this.config.layoutId === preset.id ? 'active' : ''}"
-            data-id="${preset.id}" @click="${this.onPresetClick_}">
-          ${preset.isCustom ? html`
-            <div class="layout-visual-box layout-custom-box">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="1.8"
-                  stroke-linecap="round" stroke-linejoin="round"
-                  aria-hidden="true">
-                <path d="M12 20h9"></path>
-                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
-              </svg>
-            </div>
-          ` : html`
-            <div class="layout-visual-box"
-                style="grid-template-columns:repeat(${preset.cols}, 1fr);grid-template-rows:repeat(${preset.rows}, 1fr);">
-              ${preset.cells.map(item => html`
-                <span class="layout-mini-cell ${item.alt ? 'alt' : ''}"></span>
-              `)}
-            </div>
-          `}
-          <span>${preset.label}</span>
-        </button>
+            class="bo-seg-btn ${this.getActiveDensityId_() === item.id ? 'active' : ''}"
+            data-id="${item.id}"
+            @click="${this.onDensityPresetClick_}">${item.label}</button>
       `)}
     </div>
-
-    ${this.config.layoutId === 'custom' ? html`
-      <div class="stepper-row">
-        <div class="stepper-box">
-          <span class="stepper-label">行数</span>
-          <div class="stepper-ctrl">
-            <button type="button" class="step-btn" data-delta="-1"
-                ?disabled="${this.config.customRows <= 1}"
-                @click="${this.onRowsStepClick_}">-</button>
-            <span class="step-val">${this.config.customRows}</span>
-            <button type="button" class="step-btn" data-delta="1"
-                ?disabled="${this.config.customRows >= 8}"
-                @click="${this.onRowsStepClick_}">+</button>
-          </div>
-        </div>
-
-        <div class="stepper-box">
-          <span class="stepper-label">列数</span>
-          <div class="stepper-ctrl">
-            <button type="button" class="step-btn" data-delta="-1"
-                ?disabled="${this.config.customCols <= 2}"
-                @click="${this.onColsStepClick_}">-</button>
-            <span class="step-val">${this.config.customCols}</span>
-            <button type="button" class="step-btn" data-delta="1"
-                ?disabled="${this.config.customCols >= 12}"
-                @click="${this.onColsStepClick_}">+</button>
-          </div>
-        </div>
-      </div>
-    ` : ''}
+    <div class="bo-subhead">
+      网格列数与分页将随浏览器窗口宽度与高度自动重排，不产生滚动条。
+    </div>
 
     <hr class="bo-divider">
 
     <div class="bo-slider-item">
       <div class="bo-slider-head">
-        <span class="bo-slider-title">区域宽度</span>
-        <span class="bo-slider-val">${this.config.gridWidthPct || 86}%</span>
+        <span class="bo-slider-title">内容区宽度</span>
+        <span class="bo-slider-val">${this.config.gridWidthPct || 84}%</span>
       </div>
-      <input class="bo-range" type="range" min="45" max="100" step="1"
-          style="${this.rangeStyle_(this.config.gridWidthPct || 86, 45, 100)}"
-          .value="${String(this.config.gridWidthPct || 86)}"
-          @input="${this.onGridWidthInput_}">
+      <input class="bo-range" type="range" min="50" max="100" step="1"
+          style="${this.rangeStyle_(this.config.gridWidthPct || 84, 50, 100)}"
+          .value="${String(this.config.gridWidthPct || 84)}"
+          @input="${this.onGridWidthInput_}"
+          @change="${this.onRangeChange_}">
     </div>
 
     <div class="bo-slider-item">
       <div class="bo-slider-head">
-        <span class="bo-slider-title">行间距</span>
-        <span class="bo-slider-val">${this.config.gridRowGap || 40}px</span>
+        <span class="bo-slider-title">水平间距</span>
+        <span class="bo-slider-val">${this.config.gridColGap ?? 36}px</span>
       </div>
-      <input class="bo-range" type="range" min="12" max="80" step="2"
-          style="${this.rangeStyle_(this.config.gridRowGap || 40, 12, 80)}"
-          .value="${String(this.config.gridRowGap || 40)}"
-          @input="${this.onGridRowGapInput_}">
+      <input class="bo-range" type="range" min="16" max="72" step="2"
+          style="${this.rangeStyle_(this.config.gridColGap ?? 36, 16, 72)}"
+          .value="${String(this.config.gridColGap ?? 36)}"
+          @input="${this.onGridColGapInput_}"
+          @change="${this.onRangeChange_}">
+    </div>
+
+    <div class="bo-slider-item">
+      <div class="bo-slider-head">
+        <span class="bo-slider-title">垂直间距</span>
+        <span class="bo-slider-val">${this.config.gridRowGap ?? 36}px</span>
+      </div>
+      <input class="bo-range" type="range" min="16" max="72" step="2"
+          style="${this.rangeStyle_(this.config.gridRowGap ?? 36, 16, 72)}"
+          .value="${String(this.config.gridRowGap ?? 36)}"
+          @input="${this.onGridRowGapInput_}"
+          @change="${this.onRangeChange_}">
     </div>
   </div>
   ` : ''}
@@ -137,7 +106,8 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
       <input class="bo-range" type="range" min="0" max="50" step="1"
           style="${this.rangeStyle_(this.config.iconRadius, 0, 50)}"
           .value="${String(this.config.iconRadius)}"
-          @input="${this.onIconRadiusInput_}">
+          @input="${this.onIconRadiusInput_}"
+          @change="${this.onRangeChange_}">
     </div>
 
     <div class="bo-slider-item">
@@ -148,7 +118,8 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
       <input class="bo-range" type="range" min="30" max="100" step="1"
           style="${this.rangeStyle_(this.config.iconOpacity, 30, 100)}"
           .value="${String(this.config.iconOpacity)}"
-          @input="${this.onIconOpacityInput_}">
+          @input="${this.onIconOpacityInput_}"
+          @change="${this.onRangeChange_}">
     </div>
 
     <div class="bo-slider-item">
@@ -156,10 +127,11 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
         <span class="bo-slider-title">图标大小</span>
         <span class="bo-slider-val">${this.config.iconSize}px</span>
       </div>
-      <input class="bo-range" type="range" min="44" max="108" step="1"
-          style="${this.rangeStyle_(this.config.iconSize, 44, 108)}"
+      <input class="bo-range" type="range" min="48" max="96" step="1"
+          style="${this.rangeStyle_(this.config.iconSize, 48, 96)}"
           .value="${String(this.config.iconSize)}"
-          @input="${this.onIconSizeInput_}">
+          @input="${this.onIconSizeInput_}"
+          @change="${this.onRangeChange_}">
     </div>
   </div>
   ` : ''}
@@ -174,7 +146,8 @@ export function getHtml(this: BrowseokayDesktopPageElement) {
       <input class="bo-range" type="range" min="10" max="20" step="1"
           style="${this.rangeStyle_(this.config.labelSize || 12, 10, 20)}"
           .value="${String(this.config.labelSize || 12)}"
-          @input="${this.onLabelSizeInput_}">
+          @input="${this.onLabelSizeInput_}"
+          @change="${this.onRangeChange_}">
     </div>
 
     <div class="bo-slider-item">

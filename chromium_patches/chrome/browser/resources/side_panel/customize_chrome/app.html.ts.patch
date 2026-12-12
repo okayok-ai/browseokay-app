@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-index 68773b8a56d47..d8291ce21cea0 100644
+index 68773b8a56d47..b01a34d1ce867 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.html.ts
-@@ -9,87 +9,332 @@ import type {AppElement} from './app.js';
+@@ -9,87 +9,331 @@ import type {AppElement} from './app.js';
  export function getHtml(this: AppElement) {
    return html`<!--_html_template_start_-->
  <cr-page-selector id="container"
@@ -260,7 +260,7 @@ index 68773b8a56d47..d8291ce21cea0 100644
 +                <path d="M4.8 11.8h6.4a2.4 2.4 0 0 0 .4-4.76A3.4 3.4 0 0 0 5.1 6.2a2.8 2.8 0 0 0-.3 5.6z"></path>
 +              </svg>
 +            </span>
-+            <span class="bo-nav-title">同步与备份</span>
++            <span class="bo-nav-title">云同步</span>
 +          </div>
 +          <div class="bo-nav-right">
 +            <span class="bo-nav-summary">${this.getSyncSummary_()}</span>
@@ -387,7 +387,6 @@ index 68773b8a56d47..d8291ce21cea0 100644
 +    </browseokay-elements-page>
 +
 +    <browseokay-sync-page page-name="sync" id="syncPage"
-+        .boState="${this.boState_}"
 +        .config="${this.boConfig_}"
 +        @back-click="${this.onBackClick_}">
 +    </browseokay-sync-page>

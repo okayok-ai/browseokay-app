@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index 3c29336b824fa..9ad59bc83ae05 100644
+index 3c29336b824fa..a13b4ee4c26df 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
 @@ -2,10 +2,12 @@
@@ -20,7 +20,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
  import {getHtml} from './app.html.js';
  import {BackgroundManager} from './background_manager.js';
 +import type {BrowseokayCloudStateRecord, BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySite, BrowseokayWallpaperItem, SearchEngineId, SearchEngineInfo} from './browseokay_ntp_shared.js';
-+import {buildEngineSearchUrl, buildSyncPayload, createBrowseokaySnapshot, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, fetchBrowseokayCloudState, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, flattenAllSites, getBrowseokayAccountStatus, getBrowseokayNtpState, getSearchEngine, isSiteFolder, listenBrowseokayNtpState, mergeBoConfig, mergeBrowseokayStates, openBrowseokayCustomize, pushBrowseokayCloudState, renderSearchEngineSvg, saveBrowseokayNtpState, SEARCH_ENGINES, statesMeaningfullyDiffer, toWebUiImageUrl, trackBrowseokayWallpaperUse} from './browseokay_ntp_shared.js';
++import {buildEngineSearchUrl, buildSyncPayload, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, fetchBrowseokayCloudState, fetchBrowseokayDailyWallpaper, fetchBrowseokayRandomWallpaper, flattenAllSites, getBrowseokayAccountStatus, getBrowseokayNtpState, getSearchEngine, isSiteFolder, listenBrowseokayNtpState, mergeBoConfig, mergeBrowseokayStates, openBrowseokayCustomize, pushBrowseokayCloudState, renderSearchEngineSvg, saveBrowseokayNtpState, SEARCH_ENGINES, statesMeaningfullyDiffer, toWebUiImageUrl, trackBrowseokayWallpaperUse} from './browseokay_ntp_shared.js';
 +import type {BrowseokaySitesGridElement} from './browseokay_sites_grid.js';
  import type {CustomizeButtonsDocumentCallbackRouter, CustomizeButtonsHandlerInterface} from './customize_buttons.mojom-webui.js';
  import {browserProxyFactory as customizeButtonsProxyFactory, SidePanelOpenTrigger} from './customize_buttons.mojom-webui.js';
@@ -162,7 +162,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
        loadTimeData.getBoolean('showCustomizeButton');
    private contextMenuAnimationLimitingEnabled_: boolean =
        loadTimeData.getBoolean('contextMenuAnimationLimitingEnabled');
-@@ -480,6 +488,47 @@ export class AppElement extends AppElementBase {
+@@ -480,6 +488,49 @@ export class AppElement extends AppElementBase {
    protected accessor rhsWidth_: number|null = null;
    protected accessor activePresetId_: string = '';
    protected accessor presets_: PresetItem[] = [];
@@ -195,7 +195,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +  protected accessor boSyncError_: string = '';
 +  protected readonly boSearchEngines_: SearchEngineInfo[] = SEARCH_ENGINES;
 +  // Cloud version the user dismissed (× / 稍后处理 / Esc / backdrop) in this
-+  // session; the conflict dialog is not re-opened for the same version.
++  // session; persisted to sessionStorage so new tabs respect the dismissal.
 +  private boSyncDismissedVersion_: number|null = null;
 +  // Conflict detected while the tab was hidden; re-checked once visible.
 +  private boPendingConflictRecord_: BrowseokayCloudStateRecord|null = null;
@@ -205,12 +205,14 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +  private boSyncCheckedOnLoad_: boolean = false;
 +  private boLastSyncedPayloadJson_: string = '';
 +  private boSyncPushTimer_: number|null = null;
++  private boSyncPushInFlight_: boolean = false;
++  private boSyncPushQueued_: boolean = false;
 +  private boSuppressNextSync_: boolean = false;
 +  private boSignedIn_: boolean = false;
  
    private voiceSearchActivatedByKeyboard_: boolean = false;
    private accessor selectedCustomizeDialogPage_: string|null = null;
-@@ -699,10 +748,43 @@ export class AppElement extends AppElementBase {
+@@ -699,10 +750,43 @@ export class AppElement extends AppElementBase {
      }
  
      this.initializeContextMenuAnimationState_();
@@ -254,7 +256,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
      realboxCanShowSecondarySideMediaQueryList.removeEventListener(
          'change', this.onRealboxCanShowSecondarySideChanged_);
      this.rhsWrapperResizeObserver_?.disconnect();
-@@ -742,6 +824,7 @@ export class AppElement extends AppElementBase {
+@@ -742,6 +826,7 @@ export class AppElement extends AppElementBase {
        this.colorSourceIsBaseline = this.computeColorSourceIsBaseline();
        this.logoColor_ = this.computeLogoColor_();
        this.singleColoredLogo_ = this.computeSingleColoredLogo_();
@@ -262,7 +264,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
      }
  
      // theme_, showLensUploadDialog_
-@@ -888,7 +971,9 @@ export class AppElement extends AppElementBase {
+@@ -888,7 +973,9 @@ export class AppElement extends AppElementBase {
  
      if (changedPrivateProperties.has('oneGoogleBarLoaded_') ||
          changedPrivateProperties.has('theme_') ||
@@ -273,7 +275,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
        this.updateOneGoogleBarAppearance_();
      }
  
-@@ -932,15 +1017,20 @@ export class AppElement extends AppElementBase {
+@@ -932,15 +1019,20 @@ export class AppElement extends AppElementBase {
  
    // Called to update the OGB of relevant NTP state changes.
    private updateOneGoogleBarAppearance_() {
@@ -302,7 +304,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
    }
  
    private computeShowCustomizeChromeText_(): boolean {
-@@ -1011,7 +1101,8 @@ export class AppElement extends AppElementBase {
+@@ -1011,7 +1103,8 @@ export class AppElement extends AppElementBase {
    }
  
    private maybeRegisterCustomizeButtonHelpBubble_(): boolean {
@@ -312,7 +314,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
        this.registerHelpBubble(
            CUSTOMIZE_CHROME_BUTTON_ELEMENT_ID,
            ['ntp-customize-buttons', '#customizeButton'], {fixed: true});
-@@ -1260,16 +1351,6 @@ export class AppElement extends AppElementBase {
+@@ -1260,16 +1353,6 @@ export class AppElement extends AppElementBase {
      this.showLensUploadDialog_ = false;
    }
  
@@ -329,7 +331,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
    private computeShowWallpaperSearchButton_() {
      if (!this.wallpaperSearchButtonEnabled_) {
        return false;
-@@ -1287,26 +1368,6 @@ export class AppElement extends AppElementBase {
+@@ -1287,26 +1370,6 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -356,7 +358,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
    onVoiceSearchOverlayClose() {
      const dialog =
          this.shadowRoot.querySelector<HTMLDialogElement>('#voiceSearchDialog');
-@@ -1394,6 +1455,18 @@ export class AppElement extends AppElementBase {
+@@ -1394,6 +1457,18 @@ export class AppElement extends AppElementBase {
      }
      this.onVoiceSearchOverlayClose();
  
@@ -375,7 +377,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
      const searchParams = new URLSearchParams();
      searchParams.append('q', e.detail);
      searchParams.append('gs_ivs', '1');
-@@ -1401,7 +1474,11 @@ export class AppElement extends AppElementBase {
+@@ -1401,7 +1476,11 @@ export class AppElement extends AppElementBase {
      const queryUrl =
          new URL('/search', loadTimeData.getString('googleBaseUrl'));
      queryUrl.search = searchParams.toString();
@@ -388,7 +390,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
    }
  
    protected onVoiceSearchRecordingStopped_(e: CustomEvent<string>) {
-@@ -1431,6 +1508,22 @@ export class AppElement extends AppElementBase {
+@@ -1431,6 +1510,22 @@ export class AppElement extends AppElementBase {
      // <if expr="is_macosx">
      ctrlKeyPressed = ctrlKeyPressed || e.metaKey;
      // </if>
@@ -411,7 +413,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
      if (e.key === 'Escape' &&
          (this.composeboxOutsideClickEnabled_ ? this.composeboxFocused_ :
                                                 this.showComposebox_)) {
-@@ -1762,6 +1855,24 @@ export class AppElement extends AppElementBase {
+@@ -1762,6 +1857,24 @@ export class AppElement extends AppElementBase {
    }
  
    private onWindowClick_(e: Event) {
@@ -436,7 +438,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
      if (this.ntpRealboxNextEnabled_) {
        const searchbox = this.shadowRoot.querySelector('ntp-searchbox');
        const isClickOnBubble = e.composedPath().some(
-@@ -1932,11 +2043,6 @@ export class AppElement extends AppElementBase {
+@@ -1932,11 +2045,6 @@ export class AppElement extends AppElementBase {
     * @param undoToastContext - An event that contains the undo toast message and
     *                           the undo callback function.
     */
@@ -448,7 +450,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
    protected onModulesAutoRemoved_(
        undoToastContext: CustomEvent<{message: string, undo: () => void}>) {
      this.showUndoToast_(undoToastContext);
-@@ -2012,6 +2118,894 @@ export class AppElement extends AppElementBase {
+@@ -2012,6 +2120,939 @@ export class AppElement extends AppElementBase {
    private hasRealboxOverride(action?: FuseboxAction): boolean {
      return !!action && action?.searchboxOverride === SearchboxOverride.kRealbox;
    }
@@ -523,7 +525,8 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +      return;
 +    }
 +    const curPayloadJson = JSON.stringify(buildSyncPayload(this.getCurrentBoState_()));
-+    if (this.boSyncCheckedOnLoad_ && this.boSignedIn_ &&
++    if (document.visibilityState === 'visible' &&
++        this.boSyncCheckedOnLoad_ && this.boSignedIn_ &&
 +        this.boConfig_.cloudSyncEnabled && !this.boSyncConflictOpen_ &&
 +        this.boLastSyncedPayloadJson_ &&
 +        curPayloadJson !== this.boLastSyncedPayloadJson_) {
@@ -625,6 +628,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +            ...this.boConfig_,
 +            lastSyncVersion: pushRes.data.version,
 +            lastSyncAt: pushRes.data.updated_at,
++            lastSyncedLocalModifiedAt: this.boConfig_.localModifiedAt || 0,
 +          };
 +          this.boSuppressNextSync_ = true;
 +          await saveBrowseokayNtpState({config: this.boConfig_});
@@ -636,62 +640,36 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +        const neverCustomized =
 +            (this.boConfig_.localModifiedAt || 0) === 0 &&
 +            (this.boConfig_.lastSyncVersion || 0) === 0;
-+        if (neverCustomized) {
++        const localCleanSinceSync =
++            (this.boConfig_.lastSyncVersion || 0) > 0 &&
++            (this.boConfig_.localModifiedAt || 0) <=
++                (this.boConfig_.lastSyncedLocalModifiedAt || 0);
++        if (neverCustomized || localCleanSinceSync) {
 +          await this.applyCloudPayloadLocally_(
 +              rec.payload, rec.version, rec.updated_at || '');
++        } else if (rec.version <= (this.boConfig_.lastSyncVersion || 0)) {
++          // Local device is simply ahead of cloud with no remote divergence.
++          this.scheduleCloudPush_();
 +        } else {
 +          await this.maybeOpenSyncConflict_(rec);
 +        }
 +        return;
 +      }
 +
-+      if (rec.version !== this.boConfig_.lastSyncVersion) {
++      if (rec.version !== this.boConfig_.lastSyncVersion ||
++          (this.boConfig_.localModifiedAt || 0) !==
++              (this.boConfig_.lastSyncedLocalModifiedAt || 0)) {
 +        this.boConfig_ = {
 +          ...this.boConfig_,
 +          lastSyncVersion: rec.version,
 +          lastSyncAt: rec.updated_at || this.boConfig_.lastSyncAt,
++          lastSyncedLocalModifiedAt: this.boConfig_.localModifiedAt || 0,
 +        };
 +        this.boSuppressNextSync_ = true;
 +        await saveBrowseokayNtpState({config: this.boConfig_});
 +      }
-+      await this.maybeRunScheduledAutoBackup_();
 +    } catch {
 +      this.boSyncCheckedOnLoad_ = true;
-+    }
-+  }
-+
-+  private async maybeRunScheduledAutoBackup_() {
-+    if (!this.boSignedIn_ || this.boSyncConflictOpen_) {
-+      return;
-+    }
-+    if (!this.boConfig_.autoBackupEnabled) {
-+      return;
-+    }
-+    const unit = this.boConfig_.autoBackupUnit || 'day';
-+    const val = Math.max(1, Math.round(this.boConfig_.autoBackupValue || 1));
-+    const unitMs =
-+        unit === 'hour' ? 60 * 60 * 1000 :
-+        unit === 'week' ? 7 * 24 * 60 * 60 * 1000 :
-+                          24 * 60 * 60 * 1000;
-+    const intervalMs = val * unitMs;
-+    const now = Date.now();
-+    const last = this.boConfig_.lastAutoBackupAt || 0;
-+    if (last > 0 && now - last < intervalMs) {
-+      return;
-+    }
-+    try {
-+      const payload = buildSyncPayload(this.getCurrentBoState_());
-+      const res = await createBrowseokaySnapshot('auto', '定时备份', payload);
-+      if (res.ok) {
-+        this.boConfig_ = {
-+          ...this.boConfig_,
-+          lastAutoBackupAt: now,
-+        };
-+        this.boSuppressNextSync_ = true;
-+        await saveBrowseokayNtpState({config: this.boConfig_});
-+      }
-+    } catch {
-+      // Ignore background backup errors cleanly.
 +    }
 +  }
 +
@@ -699,12 +677,12 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +    if (this.boSyncPushTimer_ !== null) {
 +      window.clearTimeout(this.boSyncPushTimer_);
 +    }
-+    // Near-real-time cloud sync (400ms coalesces fast slider drags while
-+    // keeping clicks/toggles effectively instant).
++    // 800ms coalesces rapid slider drags across UI controls and prevents
++    // overlapping multi-request 409 conflicts.
 +    this.boSyncPushTimer_ = window.setTimeout(() => {
 +      this.boSyncPushTimer_ = null;
 +      void this.executeCloudPush_();
-+    }, 400);
++    }, 800);
 +  }
 +
 +  private async executeCloudPush_() {
@@ -712,21 +690,53 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +        this.boSyncConflictOpen_) {
 +      return;
 +    }
-+    const payload = buildSyncPayload(this.getCurrentBoState_());
-+    const payloadJson = JSON.stringify(payload);
-+    const res = await pushBrowseokayCloudState(
-+        payload, this.boConfig_.lastSyncVersion || 0, false, false);
-+    if (res.ok && res.data) {
-+      this.boLastSyncedPayloadJson_ = payloadJson;
-+      this.boConfig_ = {
-+        ...this.boConfig_,
-+        lastSyncVersion: res.data.version,
-+        lastSyncAt: res.data.updated_at,
-+      };
-+      this.boSuppressNextSync_ = true;
-+      await saveBrowseokayNtpState({config: this.boConfig_});
-+    } else if (res.conflict && res.current) {
-+      await this.maybeOpenSyncConflict_(res.current);
++    if (this.boSyncPushInFlight_) {
++      this.boSyncPushQueued_ = true;
++      return;
++    }
++    this.boSyncPushInFlight_ = true;
++    try {
++      const latest = await this.readLatestBoState_();
++      const latestCfg = mergeBoConfig(latest.config);
++      const payload = buildSyncPayload(latest);
++      const payloadJson = JSON.stringify(payload);
++      if (payloadJson === this.boLastSyncedPayloadJson_) {
++        return;
++      }
++      const baseVersion = latestCfg.lastSyncVersion || 0;
++      const res = await pushBrowseokayCloudState(
++          payload, baseVersion, false, false);
++      if (res.ok && res.data) {
++        this.boLastSyncedPayloadJson_ = payloadJson;
++        this.boConfig_ = {
++          ...latestCfg,
++          lastSyncVersion: res.data.version,
++          lastSyncAt: res.data.updated_at,
++          lastSyncedLocalModifiedAt: latestCfg.localModifiedAt || 0,
++        };
++        this.boSuppressNextSync_ = true;
++        await saveBrowseokayNtpState({config: this.boConfig_});
++      } else if (res.conflict && res.current) {
++        const refreshed = await this.readLatestBoState_();
++        const refreshedCfg = mergeBoConfig(refreshed.config);
++        if (!statesMeaningfullyDiffer(refreshed, res.current.payload)) {
++          await this.adoptCloudVersion_(res.current);
++        } else if (
++            (refreshedCfg.lastSyncVersion || 0) >= res.current.version) {
++          // Another tab on this device just pushed; adopt its cloud version and
++          // retry cleanly without alarming the user.
++          await this.adoptCloudVersion_(res.current);
++          this.boSyncPushQueued_ = true;
++        } else {
++          await this.maybeOpenSyncConflict_(res.current);
++        }
++      }
++    } finally {
++      this.boSyncPushInFlight_ = false;
++      if (this.boSyncPushQueued_) {
++        this.boSyncPushQueued_ = false;
++        this.scheduleCloudPush_();
++      }
 +    }
 +  }
 +
@@ -762,6 +772,38 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +   * not dismissed this cloud version in the current session. When nothing
 +   * meaningful differs, the cloud version number is adopted silently.
 +   */
++  private readDismissedSyncVersion_(): number|null {
++    if (this.boSyncDismissedVersion_ !== null) {
++      return this.boSyncDismissedVersion_;
++    }
++    try {
++      const raw = window.sessionStorage.getItem('bo_sync_dismissed_ver');
++      if (raw) {
++        const parsed = Number(raw);
++        if (Number.isFinite(parsed) && parsed > 0) {
++          this.boSyncDismissedVersion_ = parsed;
++          return parsed;
++        }
++      }
++    } catch {
++      // Ignore storage access errors cleanly.
++    }
++    return null;
++  }
++
++  private writeDismissedSyncVersion_(version: number|null) {
++    this.boSyncDismissedVersion_ = version;
++    try {
++      if (version !== null) {
++        window.sessionStorage.setItem('bo_sync_dismissed_ver', String(version));
++      } else {
++        window.sessionStorage.removeItem('bo_sync_dismissed_ver');
++      }
++    } catch {
++      // Ignore storage access errors cleanly.
++    }
++  }
++
 +  private async maybeOpenSyncConflict_(rec: BrowseokayCloudStateRecord) {
 +    if (this.boSyncConflictOpen_ || !rec.payload) {
 +      return;
@@ -771,7 +813,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +      await this.adoptCloudVersion_(rec);
 +      return;
 +    }
-+    if (rec.version === this.boSyncDismissedVersion_) {
++    if (rec.version === this.readDismissedSyncVersion_()) {
 +      return;
 +    }
 +    if (document.visibilityState !== 'visible') {
@@ -794,6 +836,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +      ...this.boConfig_,
 +      lastSyncVersion: rec.version,
 +      lastSyncAt: rec.updated_at || this.boConfig_.lastSyncAt,
++      lastSyncedLocalModifiedAt: this.boConfig_.localModifiedAt || 0,
 +    };
 +    this.boSuppressNextSync_ = true;
 +    await saveBrowseokayNtpState({config: this.boConfig_});
@@ -803,7 +846,7 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +    if (this.boSyncBusy_) {
 +      return;
 +    }
-+    this.boSyncDismissedVersion_ = this.boSyncCloudRecord_?.version ?? null;
++    this.writeDismissedSyncVersion_(this.boSyncCloudRecord_?.version ?? null);
 +    this.boSyncConflictOpen_ = false;
 +    this.boSyncCloudRecord_ = null;
 +    this.boSyncError_ = '';
@@ -823,12 +866,14 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +      payload: NonNullable<BrowseokayCloudStateRecord['payload']>,
 +      version: number,
 +      updatedAt: string) {
++    const nowMod = Date.now();
 +    const nextConfig = mergeBoConfig({
 +      ...payload.config,
 +      cloudSyncEnabled: this.boConfig_.cloudSyncEnabled,
 +      lastSyncVersion: version,
 +      lastSyncAt: updatedAt,
-+      localModifiedAt: Date.now(),
++      localModifiedAt: nowMod,
++      lastSyncedLocalModifiedAt: nowMod,
 +    });
 +    const nextSites = Array.isArray(payload.sites) && payload.sites.length > 0
 +        ? payload.sites
@@ -925,12 +970,14 @@ index 3c29336b824fa..9ad59bc83ae05 100644
 +      const res = await pushBrowseokayCloudState(
 +          payload, rec?.version || 0, true, true);
 +      if (res.ok && res.data) {
++        const localMod = this.boConfig_.localModifiedAt || Date.now();
 +        this.boLastSyncedPayloadJson_ = JSON.stringify(payload);
 +        this.boConfig_ = {
 +          ...this.boConfig_,
 +          lastSyncVersion: res.data.version,
 +          lastSyncAt: res.data.updated_at,
-+          localModifiedAt: Date.now(),
++          localModifiedAt: localMod,
++          lastSyncedLocalModifiedAt: localMod,
 +        };
 +        this.boSuppressNextSync_ = true;
 +        await saveBrowseokayNtpState({config: this.boConfig_});

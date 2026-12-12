@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/side_panel/customize_chrome/app.ts b/chrome/browser/resources/side_panel/customize_chrome/app.ts
-index 9ec2ca049b633..5a752f0fc0888 100644
+index 9ec2ca049b633..cdb2e8a9cfcde 100644
 --- a/chrome/browser/resources/side_panel/customize_chrome/app.ts
 +++ b/chrome/browser/resources/side_panel/customize_chrome/app.ts
 @@ -10,6 +10,11 @@ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
@@ -29,7 +29,7 @@ index 9ec2ca049b633..5a752f0fc0888 100644
  import {getHtml} from './app.html.js';
  import type {AppearanceElement} from './appearance.js';
 +import type {BrowseokayNtpConfig, BrowseokayNtpState, BrowseokaySite} from './browseokay_ntp_shared.js';
-+import {clearBrowseokayPendingAction, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, getBrowseokayNtpState, getLayoutDims, mergeBoConfig, resetAllBrowseokayNtp, toWebUiImageUrl} from './browseokay_ntp_shared.js';
++import {clearBrowseokayPendingAction, DEFAULT_BO_CONFIG, DEFAULT_BO_SITES, getBrowseokayAccountStatus, getBrowseokayNtpState, GRID_DENSITY_PRESETS, mergeBoConfig, resetAllBrowseokayNtp, toWebUiImageUrl} from './browseokay_ntp_shared.js';
  import type {CategoriesElement} from './categories.js';
 -import type {BackgroundCollection, BrowserProxy, ManagementNoticeState} from './customize_chrome.mojom-webui.js';
 -import {browserProxyFactory, ChromeWebStoreCategory, ChromeWebStoreCollection, CustomizeChromeSection, NewTabPageType} from './customize_chrome.mojom-webui.js';
@@ -340,7 +340,7 @@ index 9ec2ca049b633..5a752f0fc0888 100644
          break;
        case CustomizeChromePage.OVERVIEW:
          assertNotReached();
-@@ -265,6 +356,189 @@ export class AppElement extends AppElementBase {
+@@ -265,6 +356,192 @@ export class AppElement extends AppElementBase {
      }
    }
  
@@ -469,10 +469,13 @@ index 9ec2ca049b633..5a752f0fc0888 100644
 +    if (this.isShortcutsHidden_()) {
 +      return '已隐藏';
 +    }
-+    const dims = getLayoutDims(this.boConfig_);
-+    return this.boConfig_.layoutId === 'custom'
-+        ? `自定义 (${dims.rows}×${dims.cols})`
-+        : `${dims.rows}×${dims.cols}`;
++    const preset = GRID_DENSITY_PRESETS.find(
++        p => p.iconSize === (this.boConfig_.iconSize || 72) &&
++            p.gridColGap === (this.boConfig_.gridColGap ?? 36) &&
++            p.gridRowGap === (this.boConfig_.gridRowGap ?? 36) &&
++            p.gridWidthPct === (this.boConfig_.gridWidthPct || 84));
++    const widthPct = this.boConfig_.gridWidthPct || 84;
++    return preset ? `${preset.label} · 宽度 ${widthPct}%` : `自适应 · 宽度 ${widthPct}%`;
 +  }
 +
 +  protected getIconSummary_(): string {
@@ -530,7 +533,7 @@ index 9ec2ca049b633..5a752f0fc0888 100644
    protected async onEditThemeClick_() {
      this.page_ = CustomizeChromePage.CATEGORIES;
      await this.updateComplete;
-@@ -284,7 +558,6 @@ export class AppElement extends AppElementBase {
+@@ -284,7 +561,6 @@ export class AppElement extends AppElementBase {
    protected async onLocalImageUpload_() {
      this.page_ = CustomizeChromePage.OVERVIEW;
      await this.updateComplete;
@@ -538,7 +541,7 @@ index 9ec2ca049b633..5a752f0fc0888 100644
    }
  
    protected onWallpaperSearchClick_() {
-@@ -299,32 +572,6 @@ export class AppElement extends AppElementBase {
+@@ -299,32 +575,6 @@ export class AppElement extends AppElementBase {
      page.focusOnBackButton();
    }
  
@@ -571,7 +574,7 @@ index 9ec2ca049b633..5a752f0fc0888 100644
    protected onToolbarCustomizationButtonClick_() {
      this.openToolbarCustomizationPage();
      chrome.metricsPrivate.recordUserAction(
-@@ -340,7 +587,8 @@ export class AppElement extends AppElementBase {
+@@ -340,7 +590,8 @@ export class AppElement extends AppElementBase {
    }
  
    private pageSupportedOnNonFirstPartyNtps() {
