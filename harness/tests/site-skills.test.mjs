@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   SiteSkillRegistry,
+  computeSkillHealth,
   matchDomainPattern,
   normalizeHost,
   parseSkillFrontmatter,
@@ -15,11 +16,15 @@ test('parseSkillFrontmatter extracts name, description, and domains in multiple 
 name: github
 description: "Operate GitHub cleanly"
 domains: ["github.com", "gist.github.com"]
+permissions: ["read", "write"]
+lastVerifiedAt: "2026-12-14"
 ---
 # GitHub`);
   assert.equal(inline.name, 'github');
   assert.equal(inline.description, 'Operate GitHub cleanly');
   assert.deepEqual(inline.domains, ['github.com', 'gist.github.com']);
+  assert.deepEqual(inline.permissions, ['read', 'write']);
+  assert.equal(inline.lastVerifiedAt, '2026-12-14');
 
   const multiline = parseSkillFrontmatter(`---
 name: zhipin
@@ -54,7 +59,7 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
   mkdirSync(join(userSkillsDir, 'github'), { recursive: true });
   writeFileSync(
     join(userSkillsDir, 'github', 'SKILL.md'),
-    `---\nname: github\ndescription: Local GitHub Skill\ndomains: ["github.com"]\n---\n# Local GitHub\n`,
+    `---\nname: github\ndescription: Local GitHub Skill\ndomains: ["github.com"]\npermissions: ["read", "write"]\nlastVerifiedAt: "2026-12-14"\n---\n# Local GitHub\n`,
     'utf8',
   );
   mkdirSync(join(userSkillsDir, 'github', 'scripts'), { recursive: true });
@@ -138,6 +143,26 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     assert.equal(hnAfter.length, 1);
     assert.equal(hnAfter[0].source, 'local');
     assert.equal(hnAfter[0].installed, true);
+
+    assert.equal(ghMatches[0].hasWritePermission, true);
+    assert.deepEqual(ghMatches[0].permissions, ['read', 'write']);
+    assert.match(promptGh, /permissions=\[read,write\]/);
+    assert.match(promptGh, /Write guardrail:/);
+
+    const degHealth = registry.recordSkillHealth('github', { ok: false, error: 'selector missing' });
+    assert.equal(degHealth.status, 'degraded');
+    assert.equal(degHealth.failureCount, 1);
+    const degradedPrompt = registry.formatMatchedSkillsPrompt('https://github.com/trending');
+    assert.match(degradedPrompt, /health=degraded/);
+    assert.match(degradedPrompt, /Health warning:/);
+
+    const staleInfo = computeSkillHealth(null, {
+      lastVerifiedAt: '2025-01-01',
+      nowMs: Date.parse('2026-12-14T00:00:00Z'),
+      staleDays: 45,
+    });
+    assert.equal(staleInfo.status, 'stale');
+    assert.equal(computeSkillHealth(null, {}).status, 'unknown');
   } finally {
     registry.dispose();
     rmSync(root, { recursive: true, force: true });

@@ -4,7 +4,7 @@ import { BrowserContextBridge } from './channel-client.mjs';
 import { SiteSkillRegistry } from './site-skills.mjs';
 
 export { BrowserContextBridge, normalizeBrowserContext } from './channel-client.mjs';
-export { SiteSkillRegistry, parseSkillFrontmatter, normalizeHost, matchDomainPattern } from './site-skills.mjs';
+export { SiteSkillRegistry, parseSkillFrontmatter, normalizeHost, matchDomainPattern, computeSkillHealth } from './site-skills.mjs';
 
 export const name = 'browseokay-browser-context';
 export const inject = ['systemPrompt'];
@@ -14,6 +14,7 @@ const EVENTS_PATH = '/browseokay/browser-context/events';
 const SELECTION_PATH = '/browseokay/browser-context/selection';
 const SKILLS_PATH = '/browseokay/browser-context/skills';
 const SKILL_INSTALL_PATH = '/browseokay/browser-context/skills/install';
+const SKILL_HEALTH_PATH = '/browseokay/browser-context/skills/health';
 const MAX_BODY_BYTES = 16 * 1024;
 const SSE_KEEPALIVE_MS = 25_000;
 
@@ -90,6 +91,7 @@ export function apply(ctx) {
     ].filter(Boolean),
     marketplaceSeedPath: new URL('./marketplace-seed.json', import.meta.url).pathname,
     marketplaceCachePath: dshHome ? join(dshHome, 'skill-marketplace-cache.json') : '',
+    healthFilePath: dshHome ? join(dshHome, 'skill-health.json') : '',
     marketplaceUrl: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_URL || '').trim(),
     marketplaceFile: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_FILE || '').trim(),
     logger: ctx.logger,
@@ -342,6 +344,49 @@ export function apply(ctx) {
           },
         }),
       'browseokay-browser-context: POST skills/install',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: SKILL_HEALTH_PATH,
+          handler: async (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'POST') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'POST' });
+              return;
+            }
+            let body;
+            try {
+              body = await readJsonBody(req);
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'invalid_request',
+              });
+              return;
+            }
+            const skillName = typeof body?.name === 'string' ? body.name.trim() : '';
+            if (!skillName) {
+              sendJson(res, 400, { ok: false, error: 'missing_skill_name' });
+              return;
+            }
+            try {
+              const health = siteSkills.recordSkillHealth(skillName, {
+                ok: body?.ok !== false,
+                error: typeof body?.error === 'string' ? body.error : '',
+              });
+              sendJson(res, 200, { ok: true, name: skillName, health });
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'health_update_failed',
+              });
+            }
+          },
+        }),
+      'browseokay-browser-context: POST skills/health',
     );
 
     webCtx.effect(

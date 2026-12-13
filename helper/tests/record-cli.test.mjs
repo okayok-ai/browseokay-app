@@ -6,7 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { UserRecordingSession } from "../record-cli.mjs";
+import {
+  UserRecordingSession,
+  detectSignedApiRequest,
+  sanitizeApiUrl,
+  summarizeJsonSchema,
+} from "../record-cli.mjs";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HELPER_DIR = path.resolve(TESTS_DIR, "..");
@@ -78,6 +83,13 @@ function startMockRecorderServer(sockPath) {
               result = { frameTree: { frame: { id: "frame-main" } } };
             } else if (cdp.method === "Page.createIsolatedWorld") {
               result = { executionContextId: 42 };
+            } else if (cdp.method === "Network.getResponseBody") {
+              result = {
+                body: cdp.params?.requestId === "req-safe"
+                  ? JSON.stringify({ items: [{ id: 1, title: "Demo" }], total: 1 })
+                  : JSON.stringify({ ok: false }),
+                base64Encoded: false,
+              };
             }
             sock.write(
               `${JSON.stringify({
@@ -136,6 +148,12 @@ function startMockRecorderServer(sockPath) {
             params: { name: "__browseokayRecordEvent", payload: JSON.stringify(payloadObj) },
           });
           const wire = `${JSON.stringify({ cdp: cdpFrame })}\n`;
+          for (const s of sockets) s.write(wire);
+        },
+        pushCdpEvent(method, params, sessionId = "cdp-s1") {
+          const wire = `${JSON.stringify({
+            cdp: JSON.stringify({ method, params, sessionId }),
+          })}\n`;
           for (const s of sockets) s.write(wire);
         },
         pushContextChanged(data) {
@@ -266,4 +284,97 @@ test("browseokay record CLI start -> status -> stop daemon lifecycle", async (t)
   assert.equal(stopped.stepCount, 1);
   assert.equal(stopped.steps[0].type, "click");
   assert.equal(stopped.steps[0].target.text, "Sign In");
+});
+
+test("passive API sniffing summarizes unsigned GET JSON, redacts secrets, and flags signed endpoints", async (t) => {
+  assert.equal(
+    detectSignedApiRequest({ url: "https://example.com/api/list", headers: { "x-s": "abc" } }).signed,
+    true,
+  );
+  assert.equal(
+    detectSignedApiRequest({ url: "https://example.com/api/list?q=hi", headers: { accept: "application/json" } }).signed,
+    false,
+  );
+  const sanitized = sanitizeApiUrl("https://example.com/api/items?q=hello&token=supersecret");
+  assert.equal(sanitized.urlTemplate, "https://example.com/api/items?q=hello&token=[REDACTED]");
+  assert.deepEqual(summarizeJsonSchema({ items: [{ id: 1, title: "x" }], count: 2 }), {
+    items: [{ id: "number", title: "string" }],
+    count: "number",
+  });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bk-rec-api-"));
+  const sockPath = path.join(dir, "agent.sock");
+  const server = await startMockRecorderServer(sockPath);
+  const session = new UserRecordingSession({ sockPath });
+  t.after(async () => {
+    await session.stop().catch(() => {});
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  await session.start();
+
+  // 1. Clean same-origin GET JSON request with sensitive query token
+  server.pushCdpEvent("Network.requestWillBeSent", {
+    requestId: "req-safe",
+    type: "Fetch",
+    documentURL: "https://example.com/login",
+    request: {
+      url: "https://example.com/api/items?q=hello&token=leakme",
+      method: "GET",
+      headers: { Authorization: "Bearer never-store", Accept: "application/json" },
+    },
+  });
+  server.pushCdpEvent("Network.responseReceived", {
+    requestId: "req-safe",
+    response: { status: 200, mimeType: "application/json", headers: { "content-type": "application/json" } },
+  });
+  server.pushCdpEvent("Network.loadingFinished", { requestId: "req-safe" });
+
+  // 2. Signed endpoint (must be marked ui_only)
+  server.pushCdpEvent("Network.requestWillBeSent", {
+    requestId: "req-signed",
+    type: "XHR",
+    documentURL: "https://example.com/login",
+    request: {
+      url: "https://example.com/api/feed",
+      method: "GET",
+      headers: { "x-s": "anti-bot-sig", Cookie: "sid=secret" },
+    },
+  });
+  server.pushCdpEvent("Network.responseReceived", {
+    requestId: "req-signed",
+    response: { status: 200, mimeType: "application/json", headers: {} },
+  });
+  server.pushCdpEvent("Network.loadingFinished", { requestId: "req-signed" });
+
+  // 3. Cross-origin tracker request (must be ignored)
+  server.pushCdpEvent("Network.requestWillBeSent", {
+    requestId: "req-ga",
+    type: "Fetch",
+    documentURL: "https://example.com/login",
+    request: { url: "https://www.google-analytics.com/g/collect", method: "POST", headers: {} },
+  });
+  server.pushCdpEvent("Network.responseReceived", {
+    requestId: "req-ga",
+    response: { status: 200, mimeType: "application/json", headers: {} },
+  });
+
+  await new Promise((r) => setTimeout(r, 120));
+  const trace = await session.stop();
+  assert.equal(trace.apiCount, 2);
+  const rawTrace = JSON.stringify(trace);
+  assert.ok(!rawTrace.includes("leakme"));
+  assert.ok(!rawTrace.includes("never-store"));
+  assert.ok(!rawTrace.includes("anti-bot-sig"));
+  assert.ok(!rawTrace.includes("google-analytics.com"));
+
+  const safeApi = trace.apiCalls.find((c) => c.pathname === "/api/items");
+  assert.equal(safeApi.signed, false);
+  assert.equal(safeApi.replayHint, "safe_read_api");
+  assert.deepEqual(safeApi.responseSchema, { items: [{ id: "number", title: "string" }], total: "number" });
+
+  const signedApi = trace.apiCalls.find((c) => c.pathname === "/api/feed");
+  assert.equal(signedApi.signed, true);
+  assert.equal(signedApi.replayHint, "ui_only");
 });

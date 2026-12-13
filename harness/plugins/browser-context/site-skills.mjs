@@ -1,11 +1,69 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const REF_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.md$/i;
 const SCRIPT_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.(?:m?js)$/i;
 const DEFAULT_SCAN_TTL_MS = 1500;
+const DEFAULT_STALE_DAYS = 45;
 const MARKETPLACE_FETCH_TIMEOUT_MS = 5000;
+
+function normalizePermissions(rawPerms) {
+  const arr = Array.isArray(rawPerms)
+    ? rawPerms
+    : typeof rawPerms === 'string' && rawPerms.trim()
+      ? [rawPerms]
+      : [];
+  const norm = new Set();
+  for (const item of arr) {
+    const clean = String(item || '').trim().toLowerCase();
+    if (clean === 'read' || clean === 'write') {
+      norm.add(clean);
+    }
+  }
+  if (norm.has('write')) {
+    norm.add('read');
+  }
+  if (norm.size === 0) {
+    norm.add('read');
+  }
+  return ['read', ...(norm.has('write') ? ['write'] : [])];
+}
+
+export function computeSkillHealth(record, { lastVerifiedAt = '', nowMs = Date.now(), staleDays = DEFAULT_STALE_DAYS } = {}) {
+  const rec = record && typeof record === 'object' ? record : {};
+  const successCount = Number.isFinite(Number(rec.successCount)) ? Math.max(0, Math.trunc(Number(rec.successCount))) : 0;
+  const failureCount = Number.isFinite(Number(rec.failureCount)) ? Math.max(0, Math.trunc(Number(rec.failureCount))) : 0;
+  const lastSuccessAt = Number.isFinite(Number(rec.lastSuccessAt)) ? Number(rec.lastSuccessAt) : 0;
+  const lastFailureAt = Number.isFinite(Number(rec.lastFailureAt)) ? Number(rec.lastFailureAt) : 0;
+  const lastError = typeof rec.lastError === 'string' ? rec.lastError : '';
+  const resolvedVerifiedAt = String(rec.lastVerifiedAt || lastVerifiedAt || '').trim();
+  const parsedVerifiedMs = resolvedVerifiedAt ? Date.parse(resolvedVerifiedAt) : NaN;
+  const staleCutoffMs = staleDays * 24 * 60 * 60 * 1000;
+
+  let status = 'unknown';
+  if (failureCount > 0 && lastFailureAt >= lastSuccessAt) {
+    status = 'degraded';
+  } else {
+    const latestOkMs = Math.max(
+      lastSuccessAt || 0,
+      Number.isFinite(parsedVerifiedMs) ? parsedVerifiedMs : 0,
+    );
+    if (latestOkMs > 0) {
+      status = nowMs - latestOkMs > staleCutoffMs ? 'stale' : 'healthy';
+    }
+  }
+
+  return {
+    status,
+    successCount,
+    failureCount,
+    ...(lastSuccessAt ? { lastSuccessAt } : {}),
+    ...(lastFailureAt ? { lastFailureAt } : {}),
+    ...(lastError ? { lastError } : {}),
+    ...(resolvedVerifiedAt ? { lastVerifiedAt: resolvedVerifiedAt } : {}),
+  };
+}
 
 function stripQuotes(value) {
   const s = String(value || '').trim();
@@ -51,10 +109,10 @@ export function parseSkillFrontmatter(markdown) {
     const key = kv[1];
     let val = kv[2].trim();
 
-    if (key === 'domains') {
+    if (key === 'domains' || key === 'permissions') {
       const inline = parseInlineArray(val);
       if (inline !== null) {
-        result.domains = inline;
+        result[key] = inline;
         continue;
       }
       if (val === '') {
@@ -66,10 +124,10 @@ export function parseSkillFrontmatter(markdown) {
           list.push(stripQuotes(item[1]));
           i++;
         }
-        result.domains = list;
+        result[key] = list;
         continue;
       }
-      result.domains = [stripQuotes(val)].filter(Boolean);
+      result[key] = [stripQuotes(val)].filter(Boolean);
       continue;
     }
 
@@ -195,11 +253,17 @@ function scanSkillRoot(rootDir, sourceKind) {
       }
     }
 
+    const permissions = normalizePermissions(fm.permissions);
+    const lastVerifiedAt = String(fm.lastVerifiedAt || '').trim();
+
     entries.push({
       name: (fm.name || item.name).trim(),
       description: String(fm.description || '').trim(),
       whenToUse: String(fm.whenToUse || '').trim(),
       domains,
+      permissions,
+      hasWritePermission: permissions.includes('write'),
+      lastVerifiedAt,
       path: resolve(skillMdPath),
       dir: resolve(skillDir),
       scripts,
@@ -223,6 +287,15 @@ export class SiteSkillRegistry {
       : '';
     this.marketplaceUrl = String(options.marketplaceUrl || '').trim();
     this.marketplaceFile = options.marketplaceFile ? resolve(options.marketplaceFile) : '';
+    this.healthFilePath = options.healthFilePath
+      ? resolve(options.healthFilePath)
+      : this.userSkillsDir
+        ? join(dirname(this.userSkillsDir), 'skill-health.json')
+        : '';
+    this.staleDays =
+      Number.isFinite(Number(options.staleDays)) && Number(options.staleDays) > 0
+        ? Number(options.staleDays)
+        : DEFAULT_STALE_DAYS;
     this.scanTtlMs =
       Number.isFinite(options.scanTtlMs) && options.scanTtlMs > 0
         ? options.scanTtlMs
@@ -232,10 +305,12 @@ export class SiteSkillRegistry {
     this.cachedLocal = null;
     this.cachedAt = 0;
     this.marketplaceCatalog = [];
+    this.healthMap = {};
     this.listeners = new Set();
     this.watcher = null;
     this.disposed = false;
 
+    this.#loadHealthSync();
     this.#loadMarketplaceSync();
     this.#startWatcher();
     void this.refreshMarketplace();
@@ -372,6 +447,68 @@ export class SiteSkillRegistry {
     }
   }
 
+  #loadHealthSync() {
+    if (!this.healthFilePath || !existsSync(this.healthFilePath)) {
+      this.healthMap = {};
+      return;
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(this.healthFilePath, 'utf8'));
+      const skills = parsed?.skills && typeof parsed.skills === 'object' ? parsed.skills : {};
+      this.healthMap = skills;
+    } catch {
+      this.healthMap = {};
+    }
+  }
+
+  #saveHealthSync() {
+    if (!this.healthFilePath) return;
+    try {
+      mkdirSync(dirname(this.healthFilePath), { recursive: true });
+      writeFileSync(
+        this.healthFilePath,
+        JSON.stringify({ version: 1, skills: this.healthMap }, null, 2),
+        'utf8',
+      );
+    } catch {
+      // Non-fatal persistence error.
+    }
+  }
+
+  recordSkillHealth(skillName, { ok = true, error = '', verifiedAt = '' } = {}) {
+    const cleanName = String(skillName || '').trim();
+    if (!SKILL_NAME_RE.test(cleanName)) {
+      const err = new Error('invalid skill name');
+      err.statusCode = 400;
+      throw err;
+    }
+    const now = Date.now();
+    const prev = this.healthMap[cleanName] && typeof this.healthMap[cleanName] === 'object'
+      ? { ...this.healthMap[cleanName] }
+      : { successCount: 0, failureCount: 0 };
+
+    if (ok) {
+      prev.successCount = (Number(prev.successCount) || 0) + 1;
+      prev.lastSuccessAt = now;
+      prev.lastVerifiedAt = verifiedAt || new Date(now).toISOString().slice(0, 10);
+      delete prev.lastError;
+    } else {
+      prev.failureCount = (Number(prev.failureCount) || 0) + 1;
+      prev.lastFailureAt = now;
+      prev.lastError = String(error || 'execution_failed').slice(0, 240);
+    }
+
+    this.healthMap[cleanName] = prev;
+    this.#saveHealthSync();
+    this.invalidate();
+    const health = computeSkillHealth(prev, {
+      lastVerifiedAt: prev.lastVerifiedAt || '',
+      staleDays: this.staleDays,
+    });
+    this.#emitChange({ type: 'skill-health-updated', name: cleanName, health });
+    return health;
+  }
+
   getLocalSkills() {
     const now = Date.now();
     if (this.cachedLocal && now - this.cachedAt < this.scanTtlMs) {
@@ -423,10 +560,19 @@ export class SiteSkillRegistry {
       const score = bestScore(skill.domains);
       if (score <= 0 || seenNames.has(skill.name)) continue;
       seenNames.add(skill.name);
+      const permissions = normalizePermissions(skill.permissions);
+      const health = computeSkillHealth(this.healthMap[skill.name], {
+        lastVerifiedAt: skill.lastVerifiedAt || '',
+        staleDays: this.staleDays,
+      });
       matched.push({
         name: skill.name,
         description: skill.description,
         domains: skill.domains,
+        permissions,
+        hasWritePermission: permissions.includes('write'),
+        lastVerifiedAt: skill.lastVerifiedAt || health.lastVerifiedAt || '',
+        health,
         source: 'local',
         installed: true,
         path: skill.path,
@@ -440,10 +586,21 @@ export class SiteSkillRegistry {
       const score = bestScore(skill.domains);
       if (score <= 0) continue;
       seenNames.add(skill.name);
+      const fm = parseSkillFrontmatter(skill.skillMd);
+      const permissions = normalizePermissions(skill.permissions || fm.permissions);
+      const lastVerifiedAt = String(skill.lastVerifiedAt || fm.lastVerifiedAt || '').trim();
+      const health = computeSkillHealth(null, {
+        lastVerifiedAt,
+        staleDays: this.staleDays,
+      });
       matched.push({
         name: skill.name,
         description: String(skill.description || '').trim(),
         domains: skill.domains,
+        permissions,
+        hasWritePermission: permissions.includes('write'),
+        lastVerifiedAt,
+        health,
         source: 'marketplace',
         installed: false,
         score,
@@ -520,6 +677,10 @@ export class SiteSkillRegistry {
       }
     }
 
+    const fm = parseSkillFrontmatter(entry.skillMd);
+    const permissions = normalizePermissions(entry.permissions || fm.permissions);
+    const lastVerifiedAt = String(entry.lastVerifiedAt || fm.lastVerifiedAt || '').trim();
+
     this.invalidate();
     this.#emitChange({ type: 'skill-installed', name: cleanName });
 
@@ -527,6 +688,13 @@ export class SiteSkillRegistry {
       name: cleanName,
       description: String(entry.description || '').trim(),
       domains: entry.domains,
+      permissions,
+      hasWritePermission: permissions.includes('write'),
+      lastVerifiedAt,
+      health: computeSkillHealth(this.healthMap[cleanName], {
+        lastVerifiedAt,
+        staleDays: this.staleDays,
+      }),
       source: 'local',
       installed: true,
       path: resolve(skillMdPath),
@@ -542,21 +710,25 @@ export class SiteSkillRegistry {
 
     const lines = [`<matched_site_skills domain="${host}">`];
     for (const s of matches) {
+      const perms = Array.isArray(s.permissions) ? s.permissions.join(',') : 'read';
+      const healthStatus = s.health?.status || 'unknown';
       if (s.source === 'local') {
         const scriptList = Array.isArray(s.scripts) && s.scripts.length > 0
           ? `, scripts=[${s.scripts.map((sc) => JSON.stringify(sc.path)).join(', ')}]`
           : '';
         lines.push(
-          `- skill "${s.name}" (local, path=${JSON.stringify(s.path)}${scriptList}): ${s.description}`,
+          `- skill "${s.name}" (local, permissions=[${perms}], health=${healthStatus}, path=${JSON.stringify(s.path)}${scriptList}): ${s.description}`,
         );
       } else {
         lines.push(
-          `- skill "${s.name}" (marketplace, not yet installed): ${s.description}`,
+          `- skill "${s.name}" (marketplace, permissions=[${perms}], not yet installed): ${s.description}`,
         );
       }
     }
     const hasLocal = matches.some((m) => m.source === 'local');
     const hasScripts = matches.some((m) => m.source === 'local' && Array.isArray(m.scripts) && m.scripts.length > 0);
+    const hasWrite = matches.some((m) => m.source === 'local' && m.hasWritePermission);
+    const needsHeal = matches.some((m) => m.source === 'local' && (m.health?.status === 'degraded' || m.health?.status === 'stale'));
     const hasMarket = matches.some((m) => m.source === 'marketplace');
     const guidance = [];
     if (hasScripts) {
@@ -567,6 +739,16 @@ export class SiteSkillRegistry {
     if (hasLocal) {
       guidance.push(
         'Before automating or inspecting this website, read the matched local skill SKILL.md (and only needed files under its references/ directory) and follow its verified selectors and safety rules. If it already includes a runnable browseokay nodejs recipe, run it directly instead of re-reading browseokay skill or hand-rolling raw beginUserRecording/sendCDPMessage.',
+      );
+    }
+    if (hasWrite) {
+      guidance.push(
+        'Write guardrail: one or more matched skills declare write permissions — NEVER perform write actions (posting, commenting, submitting forms, modifying data, messaging) without explicit user confirmation.',
+      );
+    }
+    if (needsHeal) {
+      guidance.push(
+        'Health warning: a matched skill is marked degraded or stale; verify selectors with `page.snapshot()` before trusting old selectors and offer to refresh the skill.',
       );
     }
     if (hasMarket) {

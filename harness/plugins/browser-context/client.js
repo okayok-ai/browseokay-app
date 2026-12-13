@@ -41,6 +41,10 @@ window.__ModuleLoader__.load({
       'skill.autoBadge': '已自动生效',
       'skill.installBadge': '安装',
       'skill.installingBadge': '安装中…',
+      'skill.degradedBadge': '待修复',
+      'skill.staleBadge': '需复验',
+      'skill.readOnly': '只读',
+      'skill.readWrite': '含写操作',
       'command.label': '网页标签',
       'command.description': '选择或切换当前对话附带的浏览器标签页',
       'popup.search': '搜索已打开的标签页…',
@@ -69,6 +73,10 @@ window.__ModuleLoader__.load({
       'skill.autoBadge': 'Auto',
       'skill.installBadge': 'Install',
       'skill.installingBadge': 'Installing…',
+      'skill.degradedBadge': 'Needs fix',
+      'skill.staleBadge': 'Stale',
+      'skill.readOnly': 'Read',
+      'skill.readWrite': 'Read/Write',
       'command.label': 'Browser Tab',
       'command.description': 'Choose which Browseokay browser tab to attach',
       'popup.search': 'Search open tabs…',
@@ -200,7 +208,9 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-state-business-tertiary, rgba(37, 99, 235, 0.1));
   color: var(--dsw-alias-state-business-primary, #2563eb);
 }
-.bokbc_skillBadge[data-kind="marketplace"] {
+.bokbc_skillBadge[data-kind="marketplace"],
+.bokbc_skillBadge[data-kind="degraded"],
+.bokbc_skillBadge[data-kind="stale"] {
   background: rgba(217, 119, 6, 0.12);
   color: #b45309;
 }
@@ -387,22 +397,41 @@ window.__ModuleLoader__.load({
           const skill = matchedSkills[i];
           const isLocal = skill.source === 'local';
           const isInstalling = installingSkill === skill.name;
-          const badgeText = isLocal
-            ? t('skill.autoBadge')
-            : isInstalling
-              ? t('skill.installingBadge')
-              : t('skill.installBadge');
+          const healthStatus = skill.health?.status || 'unknown';
+          let badgeText = t('skill.installBadge');
+          let badgeKind = 'marketplace';
+          if (isLocal) {
+            if (healthStatus === 'degraded') {
+              badgeText = t('skill.degradedBadge');
+              badgeKind = 'degraded';
+            } else if (healthStatus === 'stale') {
+              badgeText = t('skill.staleBadge');
+              badgeKind = 'stale';
+            } else {
+              badgeText = t('skill.autoBadge');
+              badgeKind = 'local';
+            }
+          } else if (isInstalling) {
+            badgeText = t('skill.installingBadge');
+          }
+          const permLabel = skill.hasWritePermission ? t('skill.readWrite') : t('skill.readOnly');
+          const tooltipParts = [];
+          if (skill.description) tooltipParts.push(skill.description);
+          if (healthStatus === 'degraded' && skill.health?.lastError) {
+            tooltipParts.push('Error: ' + skill.health.lastError);
+          }
           items.push({
             id: (isLocal ? 'skill-local:' : 'skill-install:') + skill.name,
             label: React.createElement(
               'span',
-              { className: 'bokbc_row', title: skill.description || '' },
+              { className: 'bokbc_row', title: tooltipParts.join(' · ') },
               React.createElement('span', { className: 'bokbc_rowTitle' }, skill.name),
+              React.createElement('span', { className: 'bokbc_rowMeta' }, permLabel),
               React.createElement(
                 'span',
                 {
                   className: 'bokbc_skillBadge',
-                  'data-kind': isLocal ? 'local' : 'marketplace',
+                  'data-kind': badgeKind,
                 },
                 badgeText,
               ),

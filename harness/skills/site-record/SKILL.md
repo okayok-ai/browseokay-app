@@ -34,7 +34,10 @@ Once the user says they are done, run:
 browseokay record stop
 ```
 
-This returns clean JSON with `steps[]` (coalesced `fill`, `click`, `select`, `check`, `upload`, `submit`, `press`, `tab_switch`, `navigate`), semantic anchors (`role`, `ariaLabel`, `text`, `selectors[]`), page URLs, and `[REDACTED]` for sensitive fields.
+This returns clean JSON with:
+- `steps[]`: coalesced `fill`, `click`, `select`, `check`, `upload`, `submit`, `press`, `tab_switch`, `navigate` with semantic anchors (`role`, `ariaLabel`, `text`, `selectors[]`), URLs, and `[REDACTED]` for sensitive inputs.
+- `apiCalls[]`: passively observed same-origin JSON XHR/fetch endpoints (with cookies/tokens stripped, compact `responseSchema`, `signed` flag, and `replayHint`: `"safe_read_api"` | `"ui_only"` | `"ui_or_confirmed_write"`).
+  - **Strict anti-bot safety rule**: ONLY promote `replayHint === "safe_read_api"` (clean unsigned `GET` JSON) to `page.fetch()` inside `scripts/*.mjs` fast paths. If an endpoint has `signed: true` or `replayHint === "ui_only"`, **NEVER** call `page.fetch()` directly—always replay through natural UI clicks/fills via Playwright-style `page` actions.
 
 ### 3. Denoise, Parameterize & Check Auth Boundaries
 
@@ -50,6 +53,8 @@ Name recorded workflow Skills using `<site>-<action>` kebab-case (e.g. `xiaohong
   - `name`: kebab-case workflow name (`<site>-<action>`, e.g. `xiaohongshu-publish`)
   - `description`: when this workflow applies and its core parameters
   - `domains`: target hostname(s) (e.g. `["creator.xiaohongshu.com"]`) so future agents can match it by URL
+  - `permissions`: `["read"]` or `["read", "write"]`
+  - `lastVerifiedAt`: `"YYYY-MM-DD"` verification date
 - Document **Inputs**, **Prerequisites / Auth**, **Ordered Steps** (preferring `loc=role:...`, `aria-label`, or stable `selectors[0]`), and **Done Criteria**.
 - For deterministic, repeatable workflows, also extract a parameterized fast-path script under `$DSH_HOME/skills/<skill-name>/scripts/<action>.mjs` reading `globalThis.params` (runnable via `browseokay nodejs --file ... --arg k=v`) and note in `SKILL.md` to fall back to `page.snapshot()` and offer a fix if selectors drift.
 - Put large selector tables, field mappings, or branching sub-flows in `$DSH_HOME/skills/<skill-name>/references/` next to `SKILL.md`, loaded only when needed.

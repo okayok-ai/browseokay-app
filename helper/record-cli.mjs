@@ -7,11 +7,129 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_STEPS = 200;
+const MAX_API_CALLS = 60;
+const MAX_SCHEMA_CAPTURES = 25;
 const RECORDABLE_URL_RE = /^(https?:|file:|data:)/i;
+const ANALYTICS_HOST_RE =
+  /(?:google-analytics|googletagmanager|doubleclick|sentry|datadoghq|clarity\.ms|hotjar|mixpanel|amplitude|segment\.io|cnzz|umeng|growingio)\./i;
+const SIGNED_HEADER_RE =
+  /^(?:x-s|x-t|x-s-common|x-sign|x-signature|x-gorgon|x-khronos|x-ladon|x-argus|x-bogus|x-antispider|x-csrf-token|x-xsrf-token|zp-stoken|__zp_stoken__|x-zp-.*)$|signature|stoken|bogus|gorgon|captcha/i;
+const SIGNED_QUERY_RE =
+  /^(?:sign|signature|_signature|x-s|x-t|stoken|__zp_stoken__|a_bogus|mstoken|x-bogus|w_rid|wts|captcha|nonce)$/i;
+const SENSITIVE_QUERY_RE =
+  /token|key|secret|auth|passw|pwd|sign|stoken|phone|mobile|email|otp|code/i;
 const SENSITIVE_AUTOCOMPLETE_RE =
   /password|current-password|new-password|one-time-code|cc-/i;
 const SENSITIVE_ATTR_RE =
   /passw|pwd|secret|token|cvv|cvc|otp|pin|verification.?code/i;
+
+export function detectSignedApiRequest({ url = "", method = "GET", headers = {}, status = 0 } = {}) {
+  const reasons = [];
+  if (headers && typeof headers === "object") {
+    for (const rawName of Object.keys(headers)) {
+      const name = String(rawName || "").toLowerCase();
+      if (SIGNED_HEADER_RE.test(name)) {
+        reasons.push(`header:${name}`);
+      }
+    }
+  }
+  try {
+    const parsed = new URL(String(url));
+    for (const key of parsed.searchParams.keys()) {
+      if (SIGNED_QUERY_RE.test(String(key || ""))) {
+        reasons.push(`query:${key}`);
+      }
+    }
+  } catch {}
+  if (status === 403 || status === 429 || status === 451) {
+    reasons.push(`status:${status}`);
+  }
+  const unique = [...new Set(reasons)];
+  return {
+    signed: unique.length > 0,
+    reasons: unique,
+    method: String(method || "GET").toUpperCase(),
+  };
+}
+
+export function sanitizeApiUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl));
+    const queryKeys = [];
+    const safePairs = [];
+    for (const [key, val] of parsed.searchParams.entries()) {
+      queryKeys.push(key);
+      if (SENSITIVE_QUERY_RE.test(key)) {
+        safePairs.push(`${key}=[REDACTED]`);
+      } else {
+        const cleanVal = String(val || "").slice(0, 32);
+        safePairs.push(`${key}=${cleanVal}`);
+      }
+    }
+    const qs = safePairs.length > 0 ? `?${safePairs.join("&")}` : "";
+    return {
+      origin: parsed.origin,
+      pathname: parsed.pathname || "/",
+      queryKeys: [...new Set(queryKeys)].sort(),
+      urlTemplate: `${parsed.origin}${parsed.pathname || "/"}${qs}`,
+    };
+  } catch {
+    return {
+      origin: "",
+      pathname: "/",
+      queryKeys: [],
+      urlTemplate: clipText(String(rawUrl || ""), 200),
+    };
+  }
+}
+
+export function summarizeJsonSchema(value, depth = 0) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) {
+    if (value.length === 0) return [];
+    if (depth >= 3) return ["..."];
+    return [summarizeJsonSchema(value[0], depth + 1)];
+  }
+  const t = typeof value;
+  if (t !== "object") return t;
+  if (depth >= 3) return "{...}";
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(value)) {
+    if (count >= 16) {
+      out["..."] = `${Object.keys(value).length - 16} more keys`;
+      break;
+    }
+    out[k] = summarizeJsonSchema(v, depth + 1);
+    count += 1;
+  }
+  return out;
+}
+
+export function classifyReplayHint({ method = "GET", signed = false, status = 0 } = {}) {
+  const m = String(method || "GET").toUpperCase();
+  if (signed) return "ui_only";
+  if (m === "GET" && status >= 200 && status < 300) return "safe_read_api";
+  return "ui_or_confirmed_write";
+}
+
+function isSameSiteUrl(reqUrl, tabUrl) {
+  try {
+    const r = new URL(reqUrl);
+    if (r.protocol !== "http:" && r.protocol !== "https:") return false;
+    if (ANALYTICS_HOST_RE.test(r.hostname)) return false;
+    if (!tabUrl || !/^https?:/i.test(tabUrl)) return true;
+    const t = new URL(tabUrl);
+    if (r.hostname === t.hostname) return true;
+    if (r.hostname === "127.0.0.1" || r.hostname === "localhost" || t.hostname === "127.0.0.1" || t.hostname === "localhost") {
+      return r.hostname === t.hostname;
+    }
+    const tail2 = (h) => h.split(".").slice(-2).join(".");
+    return tail2(r.hostname) === tail2(t.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export const RECORDER_SENSOR_SCRIPT = `(() => {
   if (window.__browseokayRecorderInstalled) return;
@@ -404,6 +522,7 @@ export class UserRecordingSession {
     this.startedAt = 0;
     this.startUrl = "";
     this.steps = [];
+    this.apiCalls = [];
 
     this.socket = null;
     this.buffer = "";
@@ -413,6 +532,10 @@ export class UserRecordingSession {
     this.pendingCdp = new Map();
     this.attachedTargets = new Map(); // targetId -> cdpSessionId
     this.sessionToTarget = new Map(); // cdpSessionId -> targetId
+    this.targetUrls = new Map(); // targetId -> latest URL
+    this.pendingNetwork = new Map(); // `${cdpSessionId}:${requestId}` -> req meta
+    this.apiCallIndex = new Map(); // dedupeKey -> apiCall entry
+    this.schemaFetches = new Set();
     this.attachingTargets = new Set();
     this.lastActiveTargetId = "";
     this.lastActiveUrl = "";
@@ -426,6 +549,7 @@ export class UserRecordingSession {
       spaceId: this.spaceId,
       startedAt: this.startedAt,
       stepCount: this.steps.length,
+      apiCount: this.apiCalls.length,
       ...(lastStep ? { lastStep: formatStepSummary(lastStep) } : {}),
       ...(this.traceFile ? { traceFile: this.traceFile } : {}),
     };
@@ -453,6 +577,11 @@ export class UserRecordingSession {
     this.spaceId = resolvedSpaceId;
     this.startedAt = Date.now();
     this.steps = [];
+    this.apiCalls = [];
+    this.apiCallIndex.clear();
+    this.pendingNetwork.clear();
+    this.targetUrls.clear();
+    this.schemaFetches.clear();
 
     try {
       const subRes = await this.#callRpc("subscribeBrowserEvents", [{}]);
@@ -510,6 +639,12 @@ export class UserRecordingSession {
         // Ignore target teardown races.
       }
     }
+    if (this.schemaFetches.size > 0) {
+      await Promise.race([
+        Promise.allSettled([...this.schemaFetches]),
+        new Promise((r) => setTimeout(r, 300)),
+      ]);
+    }
     await new Promise((r) => setTimeout(r, 30));
 
     const endedAt = Date.now();
@@ -523,8 +658,10 @@ export class UserRecordingSession {
       durationMs: Math.max(0, endedAt - this.startedAt),
       startUrl: this.startUrl,
       stepCount: this.steps.length,
+      apiCount: this.apiCalls.length,
       ...(this.traceFile ? { traceFile: this.traceFile } : {}),
       steps: this.steps.slice(),
+      apiCalls: this.apiCalls.slice(),
     };
 
     const recordedSpaceId = this.spaceId;
@@ -590,6 +727,8 @@ export class UserRecordingSession {
     this.pendingCdp.clear();
     this.attachedTargets.clear();
     this.sessionToTarget.clear();
+    this.targetUrls.clear();
+    this.pendingNetwork.clear();
     this.attachingTargets.clear();
     if (this.socket) {
       try {
@@ -716,6 +855,12 @@ export class UserRecordingSession {
       ) {
         const targetId = this.sessionToTarget.get(cdp.sessionId || "") || "";
         this.#handleDomEvent(cdp.params.payload, targetId);
+      } else if (cdp.method === "Network.requestWillBeSent") {
+        this.#handleNetworkRequest(cdp.sessionId || "", cdp.params);
+      } else if (cdp.method === "Network.responseReceived") {
+        this.#handleNetworkResponse(cdp.sessionId || "", cdp.params);
+      } else if (cdp.method === "Network.loadingFinished") {
+        this.#handleNetworkFinished(cdp.sessionId || "", cdp.params);
       }
       return;
     }
@@ -732,6 +877,9 @@ export class UserRecordingSession {
     }
     const tabs = Array.isArray(data.tabs) ? data.tabs : [];
     for (const tab of tabs) {
+      if (tab?.targetId && tab?.url) {
+        this.targetUrls.set(tab.targetId, tab.url);
+      }
       if (
         tab?.targetId &&
         RECORDABLE_URL_RE.test(tab.url || "") &&
@@ -820,6 +968,123 @@ export class UserRecordingSession {
     this.#notifyUpdate();
   }
 
+  #handleNetworkRequest(cdpSessionId, params) {
+    if (!this.active || !params?.requestId || !params?.request?.url) return;
+    const type = String(params.type || "");
+    if (type !== "XHR" && type !== "Fetch") return;
+    const targetId = this.sessionToTarget.get(cdpSessionId) || "";
+    const tabUrl = this.targetUrls.get(targetId) || params.documentURL || this.lastActiveUrl || "";
+    if (!isSameSiteUrl(params.request.url, tabUrl)) return;
+    if (this.pendingNetwork.size > 300) this.pendingNetwork.clear();
+
+    const sig = detectSignedApiRequest({
+      url: params.request.url,
+      method: params.request.method,
+      headers: params.request.headers || {},
+    });
+    const sanitized = sanitizeApiUrl(params.request.url);
+    this.pendingNetwork.set(`${cdpSessionId}:${params.requestId}`, {
+      requestId: params.requestId,
+      cdpSessionId,
+      method: sig.method,
+      ...sanitized,
+      rawUrl: params.request.url,
+      signed: sig.signed,
+      signReasons: sig.reasons,
+      ts: Date.now(),
+      captureEntryKey: "",
+    });
+  }
+
+  #handleNetworkResponse(cdpSessionId, params) {
+    if (!this.active || !params?.requestId || !params?.response) return;
+    const netKey = `${cdpSessionId}:${params.requestId}`;
+    const reqMeta = this.pendingNetwork.get(netKey);
+    if (!reqMeta) return;
+
+    const mime = String(params.response.mimeType || "").toLowerCase();
+    const resHeaders = params.response.headers || {};
+    const ct = String(resHeaders["content-type"] || resHeaders["Content-Type"] || "").toLowerCase();
+    if (!mime.includes("json") && !ct.includes("json")) {
+      this.pendingNetwork.delete(netKey);
+      return;
+    }
+
+    const status = Number(params.response.status) || 0;
+    const postSig = detectSignedApiRequest({
+      url: reqMeta.rawUrl,
+      method: reqMeta.method,
+      headers: {},
+      status,
+    });
+    const signed = reqMeta.signed || postSig.signed;
+    const signReasons = [...new Set([...reqMeta.signReasons, ...postSig.reasons])];
+    const replayHint = classifyReplayHint({ method: reqMeta.method, signed, status });
+    const dedupeKey = `${reqMeta.method} ${reqMeta.origin}${reqMeta.pathname}?${reqMeta.queryKeys.join(",")}`;
+
+    let entry = this.apiCallIndex.get(dedupeKey);
+    if (entry) {
+      entry.count += 1;
+      entry.status = status;
+      if (signed) {
+        entry.signed = true;
+        entry.signReasons = [...new Set([...entry.signReasons, ...signReasons])];
+        entry.replayHint = "ui_only";
+      }
+      reqMeta.captureEntryKey = dedupeKey;
+      return;
+    }
+
+    if (this.apiCalls.length >= MAX_API_CALLS) {
+      this.pendingNetwork.delete(netKey);
+      return;
+    }
+
+    entry = {
+      method: reqMeta.method,
+      origin: reqMeta.origin,
+      pathname: reqMeta.pathname,
+      urlTemplate: reqMeta.urlTemplate,
+      queryKeys: reqMeta.queryKeys,
+      status,
+      signed,
+      ...(signReasons.length > 0 ? { signReasons } : {}),
+      replayHint,
+      count: 1,
+    };
+    this.apiCallIndex.set(dedupeKey, entry);
+    this.apiCalls.push(entry);
+    reqMeta.captureEntryKey = dedupeKey;
+  }
+
+  #handleNetworkFinished(cdpSessionId, params) {
+    if (!params?.requestId) return;
+    const netKey = `${cdpSessionId}:${params.requestId}`;
+    const reqMeta = this.pendingNetwork.get(netKey);
+    this.pendingNetwork.delete(netKey);
+    if (!this.active || !reqMeta || !reqMeta.captureEntryKey) return;
+
+    const entry = this.apiCallIndex.get(reqMeta.captureEntryKey);
+    if (!entry || entry.responseSchema || this.apiCalls.length > MAX_SCHEMA_CAPTURES) return;
+
+    const task = (async () => {
+      try {
+        const bodyRes = await Promise.race([
+          this.#callCdp("Network.getResponseBody", { requestId: params.requestId }, cdpSessionId),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 250)),
+        ]);
+        if (!bodyRes?.body || bodyRes.base64Encoded) return;
+        if (bodyRes.body.length > 262144) return;
+        const parsed = JSON.parse(bodyRes.body);
+        entry.responseSchema = summarizeJsonSchema(parsed);
+      } catch {
+        // Ignore body fetch timeouts/redirects cleanly.
+      }
+    })();
+    this.schemaFetches.add(task);
+    task.finally(() => this.schemaFetches.delete(task));
+  }
+
   #notifyUpdate() {
     if (!this.onUpdate) return;
     try {
@@ -832,6 +1097,9 @@ export class UserRecordingSession {
     const targetInfos = Array.isArray(res?.targetInfos) ? res.targetInfos : [];
     for (const t of targetInfos) {
       const isPage = t.type === "page" || t.type === "tab";
+      if (t.targetId && t.url) {
+        this.targetUrls.set(t.targetId, t.url);
+      }
       if (
         isPage &&
         t.targetId &&
@@ -861,6 +1129,7 @@ export class UserRecordingSession {
 
       await this.#callCdp("Page.enable", {}, cdpSessionId);
       await this.#callCdp("Runtime.enable", {}, cdpSessionId);
+      await this.#callCdp("Network.enable", { maxPostDataSize: 8192 }, cdpSessionId).catch(() => {});
       await this.#callCdp(
         "Runtime.addBinding",
         { name: "__browseokayRecordEvent", executionContextName: "browseokay_recorder" },

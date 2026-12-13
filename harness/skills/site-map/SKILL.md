@@ -31,7 +31,7 @@ For each core capability you document:
 ### 4. Save a Progressive-Disclosure Site Skill
 
 Name full-site capability Skills after the short site brand/domain name (e.g. `github`, `zhipin`, `bilibili`), and save under `$DSH_HOME/skills/<site-skill-name>/` by default (so Harness discovers it globally via `/` immediately; use `<workspace>/.dsh/skills/<site-skill-name>/` when project-scoped):
-- **`$DSH_HOME/skills/<site-skill-name>/SKILL.md`**: concise overview (< 150 lines) with YAML frontmatter (`name`, `description`, `domains: ["<host>"]`, `whenToUse`), Auth requirements, Navigation map, and Quick Workflows (plus self-healing instruction: if a `scripts/*.mjs` fast-path script breaks due to site changes, fall back to `page.snapshot()` and offer to update the Skill).
+- **`$DSH_HOME/skills/<site-skill-name>/SKILL.md`**: concise overview (< 150 lines) with YAML frontmatter (`name`, `description`, `domains: ["<host>"]`, `permissions: ["read"]` or `["read", "write"]`, `lastVerifiedAt: "YYYY-MM-DD"`, `whenToUse`), Auth requirements, Navigation map, and Quick Workflows (plus self-healing instruction: if a `scripts/*.mjs` fast-path script breaks due to site changes, fall back to `page.snapshot()` and offer to update the Skill).
 - **`$DSH_HOME/skills/<site-skill-name>/scripts/*.mjs`** (for deterministic high-frequency tasks): clean parameterized scripts runnable via `browseokay nodejs --file "<abs path>" --arg k=v` reading `globalThis.params` and calling `await task.finish({ keep: [] })`.
 - **`$DSH_HOME/skills/<site-skill-name>/references/`** (only if needed): split complex multi-step sub-workflows or detailed form schemas into separate files under `references/` so `SKILL.md` stays lean.
 
