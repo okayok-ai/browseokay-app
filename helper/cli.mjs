@@ -35,6 +35,7 @@ const USAGE = `Usage:
   browseokay bookmarks <list|add|update|move|remove> [options]
   browseokay prefs <list|get|set> [options]
   browseokay control <start|status|stop> [options]
+  browseokay record <start|status|stop> [options]
   browseokay import list
   browseokay import --browser <chrome|edge|brave|arc> [--profile <dir>]
   browseokay help
@@ -61,6 +62,8 @@ Commands:
         Inspect or update allowlisted browser preferences safely.
   control <start|status|stop> [options]
         Engage, update, or release the unified Agent control overlay on a user Space.
+  record <start|status|stop> [options]
+        Record user actions non-blockingly in a user Space via CDP sensor.
   import list
         List installed Chrome/Edge/Brave/Arc profiles available for import.
   import --browser <browser> [--profile <dir>]
@@ -381,6 +384,8 @@ async function main() {
       if (a.startsWith("-")) continue;
       if (a === "ntp" || a === "bookmarks" || a === "prefs" || a === "control") {
         workspaceCmdIdx = i;
+      } else if (a === "record") {
+        workspaceCmdIdx = i;
       }
       break;
     }
@@ -388,6 +393,14 @@ async function main() {
     return usageError(error instanceof Error ? error.message : String(error));
   }
   if (workspaceCmdIdx >= 0) {
+    const cmdName = rawArgv[workspaceCmdIdx];
+    if (cmdName === "record") {
+      const { runRecordCommand } = await import("./record-cli.mjs");
+      return runRecordCommand(rawArgv.slice(workspaceCmdIdx + 1), {
+        defaultSocketPath,
+        serverName: leadingServerName,
+      });
+    }
     const { runWorkspaceCommand } = await import("./workspace-cli.mjs");
     return runWorkspaceCommand(
       rawArgv[workspaceCmdIdx],

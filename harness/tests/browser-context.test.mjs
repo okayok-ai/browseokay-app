@@ -196,7 +196,7 @@ test('BrowserContextBridge reconnects cleanly after socket server restart', asyn
   }
 });
 
-test('launch.mjs --dump-config includes browseokay-browser-context plugin', async () => {
+test('launch.mjs --dump-config includes browseokay-browser-context and browseokay-brand plugins', async () => {
   const tmpDataDir = mkdtempSync(join(tmpdir(), 'bok-launch-dump-'));
   try {
     const launchPath = new URL('../launch.mjs', import.meta.url).pathname;
@@ -207,6 +207,9 @@ test('launch.mjs --dump-config includes browseokay-browser-context plugin', asyn
     );
     assert.match(stdout, /browseokay-browser-context/);
     assert.match(stdout, /browser-context\/index\.mjs/);
+    assert.match(stdout, /browseokay-brand/);
+    assert.match(stdout, /brand\/index\.mjs/);
+    assert.match(stdout, /id: ui-brand-official[\s\S]*?disabled: true/);
   } finally {
     rmSync(tmpDataDir, { recursive: true, force: true });
   }

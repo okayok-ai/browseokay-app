@@ -96,9 +96,17 @@ function resolveAgentStateDir(dataDir) {
 function buildRuntimePatch(basePatchPath, dataDir, agentStateDir) {
   const rawOverride = (process.env.BROWSEOKAY_AI_CHAT_MODEL || '').trim();
   const modelId = rawOverride.replace(/^cloud:(?:vercel-ai-gateway\/)?/, '').trim();
-  const browserContextPlugin = resolve(__dirname, 'plugins', 'browser-context', 'index.mjs');
-  const hasBrowserContextPlugin = existsSync(browserContextPlugin);
-  if (!modelId && !agentStateDir && !hasBrowserContextPlugin) {
+  const localPlugins = [
+    {
+      id: 'browseokay-brand',
+      path: resolve(__dirname, 'plugins', 'brand', 'index.mjs'),
+    },
+    {
+      id: 'browseokay-browser-context',
+      path: resolve(__dirname, 'plugins', 'browser-context', 'index.mjs'),
+    },
+  ].filter((plugin) => existsSync(plugin.path));
+  if (!modelId && !agentStateDir && localPlugins.length === 0) {
     return basePatchPath;
   }
 
@@ -121,19 +129,27 @@ function buildRuntimePatch(basePatchPath, dataDir, agentStateDir) {
     );
   }
   if (agentStateDir) {
+    const userSkillsDir = join(dataDir, 'skills');
+    mkdirSync(userSkillsDir, { recursive: true });
+    let resolvedUserSkillsDir = userSkillsDir;
+    try {
+      resolvedUserSkillsDir = realpathSync(userSkillsDir);
+    } catch {}
     yaml = yaml.trimEnd() + '\n\n' +
       `- id: sandbox-policy\n` +
       `  config:\n` +
       `    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'\n` +
       `    workspaceRoot: !!js process.cwd()\n` +
       `    additionalWritableRoots:\n` +
-      `      - ${JSON.stringify(agentStateDir)}\n`;
+      `      - ${JSON.stringify(agentStateDir)}\n` +
+      `      - ${JSON.stringify(resolvedUserSkillsDir)}\n`;
   }
-  if (hasBrowserContextPlugin) {
-    yaml = yaml.trimEnd() + '\n\n' +
-      `- insert:\n` +
-      `    - id: browseokay-browser-context\n` +
-      `      name: ${JSON.stringify(browserContextPlugin)}\n`;
+  if (localPlugins.length > 0) {
+    yaml = yaml.trimEnd() + '\n\n- insert:\n';
+    for (const plugin of localPlugins) {
+      yaml += `    - id: ${plugin.id}\n` +
+        `      name: ${JSON.stringify(plugin.path)}\n`;
+    }
   }
   const outPath = join(dataDir, 'runtime.patch.yml');
   writeFileSync(outPath, yaml, 'utf8');

@@ -312,11 +312,12 @@ export class BrowserContextBridge {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.id !== undefined && msg.id === this.subscribeRpcId) {
-      if (msg.ok && msg.result && typeof msg.result === 'object') {
+      const rpcResult = msg.r !== undefined ? msg.r : (msg.ok ? msg.result : undefined);
+      if (rpcResult && typeof rpcResult === 'object') {
         const snapshot =
-          msg.result.snapshot && typeof msg.result.snapshot === 'object'
-            ? msg.result.snapshot
-            : msg.result;
+          rpcResult.snapshot && typeof rpcResult.snapshot === 'object'
+            ? rpcResult.snapshot
+            : rpcResult;
         const normalized = normalizeBrowserContext(snapshot);
         this.connected = snapshot.connected !== undefined ? Boolean(snapshot.connected) : true;
         this.context = normalized;

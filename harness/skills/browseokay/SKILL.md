@@ -52,5 +52,7 @@ Read these files (paths relative to this skill directory) only when the task nee
 
 | Topic | File |
 |---|---|
-| Workspace CLI (`ntp`, `bookmarks`, `prefs`, `control`, `import`) | `references/workspace-cli.md` |
+| Workspace CLI (`ntp`, `bookmarks`, `prefs`, `control`, `record`, `import`) | `references/workspace-cli.md` |
 | Active browser context, non-blocking recording, 2FA TOTP, `BROWSEOKAY_AGENT_SOCK` | `references/advanced-channel.md` |
+| Record manual actions & distill reusable Skill | Skill `browseokay-record-skill` (`browseokay record start\|status\|stop`) |
+| Auto-explore a site & generate reusable Skill | Skill `browseokay-explore-site` |
