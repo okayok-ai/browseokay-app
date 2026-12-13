@@ -151,6 +151,12 @@ bool CopyTemplateFilesIfAvailable(const base::FilePath& src_dir,
     base::DeletePathRecursively(skills_dst);
     base::CopyDirectory(skills_src, skills_dst, /*recursive=*/true);
   }
+  const base::FilePath plugins_src = src_dir.AppendASCII("plugins");
+  if (base::DirectoryExists(plugins_src)) {
+    const base::FilePath plugins_dst = dst_dir.AppendASCII("plugins");
+    base::DeletePathRecursively(plugins_dst);
+    base::CopyDirectory(plugins_src, plugins_dst, /*recursive=*/true);
+  }
   return true;
 }
 

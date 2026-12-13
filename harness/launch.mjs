@@ -96,7 +96,9 @@ function resolveAgentStateDir(dataDir) {
 function buildRuntimePatch(basePatchPath, dataDir, agentStateDir) {
   const rawOverride = (process.env.BROWSEOKAY_AI_CHAT_MODEL || '').trim();
   const modelId = rawOverride.replace(/^cloud:(?:vercel-ai-gateway\/)?/, '').trim();
-  if (!modelId && !agentStateDir) {
+  const browserContextPlugin = resolve(__dirname, 'plugins', 'browser-context', 'index.mjs');
+  const hasBrowserContextPlugin = existsSync(browserContextPlugin);
+  if (!modelId && !agentStateDir && !hasBrowserContextPlugin) {
     return basePatchPath;
   }
 
@@ -126,6 +128,12 @@ function buildRuntimePatch(basePatchPath, dataDir, agentStateDir) {
       `    workspaceRoot: !!js process.cwd()\n` +
       `    additionalWritableRoots:\n` +
       `      - ${JSON.stringify(agentStateDir)}\n`;
+  }
+  if (hasBrowserContextPlugin) {
+    yaml = yaml.trimEnd() + '\n\n' +
+      `- insert:\n` +
+      `    - id: browseokay-browser-context\n` +
+      `      name: ${JSON.stringify(browserContextPlugin)}\n`;
   }
   const outPath = join(dataDir, 'runtime.patch.yml');
   writeFileSync(outPath, yaml, 'utf8');

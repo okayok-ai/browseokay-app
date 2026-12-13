@@ -337,6 +337,10 @@ stage_harness_templates() {
     rm -rf "$harness_dst/skills"
     cp -R "$harness_src/skills" "$harness_dst/skills"
   fi
+  if [[ -d "$harness_src/plugins" ]]; then
+    rm -rf "$harness_dst/plugins"
+    cp -R "$harness_src/plugins" "$harness_dst/plugins"
+  fi
 }
 
 write_manifest() {
