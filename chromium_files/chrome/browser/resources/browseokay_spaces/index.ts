@@ -50,9 +50,10 @@ declare global {
   interface Window {
     setSpacesState?: (state: SpacesState) => void;
     setSpaceThumbnail?: (spaceId: number, dataUrl: string) => void;
-    onSpacesOverviewShown?: () => void;
+    onSpacesOverviewShown?: (activeSpaceId?: number) => void;
     handleSpacesCommand?: (command: string, arg: number) => void;
     onSpacesThemeChanged?: () => void;
+    setCleanPreview?: (on: boolean) => void;
   }
 
   // 编译期已有 chrome_send.d.ts。这里再声明一份，IDE 打开本副本时也能解析
@@ -63,30 +64,10 @@ declare global {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const ACCOUNT_COLORS = [
-  '#2f7df0',
-  '#10b981',
-  '#f59e0b',
-  '#8b5cf6',
-  '#ec4899',
-  '#06b6d4',
-];
 
 const stageEl = document.getElementById('stage') as HTMLElement;
-const backdropEl = document.getElementById('backdropLayer') as HTMLElement;
 const canvasEl = document.querySelector<HTMLElement>('.canvas');
 const gridEl = document.getElementById('grid') as HTMLElement;
-const profilePill = document.getElementById('profilePill') as HTMLElement;
-const profilePillDot =
-    document.getElementById('profilePillDot') as HTMLElement;
-const profilePillName =
-    document.getElementById('profilePillName') as HTMLElement;
-const otherRunningPill =
-    document.getElementById('otherRunningPill') as HTMLButtonElement;
-const countEl = document.getElementById('spaceCount') as HTMLElement;
-const cleanWrap = document.getElementById('cleanWrap') as HTMLElement;
-const cleanBtn = document.getElementById('cleanBtn') as HTMLButtonElement;
-const cleanLabel = document.getElementById('cleanLabel');
 const zoomLayer = document.getElementById('zoomLayer') as HTMLElement;
 const spaceSearchInput =
     document.getElementById('spaceSearchInput') as HTMLInputElement;
@@ -118,6 +99,10 @@ const activeFlipAnims = new WeakMap<HTMLElement, Animation>();
 let latestState: SpacesState = {spaces: [], currentSpaceId: 0};
 let pendingDragState: SpacesState | null = null;
 let zooming = false;
+let zoomSeq = 0;
+let zoomRafId = 0;
+let zoomTimer1 = 0;
+let zoomTimer2 = 0;
 let isDragging = false;
 let isDraggingTab = false;
 let suppressClickUntil = 0;
@@ -148,14 +133,36 @@ function createIcon(symbolId: string): SVGSVGElement {
   return svg;
 }
 
-// Uniform iOS-style app-open zoom directly from a Space card's rect to full
-// screen — zero flash and smooth scaling even on short/wide windows.
+function resetZoomTransition(): void {
+  ++zoomSeq;
+  if (zoomRafId) {
+    cancelAnimationFrame(zoomRafId);
+    zoomRafId = 0;
+  }
+  if (zoomTimer1) {
+    window.clearTimeout(zoomTimer1);
+    zoomTimer1 = 0;
+  }
+  if (zoomTimer2) {
+    window.clearTimeout(zoomTimer2);
+    zoomTimer2 = 0;
+  }
+  zooming = false;
+  stageEl.classList.remove('zooming-out', 'creating-out');
+  stageEl.style.transition = '';
+  stageEl.style.opacity = '';
+  zoomLayer.textContent = '';
+}
+
+// Bidirectional iOS-style app-open zoom inside the single stage window.
 function zoomCardAndRun(
-    cardThumb: HTMLElement, onDone: () => void, delayMs = 190): void {
+    cardThumb: HTMLElement, onDone: () => void, delayMs = 155): void {
   if (zooming) {
     return;
   }
+  resetZoomTransition();
   zooming = true;
+  const seq = zoomSeq;
   closeTabsPopover();
   hideContextMenu();
 
@@ -184,24 +191,146 @@ function zoomCardAndRun(
   zoomLayer.appendChild(clone);
   clone.getBoundingClientRect();
 
-  requestAnimationFrame(() => {
+  zoomRafId = requestAnimationFrame(() => {
+    if (seq !== zoomSeq) {
+      return;
+    }
+    zoomRafId = 0;
     stageEl.classList.add('zooming-out');
     clone.style.transition = '';
     clone.style.transform = 'translate3d(0, 0, 0) scale(1)';
     clone.style.borderRadius = '0px';
   });
 
-  // Trigger native crossfade / atomic promotion once the target window has
-  // composited behind us so the zoomed frame melts into the live browser.
-  window.setTimeout(() => {
+  zoomTimer1 = window.setTimeout(() => {
+    if (seq !== zoomSeq) {
+      return;
+    }
+    zoomTimer1 = 0;
+    if (zoomRafId) {
+      cancelAnimationFrame(zoomRafId);
+      zoomRafId = 0;
+    }
     onDone();
-    window.setTimeout(() => {
-      stageEl.classList.remove('zooming-out');
-      zoomLayer.textContent = '';
-      zooming = false;
+    zoomTimer2 = window.setTimeout(() => {
+      if (seq !== zoomSeq) {
+        return;
+      }
+      resetZoomTransition();
       render(latestState);
-    }, 240);
+    }, 140);
   }, delayMs);
+}
+
+function playReverseOverviewZoom(targetSpaceId: number): void {
+  if (zooming || targetSpaceId <= 0) {
+    return;
+  }
+  const thumb = gridEl.querySelector<HTMLElement>(
+      `.card[data-id="${targetSpaceId}"] .thumb`);
+  const src = (thumb?.querySelector<HTMLImageElement>('.thumb-img')?.src ||
+               thumbnails.get(targetSpaceId) || '')
+                  .trim();
+  if (!thumb || !src) {
+    return;
+  }
+  const rect = thumb.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) {
+    return;
+  }
+  if (zoomRafId) {
+    cancelAnimationFrame(zoomRafId);
+    zoomRafId = 0;
+  }
+  if (zoomTimer1) {
+    window.clearTimeout(zoomTimer1);
+    zoomTimer1 = 0;
+  }
+  if (zoomTimer2) {
+    window.clearTimeout(zoomTimer2);
+    zoomTimer2 = 0;
+  }
+  const seq = ++zoomSeq;
+  const vw = Math.max(1, window.innerWidth);
+  const vh = Math.max(1, window.innerHeight);
+  const sx = rect.width / vw;
+  const sy = rect.height / vh;
+
+  const clone = document.createElement('div');
+  clone.className = 'zoom-clone';
+  clone.style.transition = 'none';
+  clone.style.transform = 'translate3d(0, 0, 0) scale(1)';
+  clone.style.borderRadius = '0px';
+  const cloneImg = document.createElement('img');
+  cloneImg.src = src;
+  cloneImg.alt = '';
+  clone.appendChild(cloneImg);
+
+  stageEl.style.transition = 'none';
+  stageEl.style.opacity = '0';
+  zoomLayer.textContent = '';
+  zoomLayer.appendChild(clone);
+  clone.getBoundingClientRect();
+
+  zoomRafId = requestAnimationFrame(() => {
+    if (seq !== zoomSeq) {
+      return;
+    }
+    zoomRafId = 0;
+    stageEl.style.transition = '';
+    stageEl.style.opacity = '1';
+    clone.style.transition = '';
+    clone.style.transform =
+        `translate3d(${rect.left}px, ${rect.top}px, 0) scale(${sx}, ${sy})`;
+    clone.style.borderRadius = `${Math.round(11 / Math.max(sx, sy, 0.1))}px`;
+  });
+
+  zoomTimer1 = window.setTimeout(() => {
+    if (seq !== zoomSeq) {
+      return;
+    }
+    zoomTimer1 = 0;
+    stageEl.style.transition = '';
+    stageEl.style.opacity = '';
+    zoomLayer.textContent = '';
+  }, 215);
+}
+
+function createNewSpaceWithTransition(): void {
+  if (zooming) {
+    return;
+  }
+  resetZoomTransition();
+  zooming = true;
+  const seq = zoomSeq;
+  closeTabsPopover();
+  hideContextMenu();
+  send('createSpaceInPlace', ['']);
+  zoomRafId = requestAnimationFrame(() => {
+    if (seq !== zoomSeq) {
+      return;
+    }
+    zoomRafId = 0;
+    stageEl.classList.add('creating-out');
+  });
+  zoomTimer1 = window.setTimeout(() => {
+    if (seq !== zoomSeq) {
+      return;
+    }
+    zoomTimer1 = 0;
+    if (zoomRafId) {
+      cancelAnimationFrame(zoomRafId);
+      zoomRafId = 0;
+    }
+    send('hideSpaces');
+    zoomTimer2 = window.setTimeout(() => {
+      if (seq !== zoomSeq) {
+        return;
+      }
+      resetZoomTransition();
+      render(latestState);
+    }, 130);
+  }, 150);
 }
 
 function applyThumbnailToCard(card: HTMLElement, dataUrl: string): void {
@@ -262,13 +391,6 @@ function applyThumbnailToCard(card: HTMLElement, dataUrl: string): void {
       nextImg.classList.remove('thumb-incoming', 'visible');
     }, 390);
   });
-}
-
-function updateBackdrop(state: SpacesState): void {
-  const thumb = thumbnails.get(state.currentSpaceId);
-  if (thumb) {
-    backdropEl.style.backgroundImage = `url(${thumb})`;
-  }
 }
 
 function isTaskSpace(space: SpaceEntry): boolean {
@@ -418,15 +540,11 @@ function openSpaceWithZoom(thumb: HTMLElement, spaceId: number): void {
   }
   const curIsCurrent = spaceId === latestState.currentSpaceId;
   if (!curIsCurrent) {
-    send('prepareSpace', [spaceId]);
+    send('swapSpaceInPlace', [spaceId]);
   }
   zoomCardAndRun(thumb, () => {
-    if (curIsCurrent) {
-      send('hideSpaces');
-    } else {
-      send('openSpace', [spaceId]);
-    }
-  });
+    send('hideSpaces');
+  }, 155);
 }
 
 function moveSpaceToFront(spaceId: number): void {
@@ -1023,16 +1141,7 @@ function buildNewSpaceCard(): HTMLElement {
   btn.title = '在当前资料新建空间';
   btn.appendChild(createIcon('i-plus'));
   btn.addEventListener('click', () => {
-    if (zooming) {
-      return;
-    }
-    // Two-phase zero-flash creation: create & pre-warm the new Space window
-    // directly behind the current window at t = 0 while the "+" card zooms,
-    // then promote it atomically on landing!
-    send('prepareNewSpace', ['']);
-    zoomCardAndRun(btn, () => {
-      send('commitNewSpace');
-    }, 240);
+    createNewSpaceWithTransition();
   });
 
   wrap.appendChild(btn);
@@ -1726,35 +1835,6 @@ function installPopoverTabDrag(): void {
 
 installPopoverTabDrag();
 
-function syncHeaderProfileInfo(state: SpacesState): void {
-  const name = (state.currentProfileName || '').trim();
-  const profileCount = state.profileCount ?? 1;
-  if (profileCount > 1 && name) {
-    profilePill.hidden = false;
-    profilePillName.textContent = name;
-    const cIdx = state.currentProfileColorIndex || 0;
-    profilePillDot.style.background =
-        ACCOUNT_COLORS[cIdx % ACCOUNT_COLORS.length] || '#2f7df0';
-  } else {
-    profilePill.hidden = true;
-  }
-
-  const others = state.otherProfilesRunning || [];
-  if (others.length === 0) {
-    otherRunningPill.hidden = true;
-    otherRunningPill.dataset['profileId'] = '';
-    return;
-  }
-  const totalRunning = others.reduce((sum, o) => sum + (o.runningCount || 0), 0);
-  const target = others[0]!;
-  otherRunningPill.hidden = false;
-  otherRunningPill.dataset['profileId'] = target.profileId;
-  otherRunningPill.textContent = others.length === 1
-      ? `${target.profileName} · ${totalRunning} 运行中 ↗`
-      : `其他资料 · ${totalRunning} 运行中 ↗`;
-  otherRunningPill.title = '点击切换到正在运行任务的资料窗口';
-}
-
 function paintSpaces(
     state: SpacesState, flipFrom: Map<string, DOMRect> | null): void {
   const spaces = state.spaces || [];
@@ -1768,25 +1848,14 @@ function paintSpaces(
   for (const s of spaces) {
     liveSpaceById.set(s.id, s);
   }
-  syncHeaderProfileInfo(state);
   syncFilterBar(spaces);
   const visibleSpaces = spaces.filter(matchesSpaceFilter);
-  countEl.textContent = isFiltered()
-      ? `${visibleSpaces.length} / ${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`
-      : `${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}`;
 
-  let cleanableCount = 0;
   for (const s of spaces) {
     if (s.thumbnail) {
       thumbnails.set(s.id, s.thumbnail);
     }
-    if (s.id !== state.currentSpaceId && !s.pinned && !isTaskSpace(s) &&
-        s.windowOpen) {
-      cleanableCount += 1;
-    }
   }
-  syncCleanButton(cleanableCount);
-  updateBackdrop(state);
 
   const tok = state.undoToken || 0;
   const undoCnt = state.undoCount || 0;
@@ -1868,20 +1937,6 @@ function paintSpaces(
   }
 }
 
-/** 按钮上只显示「清理」，数量留在旁边的空间计数里。没有可关的空间时禁用。 */
-function syncCleanButton(count: number): void {
-  cleanBtn.disabled = count === 0;
-  if (cleanLabel) {
-    cleanLabel.textContent = '清理';
-  }
-  cleanBtn.setAttribute(
-      'aria-label',
-      count === 0 ? '没有可清理的空间' : `清理 ${count} 个空间`);
-  if (count === 0) {
-    stageEl.classList.remove('clean-preview');
-  }
-}
-
 /** 卡片先淡出缩小；等关闭结果回来后再重排，避免一点击就从格子里消失。 */
 function scheduleLeave(cards: HTMLElement[]): void {
   const pending = cards.filter((card) => !card.classList.contains('leaving'));
@@ -1955,9 +2010,6 @@ function updateThumbnail(spaceId: number, dataUrl: string): void {
     return;
   }
   thumbnails.set(spaceId, dataUrl);
-  if (spaceId === latestState.currentSpaceId) {
-    updateBackdrop(latestState);
-  }
   const card =
       gridEl.querySelector<HTMLElement>(`.card[data-id="${spaceId}"]`);
   if (card) {
@@ -1965,42 +2017,12 @@ function updateThumbnail(spaceId: number, dataUrl: string): void {
   }
 }
 
-// 悬停「清理 N」时，可清理的普通空间去色并露出关闭钮。点击一次关掉它们。
-// 当前空间、固定空间、Agent 任务空间不在此列。
-cleanWrap.addEventListener('mouseenter', () => {
-  if (!cleanBtn.disabled) {
-    stageEl.classList.add('clean-preview');
-  }
-});
-cleanWrap.addEventListener('mouseleave', () => {
-  stageEl.classList.remove('clean-preview');
-});
-cleanBtn.addEventListener('click', () => {
-  if (cleanBtn.disabled) {
-    return;
-  }
-  const cards: HTMLElement[] = [];
-  for (const card of gridEl.querySelectorAll<HTMLElement>('.card.cleanable')) {
-    cards.push(card);
-  }
-  scheduleLeave(cards);
-  send('closeSpaces', [false]);
-});
-
 document.addEventListener('pointerdown', () => {
   if (keyboardNavActive) {
     keyboardNavActive = false;
     for (const c of gridEl.querySelectorAll<HTMLElement>('.card.kbd-focused')) {
       c.classList.remove('kbd-focused');
     }
-  }
-});
-
-otherRunningPill.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const pid = otherRunningPill.dataset['profileId'] || '';
-  if (pid) {
-    send('focusProfileWindow', [pid]);
   }
 });
 
@@ -2101,16 +2123,7 @@ function setKeyboardFocusThumb(thumb: HTMLElement, showRing: boolean): void {
 }
 
 function triggerCreateNewSpace(): void {
-  if (zooming) {
-    return;
-  }
-  const newBtn = gridEl.querySelector<HTMLElement>('.new-space-btn');
-  send('prepareNewSpace', ['']);
-  if (newBtn) {
-    zoomCardAndRun(newBtn, () => send('commitNewSpace'), 240);
-  } else {
-    send('commitNewSpace');
-  }
+  createNewSpaceWithTransition();
 }
 
 function selectSpaceAtIndex(index: number): void {
@@ -2199,7 +2212,8 @@ function handleSpacesCommand(command: string, arg: number): void {
   }
 }
 
-function onSpacesOverviewShown(): void {
+function onSpacesOverviewShown(activeSpaceId?: number): void {
+  resetZoomTransition();
   closeTabsPopover();
   hideContextMenu();
   if (searchQuery || spaceSearchInput.value || activeFilter !== 'all') {
@@ -2210,7 +2224,8 @@ function onSpacesOverviewShown(): void {
     paintSpaces(latestState, null);
   }
   keyboardNavActive = false;
-  focusedSpaceId = latestState.currentSpaceId || 0;
+  const targetId = activeSpaceId || latestState.currentSpaceId || 0;
+  focusedSpaceId = targetId;
   for (const prev of gridEl.querySelectorAll<HTMLElement>('.card.kbd-focused')) {
     prev.classList.remove('kbd-focused');
   }
@@ -2220,6 +2235,7 @@ function onSpacesOverviewShown(): void {
   if (startThumb) {
     setKeyboardFocusThumb(startThumb, false);
   }
+  playReverseOverviewZoom(targetId);
   send('requestThumbnails');
 }
 
@@ -2347,6 +2363,15 @@ window.setSpaceThumbnail = updateThumbnail;
 window.onSpacesOverviewShown = onSpacesOverviewShown;
 window.handleSpacesCommand = handleSpacesCommand;
 window.onSpacesThemeChanged = refreshThemeColorsCss;
+window.setCleanPreview = (on: boolean) => {
+  stageEl.classList.toggle('clean-preview', on);
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    resetZoomTransition();
+  }
+});
 
 if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', () => send('spacesReady'));

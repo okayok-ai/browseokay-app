@@ -20,9 +20,13 @@ void OrderSpaceWindowBehind(gfx::NativeWindow target,
 // Blocks human keyboard & IME input on |window| while an Agent is driving,
 // allowing only essential macOS app/window shortcuts (Cmd+Q/W/H/M, Option+S).
 // Invokes |on_blocked_key| on keyDown so the overlay can show the takeover hint.
+// Optional |allow_key_fn| returns true to allow normal keystrokes (e.g. when
+// focus is inside the un-occluded Global Agent Panel).
 void SetAgentKeyboardLockForWindow(gfx::NativeWindow window,
                                    bool locked,
-                                   base::RepeatingClosure on_blocked_key);
+                                   base::RepeatingClosure on_blocked_key,
+                                   base::RepeatingCallback<bool()> allow_key_fn =
+                                       {});
 
 }  // namespace browseokay
 

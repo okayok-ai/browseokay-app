@@ -18,7 +18,7 @@
   --danger: var(--color-sys-error, #dc2626);
   --blue: var(--accent);
   --active-ring: color-mix(in srgb, var(--accent) 68%, var(--border-strong));
-  --new-card: color-mix(in srgb, var(--text) 4.5%, transparent);
+  --new-card: var(--color-sys-base-container, #edf2fa);
   --new-card-hover: color-mix(in srgb, var(--accent) 10%, transparent);
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, .07);
   --shadow-md: 0 8px 26px rgba(15, 23, 42, .1), 0 1px 4px rgba(0, 0, 0, .05);
@@ -43,7 +43,7 @@
 
 html,
 body {
-  background: var(--bg);
+  background: var(--surface);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
       'Helvetica Neue', sans-serif;
@@ -64,27 +64,14 @@ body {
   width: 15px;
 }
 
-.backdrop-layer {
-  background-color: var(--bg);
-  background-position: center;
-  background-size: cover;
-  filter: blur(36px) saturate(1.1);
-  inset: -40px;
-  opacity: .16;
-  pointer-events: none;
-  position: fixed;
-  transform: scale(1.06);
-  z-index: 0;
-}
-
 .stage {
-  animation: stageIn 160ms cubic-bezier(.22, 1, .36, 1);
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   height: 100%;
   position: relative;
-  transition: opacity 150ms ease;
+  transition: opacity 180ms cubic-bezier(.22, 1, .36, 1),
+      transform 180ms cubic-bezier(.22, 1, .36, 1);
   width: 100%;
   z-index: 1;
 }
@@ -93,208 +80,25 @@ body {
   opacity: 0;
 }
 
-@keyframes stageIn {
-  from {
-    opacity: 0;
-    transform: scale(1.015);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-/* Global topbar: exact 42px height matching native macOS tabstrip & traffic
- * lights (centerY = 21px), locking the top-right 28x28 circular button 1:1
- * with SpaceOverviewButton so it never moves or resizes. */
-.topbar {
-  align-items: center;
-  display: grid;
-  flex-shrink: 0;
-  grid-template-columns: 1fr auto 1fr;
-  height: 42px;
-  padding: 0 10px;
-  /* 顶栏空白（数量文字、两侧留白）拖动窗口。按钮单独 no-drag。 */
-  -webkit-app-region: drag;
-}
-
-.topbar-left {
-  min-width: 78px;
-}
-
-.topbar-center {
-  align-items: center;
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  position: relative;
-}
-
-.profile-pill {
-  align-items: center;
-  background: color-mix(in srgb, var(--surface-elevated) 82%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  color: var(--text);
-  display: inline-flex;
-  font-size: 12px;
-  font-weight: 500;
-  gap: 5px;
-  height: 22px;
-  padding: 0 9px 0 7px;
-}
-
-.profile-pill[hidden] {
-  display: none;
-}
-
-.profile-pill-dot {
-  border-radius: 50%;
-  flex-shrink: 0;
-  height: 7px;
-  width: 7px;
-}
-
-.space-count {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: -.01em;
-}
-
-/* 挂在数量文字右侧，宽度变化不参与顶栏居中，避免「N Spaces」被挤走。 */
-.clean-wrap {
-  -webkit-app-region: no-drag;
-  display: inline-flex;
-  left: 100%;
-  margin-left: 6px;
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.clean-btn {
-  -webkit-app-region: no-drag;
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  color: var(--muted);
-  cursor: pointer;
-  display: inline-flex;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  height: 26px;
-  padding: 0 6px;
-  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1),
-      color 200ms cubic-bezier(.22, 1, .36, 1),
-      transform 180ms cubic-bezier(.22, 1, .36, 1);
-}
-
-.clean-btn:active:not(:disabled) {
-  transform: scale(.96);
-}
-
-.clean-btn .icon {
-  height: 15px;
-  width: 15px;
-}
-
-.clean-label {
-  letter-spacing: -.01em;
-  margin-left: 0;
-  max-width: 0;
+.stage.creating-out {
   opacity: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: max-width 140ms ease, opacity 140ms ease, margin-left 140ms ease;
-}
-
-.clean-btn:hover:not(:disabled) .clean-label,
-.clean-btn:focus-visible:not(:disabled) .clean-label {
-  margin-left: 4px;
-  max-width: 3em;
-  opacity: 1;
-}
-
-.clean-btn:hover:not(:disabled),
-.clean-btn:focus-visible:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.clean-btn:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: 1px;
-}
-
-.clean-btn:disabled {
-  background: transparent;
-  color: color-mix(in srgb, var(--muted) 45%, transparent);
-  cursor: default;
-}
-
-.topbar-right {
-  align-items: center;
-  display: flex;
-  justify-content: flex-end;
-  min-width: 44px;
-  padding-right: 42px;
-}
-
-.other-running-pill {
-  -webkit-app-region: no-drag;
-  align-items: center;
-  background: var(--tonal);
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  border-radius: 999px;
-  color: var(--on-tonal);
-  cursor: pointer;
-  display: inline-flex;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  gap: 5px;
-  height: 24px;
-  max-width: 240px;
-  overflow: hidden;
-  padding: 0 10px;
-  text-overflow: ellipsis;
-  transition: background-color 180ms cubic-bezier(.22, 1, .36, 1),
-      border-color 180ms cubic-bezier(.22, 1, .36, 1),
-      transform 160ms cubic-bezier(.22, 1, .36, 1);
-  white-space: nowrap;
-}
-
-.other-running-pill[hidden] {
-  display: none;
-}
-
-.other-running-pill:hover {
-  background: color-mix(in srgb, var(--tonal) 82%, var(--accent) 18%);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-}
-
-.other-running-pill:active {
-  transform: scale(.96);
+  transform: scale(1.025);
 }
 
 .filter-bar {
-  -webkit-app-region: no-drag;
   align-items: center;
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 4px 0 0;
-  padding: 6px var(--overview-pad-x) 2px;
+  margin: 0;
+  padding: 14px var(--overview-pad-x) 4px;
   width: 100%;
 }
 
 .search-wrap {
   align-items: center;
-  background: color-mix(in srgb, var(--surface-elevated) 82%, transparent);
+  background: var(--color-sys-base-container, #edf2fa);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   display: flex;
@@ -379,7 +183,7 @@ body {
 
 .filter-chip {
   align-items: center;
-  background: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
+  background: var(--color-sys-base-container, #edf2fa);
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   color: var(--muted);
@@ -1047,12 +851,12 @@ body {
 }
 
 .bottom-hint {
-  bottom: 24px;
+  bottom: 18px;
   display: flex;
   justify-content: center;
   left: 0;
   pointer-events: none;
-  position: fixed;
+  position: absolute;
   right: 0;
   z-index: 30;
 }
@@ -1196,7 +1000,7 @@ body.dragging-space * {
 
 /* Uniform iOS-style GPU zoom-in clone overlay (zero distortion, zero flash) */
 .zoom-layer {
-  inset: 0;
+  inset: 42px var(--bo-agent-dock-w, 0) 0 0;
   pointer-events: none;
   position: fixed;
   z-index: 200;
@@ -1211,8 +1015,9 @@ body.dragging-space * {
   position: fixed;
   top: 0;
   transform-origin: top left;
-  transition: transform 230ms cubic-bezier(.2, .9, .25, 1),
-      border-radius 230ms cubic-bezier(.2, .9, .25, 1);
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1),
+      border-radius 200ms cubic-bezier(.22, 1, .36, 1),
+      opacity 180ms ease;
   width: 100vw;
   will-change: transform;
 }

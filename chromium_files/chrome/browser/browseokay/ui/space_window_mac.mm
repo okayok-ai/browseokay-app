@@ -18,8 +18,22 @@ NSWindow* ToNSWindow(gfx::NativeWindow win) {
   return win ? win.GetNativeNSWindow() : nil;
 }
 
-std::map<uintptr_t, base::RepeatingClosure>& LockedWindows() {
-  static base::NoDestructor<std::map<uintptr_t, base::RepeatingClosure>> map;
+struct LockedWindowState {
+  LockedWindowState();
+  ~LockedWindowState();
+  LockedWindowState(LockedWindowState&&);
+  LockedWindowState& operator=(LockedWindowState&&);
+  base::RepeatingClosure on_blocked_key;
+  base::RepeatingCallback<bool()> allow_key_fn;
+};
+
+LockedWindowState::LockedWindowState() = default;
+LockedWindowState::~LockedWindowState() = default;
+LockedWindowState::LockedWindowState(LockedWindowState&&) = default;
+LockedWindowState& LockedWindowState::operator=(LockedWindowState&&) = default;
+
+std::map<uintptr_t, LockedWindowState>& LockedWindows() {
+  static base::NoDestructor<std::map<uintptr_t, LockedWindowState>> map;
   return *map;
 }
 
@@ -44,6 +58,9 @@ void EnsureKeyMonitorInstalled() {
     auto& map = LockedWindows();
     auto it = map.find(WindowKey(win));
     if (it == map.end()) {
+      return event;
+    }
+    if (it->second.allow_key_fn && it->second.allow_key_fn.Run()) {
       return event;
     }
     const NSEventModifierFlags mods =
@@ -79,8 +96,8 @@ void EnsureKeyMonitorInstalled() {
       }
     }
     if ([event type] == NSEventTypeKeyDown && ![event isARepeat] &&
-        it->second) {
-      it->second.Run();
+        it->second.on_blocked_key) {
+      it->second.on_blocked_key.Run();
     }
     return nil;
   }];
@@ -131,16 +148,21 @@ void OrderSpaceWindowBehind(gfx::NativeWindow target,
   }
 }
 
-void SetAgentKeyboardLockForWindow(gfx::NativeWindow window,
-                                   bool locked,
-                                   base::RepeatingClosure on_blocked_key) {
+void SetAgentKeyboardLockForWindow(
+    gfx::NativeWindow window,
+    bool locked,
+    base::RepeatingClosure on_blocked_key,
+    base::RepeatingCallback<bool()> allow_key_fn) {
   NSWindow* ns = ToNSWindow(window);
   if (!ns) {
     return;
   }
   const uintptr_t key = WindowKey(ns);
   if (locked) {
-    LockedWindows()[key] = std::move(on_blocked_key);
+    LockedWindowState state;
+    state.on_blocked_key = std::move(on_blocked_key);
+    state.allow_key_fn = std::move(allow_key_fn);
+    LockedWindows()[key] = std::move(state);
     EnsureKeyMonitorInstalled();
   } else {
     LockedWindows().erase(key);

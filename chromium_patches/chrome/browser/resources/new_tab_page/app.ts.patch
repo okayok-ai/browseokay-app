@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index 3c29336b824fa..5189bde32ae74 100644
+index 3c29336b824fa..90ee9d2735b8d 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
 @@ -2,10 +2,12 @@
@@ -306,7 +306,7 @@ index 3c29336b824fa..5189bde32ae74 100644
 +      return;
 +    }
 +    const isNtpDarkTheme = this.boWallpaper_ ?
-+        this.browseokayWallpaperDark :
++        Boolean(this.theme_ && this.theme_.isDark) :
 +        (!!this.theme_ && (!!this.theme_.backgroundImage || this.theme_.isDark));
 +    oneGoogleBar.postMessage({
 +      type: 'updateAppearance',

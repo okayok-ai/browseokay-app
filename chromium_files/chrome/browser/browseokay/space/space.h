@@ -15,6 +15,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
+#include "components/tab_groups/tab_group_visual_data.h"
 #include "ui/gfx/geometry/size.h"
 
 class BrowserWindowInterface;
@@ -47,6 +48,27 @@ enum class SpaceDownloadBehavior {
   kAllow,
   kAllowAndName,
   kDeny,
+};
+
+struct ParkedTabGroup {
+  ParkedTabGroup();
+  ~ParkedTabGroup();
+  ParkedTabGroup(const ParkedTabGroup&);
+  ParkedTabGroup(ParkedTabGroup&&);
+  ParkedTabGroup& operator=(ParkedTabGroup&&);
+
+  tab_groups::TabGroupVisualData visual_data;
+};
+
+struct ParkedTab {
+  ParkedTab();
+  ~ParkedTab();
+  ParkedTab(ParkedTab&&);
+  ParkedTab& operator=(ParkedTab&&);
+
+  std::unique_ptr<content::WebContents> contents;
+  bool pinned = false;
+  int group_index = -1;
 };
 
 // Stored ownership is "agent" | "user". created_by is sticky.
@@ -106,6 +128,25 @@ class Space {
 
   // Reattach after the window was closed and the Space stayed registered.
   void AttachBrowser(BrowserWindowInterface* browser);
+  // Detach the shared stage Browser when swapping another Space onto the stage
+  // without closing the window.
+  void DetachStageBrowser();
+
+  bool has_live_tabs() const {
+    return browser_ != nullptr || !parked_tabs_.empty();
+  }
+  bool has_parked_tabs() const { return !parked_tabs_.empty(); }
+  const std::vector<ParkedTab>& parked_tabs() const { return parked_tabs_; }
+  const std::vector<ParkedTabGroup>& parked_groups() const {
+    return parked_groups_;
+  }
+  int parked_active_index() const { return parked_active_index_; }
+  void SetParkedTabs(std::vector<ParkedTab> tabs,
+                     int active_index,
+                     std::vector<ParkedTabGroup> groups);
+  std::vector<ParkedTab> TakeParkedTabs(int* active_index_out,
+                                        std::vector<ParkedTabGroup>* groups_out);
+  void ClearParkedTabs();
 
   void SetDiscoverTargets(bool discover);
 
@@ -216,6 +257,9 @@ class Space {
   raw_ptr<SpaceOverlayView> overlay_ = nullptr;
   base::WeakPtr<content::WebContents> keepalive_contents_;
   base::ScopedClosureRunner agent_keepalive_capture_;
+  std::vector<ParkedTab> parked_tabs_;
+  std::vector<ParkedTabGroup> parked_groups_;
+  int parked_active_index_ = 0;
 
   // Must be last: invalidates every AgentConnection's WeakPtr before the
   // members above are torn down.

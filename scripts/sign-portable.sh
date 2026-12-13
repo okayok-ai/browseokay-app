@@ -252,7 +252,7 @@ while IFS= read -r macho; do
   codesign_one "$macho" "$ent"
 done < <(
   roots=()
-  for r in "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Helpers" "$APP/Contents/Library"; do
+  for r in "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Helpers" "$APP/Contents/Library" "$APP/Contents/Resources/browseokay-agent"; do
     [[ -d "$r" ]] && roots+=("$r")
   done
   find ${roots[@]+"${roots[@]}"} -type f -print | while IFS= read -r f; do

@@ -156,6 +156,18 @@ class SpacesMessageHandler : public content::WebUIMessageHandler,
         base::BindRepeating(&SpacesMessageHandler::HandleOpenSpace,
                             base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
+        "swapSpaceInPlace",
+        base::BindRepeating(&SpacesMessageHandler::HandleSwapSpaceInPlace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "createSpaceInPlace",
+        base::BindRepeating(&SpacesMessageHandler::HandleCreateSpaceInPlace,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "toggleAgentPanel",
+        base::BindRepeating(&SpacesMessageHandler::HandleToggleAgentPanel,
+                            base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "closeSpace",
         base::BindRepeating(&SpacesMessageHandler::HandleCloseSpace,
                             base::Unretained(this)));
@@ -435,6 +447,28 @@ class SpacesMessageHandler : public content::WebUIMessageHandler,
       SpaceService::GetInstance()->SwitchToSpaceFrom(browser, id);
     } else if (browser) {
       SpaceService::GetInstance()->HideSpacesManager(browser);
+    }
+  }
+
+  void HandleSwapSpaceInPlace(const base::ListValue& args) {
+    const int id = IntArg(args, 0);
+    BrowserWindowInterface* browser = GetBrowser();
+    if (id > 0) {
+      SpaceService::GetInstance()->SwitchSpaceInPlace(browser, id);
+    }
+  }
+
+  void HandleCreateSpaceInPlace(const base::ListValue& args) {
+    const std::string profile_id = StringArg(args, 0);
+    SpaceService::GetInstance()->CreateUserSpaceInPlace(
+        GetBrowser(), profile_id.empty()
+                          ? std::nullopt
+                          : std::optional<std::string>(profile_id));
+  }
+
+  void HandleToggleAgentPanel(const base::ListValue&) {
+    if (BrowserWindowInterface* browser = GetBrowser()) {
+      browseokay::ToggleGlobalAgentPanel(browser);
     }
   }
 

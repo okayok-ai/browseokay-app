@@ -2,6 +2,7 @@
 
 #include "chrome/browser/browseokay/space/space.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -25,6 +26,17 @@
 #include "third_party/skia/include/core/SkBitmap.h"
 
 namespace browseokay {
+
+ParkedTabGroup::ParkedTabGroup() = default;
+ParkedTabGroup::~ParkedTabGroup() = default;
+ParkedTabGroup::ParkedTabGroup(const ParkedTabGroup&) = default;
+ParkedTabGroup::ParkedTabGroup(ParkedTabGroup&&) = default;
+ParkedTabGroup& ParkedTabGroup::operator=(ParkedTabGroup&&) = default;
+
+ParkedTab::ParkedTab() = default;
+ParkedTab::~ParkedTab() = default;
+ParkedTab::ParkedTab(ParkedTab&&) = default;
+ParkedTab& ParkedTab::operator=(ParkedTab&&) = default;
 
 Space::Space(int id,
              std::string name,
@@ -65,6 +77,7 @@ Space::~Space() {
   overlay_ = nullptr;
   close_confirmed_ = false;
   user_control_tracker_.reset();
+  ClearParkedTabs();
 }
 
 SpaceDevToolsClient& Space::devtools_client() {
@@ -122,6 +135,62 @@ void Space::AttachBrowser(BrowserWindowInterface* browser) {
     target_discovery_->Rebind();
   }
   UpdateAgentKeepAlive();
+}
+
+void Space::DetachStageBrowser() {
+  if (!browser_) {
+    return;
+  }
+  agent_keepalive_capture_.RunAndReset();
+  keepalive_contents_.reset();
+  if (target_discovery_) {
+    target_discovery_->Detach();
+  }
+  UnwatchBrowserActions(browser_);
+  browser_closed_subscription_ = {};
+  overlay_ = nullptr;
+  close_confirmed_ = false;
+  user_control_tracker_.reset();
+  browser_ = nullptr;
+  UpdateAgentKeepAlive();
+}
+
+void Space::SetParkedTabs(std::vector<ParkedTab> tabs,
+                          int active_index,
+                          std::vector<ParkedTabGroup> groups) {
+  ClearParkedTabs();
+  parked_tabs_ = std::move(tabs);
+  parked_groups_ = std::move(groups);
+  if (parked_tabs_.empty()) {
+    parked_active_index_ = 0;
+  } else {
+    parked_active_index_ = std::clamp(
+        active_index, 0, static_cast<int>(parked_tabs_.size()) - 1);
+  }
+}
+
+std::vector<ParkedTab> Space::TakeParkedTabs(
+    int* active_index_out,
+    std::vector<ParkedTabGroup>* groups_out) {
+  if (active_index_out) {
+    *active_index_out = parked_active_index_;
+  }
+  if (groups_out) {
+    *groups_out = std::move(parked_groups_);
+  } else {
+    parked_groups_.clear();
+  }
+  parked_groups_.clear();
+  parked_active_index_ = 0;
+  return std::move(parked_tabs_);
+}
+
+void Space::ClearParkedTabs() {
+  agent_keepalive_capture_.RunAndReset();
+  keepalive_contents_.reset();
+  parked_tabs_.clear();
+  parked_groups_.clear();
+  parked_active_index_ = 0;
 }
 
 bool Space::IsAssignedToAgent() const {
@@ -233,16 +302,29 @@ base::DictValue Space::ToListEntry() const {
 
 std::vector<std::string> Space::RecentTabTitles(size_t max_titles) const {
   std::vector<std::string> out;
-  if (!browser_) {
+  if (browser_) {
+    TabStripModel* model = browser_->GetTabStripModel();
+    if (!model) {
+      return out;
+    }
+    const int n = model->count();
+    for (int i = 0; i < n && out.size() < max_titles; ++i) {
+      content::WebContents* contents = model->GetWebContentsAt(i);
+      if (!contents) {
+        continue;
+      }
+      std::string title = base::UTF16ToUTF8(contents->GetTitle());
+      if (title.empty()) {
+        title = contents->GetVisibleURL().spec();
+      }
+      if (!title.empty()) {
+        out.push_back(std::move(title));
+      }
+    }
     return out;
   }
-  TabStripModel* model = browser_->GetTabStripModel();
-  if (!model) {
-    return out;
-  }
-  const int n = model->count();
-  for (int i = 0; i < n && out.size() < max_titles; ++i) {
-    content::WebContents* contents = model->GetWebContentsAt(i);
+  for (size_t i = 0; i < parked_tabs_.size() && out.size() < max_titles; ++i) {
+    content::WebContents* contents = parked_tabs_[i].contents.get();
     if (!contents) {
       continue;
     }
@@ -259,25 +341,40 @@ std::vector<std::string> Space::RecentTabTitles(size_t max_titles) const {
 
 base::ListValue Space::ListTabs() const {
   base::ListValue tabs;
-  if (!browser_) {
+  if (browser_) {
+    TabStripModel* model = browser_->GetTabStripModel();
+    if (!model) {
+      return tabs;
+    }
+    const int active = model->active_index();
+    const int n = model->count();
+    for (int i = 0; i < n; ++i) {
+      content::WebContents* contents = model->GetWebContentsAt(i);
+      if (!contents) {
+        continue;
+      }
+      base::DictValue tab;
+      tab.Set("index", i);
+      tab.Set("url", contents->GetVisibleURL().spec());
+      tab.Set("title", base::UTF16ToUTF8(contents->GetTitle()));
+      tab.Set("active", i == active);
+      scoped_refptr<content::DevToolsAgentHost> host =
+          content::DevToolsAgentHost::GetOrCreateFor(contents);
+      tab.Set("targetId", host ? host->GetId() : std::string());
+      tabs.Append(std::move(tab));
+    }
     return tabs;
   }
-  TabStripModel* model = browser_->GetTabStripModel();
-  if (!model) {
-    return tabs;
-  }
-  const int active = model->active_index();
-  const int n = model->count();
-  for (int i = 0; i < n; ++i) {
-    content::WebContents* contents = model->GetWebContentsAt(i);
+  for (size_t i = 0; i < parked_tabs_.size(); ++i) {
+    content::WebContents* contents = parked_tabs_[i].contents.get();
     if (!contents) {
       continue;
     }
     base::DictValue tab;
-    tab.Set("index", i);
+    tab.Set("index", static_cast<int>(i));
     tab.Set("url", contents->GetVisibleURL().spec());
     tab.Set("title", base::UTF16ToUTF8(contents->GetTitle()));
-    tab.Set("active", i == active);
+    tab.Set("active", static_cast<int>(i) == parked_active_index_);
     scoped_refptr<content::DevToolsAgentHost> host =
         content::DevToolsAgentHost::GetOrCreateFor(contents);
     tab.Set("targetId", host ? host->GetId() : std::string());
@@ -287,11 +384,16 @@ base::ListValue Space::ListTabs() const {
 }
 
 content::WebContents* Space::ActiveWebContents() const {
-  if (!browser_) {
-    return nullptr;
+  if (browser_) {
+    TabStripModel* model = browser_->GetTabStripModel();
+    return model ? model->GetActiveWebContents() : nullptr;
   }
-  TabStripModel* model = browser_->GetTabStripModel();
-  return model ? model->GetActiveWebContents() : nullptr;
+  if (!parked_tabs_.empty()) {
+    const int idx = std::clamp(
+        parked_active_index_, 0, static_cast<int>(parked_tabs_.size()) - 1);
+    return parked_tabs_[idx].contents.get();
+  }
+  return nullptr;
 }
 
 void Space::CaptureThumbnail(

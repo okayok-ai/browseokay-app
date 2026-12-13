@@ -33,6 +33,12 @@ namespace {
 
 SpaceConfirmFn g_confirm_fn = nullptr;
 BrowseokayLaunchFn g_launch_fn = nullptr;
+CreateGlobalAgentWebViewFn g_create_agent_webview_fn = nullptr;
+GetGlobalAgentPanelTopOffsetFn g_get_panel_top_offset_fn = nullptr;
+InvalidateBrowserLayoutFn g_invalidate_browser_layout_fn = nullptr;
+SetSpacesOverviewModeFn g_set_spaces_overview_mode_fn = nullptr;
+GetStageLeftInsetFn g_get_stage_left_inset_fn = nullptr;
+SetDockedAgentPanelWidthFn g_set_docked_agent_panel_width_fn = nullptr;
 
 // Process-wide launch tag from a browseokay:// URL handled before a window
 // existed. base::NoDestructor because a global std::string is an exit-time
@@ -428,6 +434,71 @@ bool AskSpaceConfirm(BrowserWindowInterface* browser,
 
 void SetBrowseokayLaunchFn(BrowseokayLaunchFn fn) {
   g_launch_fn = fn;
+}
+
+void SetCreateGlobalAgentWebViewFn(CreateGlobalAgentWebViewFn fn) {
+  g_create_agent_webview_fn = fn;
+}
+
+std::unique_ptr<views::View> CreateGlobalAgentWebView(Profile* profile) {
+  if (!g_create_agent_webview_fn || !profile) {
+    return nullptr;
+  }
+  return g_create_agent_webview_fn(profile);
+}
+
+void SetGetGlobalAgentPanelTopOffsetFn(GetGlobalAgentPanelTopOffsetFn fn) {
+  g_get_panel_top_offset_fn = fn;
+}
+
+int GetGlobalAgentPanelTopOffset(BrowserWindowInterface* browser) {
+  if (!g_get_panel_top_offset_fn || !browser) {
+    return 42;
+  }
+  return g_get_panel_top_offset_fn(browser);
+}
+
+void SetInvalidateBrowserLayoutFn(InvalidateBrowserLayoutFn fn) {
+  g_invalidate_browser_layout_fn = fn;
+}
+
+void InvalidateBrowserLayout(BrowserWindowInterface* browser) {
+  if (g_invalidate_browser_layout_fn && browser) {
+    g_invalidate_browser_layout_fn(browser);
+  }
+}
+
+void SetSetSpacesOverviewModeFn(SetSpacesOverviewModeFn fn) {
+  g_set_spaces_overview_mode_fn = fn;
+}
+
+void NotifySpacesOverviewModeChanged(BrowserWindowInterface* browser,
+                                     bool active) {
+  if (g_set_spaces_overview_mode_fn && browser) {
+    g_set_spaces_overview_mode_fn(browser, active);
+  }
+}
+
+void SetGetStageLeftInsetFn(GetStageLeftInsetFn fn) {
+  g_get_stage_left_inset_fn = fn;
+}
+
+int GetStageLeftInset(BrowserWindowInterface* browser) {
+  if (!g_get_stage_left_inset_fn || !browser) {
+    return 0;
+  }
+  return g_get_stage_left_inset_fn(browser);
+}
+
+void SetSetDockedAgentPanelWidthFn(SetDockedAgentPanelWidthFn fn) {
+  g_set_docked_agent_panel_width_fn = fn;
+}
+
+void NotifyDockedAgentPanelWidthChanged(BrowserWindowInterface* browser,
+                                        int docked_width) {
+  if (g_set_docked_agent_panel_width_fn && browser) {
+    g_set_docked_agent_panel_width_fn(browser, docked_width);
+  }
 }
 
 void NoteBrowseokayLaunch(BrowserWindowInterface* browser,

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/toolbar/toolbar_pref_names.h b/chrome/browser/ui/toolbar/toolbar_pref_names.h
-index 022afcfd2ef11..86ca5e5060687 100644
+index 022afcfd2ef11..af9ade61b0cc0 100644
 --- a/chrome/browser/ui/toolbar/toolbar_pref_names.h
 +++ b/chrome/browser/ui/toolbar/toolbar_pref_names.h
-@@ -39,6 +39,11 @@ inline constexpr char kTtcAutoPinnedMigration[] =
+@@ -39,6 +39,16 @@ inline constexpr char kTtcAutoPinnedMigration[] =
  inline constexpr char kGlicSmartSelectionAutoPinnedMigration[] =
      "toolbar.glic_smart_selection_auto_pinned_migration";
  
@@ -10,6 +10,11 @@ index 022afcfd2ef11..86ca5e5060687 100644
 +// auto-pinned for existing profiles.
 +inline constexpr char kBrowseokayCustomizePinnedMigration[] =
 +    "toolbar.browseokay_customize_pinned_migration";
++
++// Indicates whether the Browseokay AI global panel toolbar button has been
++// auto-pinned for existing profiles.
++inline constexpr char kBrowseokayAiGlobalPanelPinnedMigration[] =
++    "toolbar.browseokay_ai_global_panel_pinned_migration";
 +
  }  // namespace prefs
  

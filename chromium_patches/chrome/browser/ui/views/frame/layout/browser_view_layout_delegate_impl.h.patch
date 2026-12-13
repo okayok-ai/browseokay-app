@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.h b/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.h
+index 801ef978b2a23..ca16f7bda3669 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.h
++++ b/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.h
+@@ -54,6 +54,7 @@ class BrowserViewLayoutDelegateImpl : public BrowserViewLayoutDelegate {
+       base::RepeatingCallback<void(bool)> callback,
+       bool* current_state_out) override;
+   int GetRestoredWindowCornerRadius() const override;
++  int GetGlobalAgentPanelDockedWidth(int available_window_width) const override;
+ 
+  protected:
+   BrowserView& browser_view() { return browser_view_.get(); }

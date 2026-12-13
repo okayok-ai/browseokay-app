@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.html b/chrome/browser/resources/new_tab_page/app.html
-index 349f1471a2e70..27577f290bb3a 100644
+index 349f1471a2e70..c530b52be22e2 100644
 --- a/chrome/browser/resources/new_tab_page/app.html
 +++ b/chrome/browser/resources/new_tab_page/app.html
 @@ -1,6 +1,24 @@
@@ -27,7 +27,7 @@ index 349f1471a2e70..27577f290bb3a 100644
  <div id="content">
    ${this.enableThreadsRail_ ? html`
      <cr-left-hand-side id="lhsWrapper"
-@@ -12,11 +30,14 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -12,21 +30,30 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          data-position-x="${this.theme_?.backgroundImage?.positionX || ''}">
        <slot name="backgroundImage"></slot>
      </div>
@@ -43,8 +43,26 @@ index 349f1471a2e70..27577f290bb3a 100644
 +        this.boConfig_.showOneGoogleBar ? html`
          ${this.ntpRealboxNextEnabled_ ? html`
            <div id="oneGoogleBarStackingContext">
-             <div id="oneGoogleBarScrim" ?hidden="${!this.showBackgroundImage_}"
-@@ -41,23 +62,85 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+-            <div id="oneGoogleBarScrim" ?hidden="${!this.showBackgroundImage_}"
++            <div id="oneGoogleBarScrim"
++                ?hidden="${!this.showBackgroundImage_ && !this.boWallpaper_}"
++                ?light-scrim="${Boolean(this.boWallpaper_) &&
++                    !(this.theme_ && this.theme_.isDark)}"
+                 ?fixed="${this.scrolledToTop_}"></div>
+             <ntp-iframe id="oneGoogleBar" src="${this.oneGoogleBarIframePath_}"
+                 ?hidden="${!this.oneGoogleBarLoaded_}">
+             </ntp-iframe>
+           </div>
+         ` : html`
+-          <div id="oneGoogleBarScrim" ?hidden="${!this.showBackgroundImage_}"
++          <div id="oneGoogleBarScrim"
++              ?hidden="${!this.showBackgroundImage_ && !this.boWallpaper_}"
++              ?light-scrim="${Boolean(this.boWallpaper_) &&
++                  !(this.theme_ && this.theme_.isDark)}"
+               ?fixed="${this.scrolledToTop_}"></div>
+           <ntp-iframe id="oneGoogleBar" src="${this.oneGoogleBarIframePath_}"
+               ?hidden="${!this.oneGoogleBarLoaded_}">
+@@ -41,23 +68,85 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
              @preset-selected="${this.onPresetSelected_}">
          </ntp-preset-chip>
        ` : ''}
@@ -137,7 +155,7 @@ index 349f1471a2e70..27577f290bb3a 100644
              ?color-source-is-baseline="${this.colorSourceIsBaseline}"
              @open-composebox="${this.onOpenComposebox_}"
              @open-lens-search="${this.onOpenLensSearch_}"
-@@ -71,11 +154,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -71,11 +160,15 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
              searchbox-layout-mode="${this.ntpRealboxNextEnabled_ ? 'Compact' : ''}"
              .inVoiceSearchMode="${this.showVoiceSearchOverlay_}"
              ?ntp-realbox-next-enabled="${this.ntpRealboxNextEnabled_}"
@@ -154,7 +172,7 @@ index 349f1471a2e70..27577f290bb3a 100644
              ?inert="${!this.realboxShown_}">
          </ntp-searchbox>
          <div id="dialogAnchor"></div>
-@@ -124,20 +211,29 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -124,20 +217,29 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          </cr-toast>
        ` : ''}
        ${this.lazyRender_ ? html`
@@ -197,7 +215,7 @@ index 349f1471a2e70..27577f290bb3a 100644
            <ntp-modules id="modules"
                ?modules-shown-to-user="${this.modulesShownToUser}"
                .containerWidth="${this.rhsWidth_}"
-@@ -162,7 +258,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -162,7 +264,7 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
          ${ this.showIndividualPromos_() ? html`
              <individual-promos></individual-promos>
          ` : '' }
@@ -206,7 +224,7 @@ index 349f1471a2e70..27577f290bb3a 100644
            <a id="backgroundImageAttribution"
                href="${this.backgroundImageAttributionUrl_}"
                ?hidden="${!this.backgroundImageAttribution1_}">
-@@ -177,19 +273,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -177,19 +279,6 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
                ${this.backgroundImageAttribution2_}
              </div>
            </a>
@@ -226,7 +244,7 @@ index 349f1471a2e70..27577f290bb3a 100644
          ` : ''}
          ${this.showThemeAttribution_() ? html`
            <div id="themeAttribution">
-@@ -250,6 +333,122 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
+@@ -250,6 +339,122 @@ import {SubmitButtonIconType} from 'chrome://resources/cr_components/composebox/
      </div>
    </div>
  </div>

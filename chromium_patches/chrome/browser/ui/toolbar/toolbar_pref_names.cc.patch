@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/toolbar/toolbar_pref_names.cc b/chrome/browser/ui/toolbar/toolbar_pref_names.cc
-index 61a054e68303b..894515faed1c3 100644
+index 61a054e68303b..e12220e632225 100644
 --- a/chrome/browser/ui/toolbar/toolbar_pref_names.cc
 +++ b/chrome/browser/ui/toolbar/toolbar_pref_names.cc
 @@ -15,13 +15,11 @@ namespace toolbar {
@@ -21,11 +21,13 @@ index 61a054e68303b..894515faed1c3 100644
    }
  
    if (base::FeatureList::IsEnabled(ttc::kTtc)) {
-@@ -61,6 +59,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+@@ -61,6 +59,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
    registry->RegisterBooleanPref(
        prefs::kGlicSmartSelectionAutoPinnedMigration, false,
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
 +  registry->RegisterBooleanPref(prefs::kBrowseokayCustomizePinnedMigration,
++                                false);
++  registry->RegisterBooleanPref(prefs::kBrowseokayAiGlobalPanelPinnedMigration,
 +                                false);
  }
  

@@ -24,6 +24,11 @@ std::unique_ptr<views::View> CreateSpaceOverviewButton(
 std::unique_ptr<views::View> CreateGlobalSpacesButton(
     BrowserWindowInterface* browser);
 
+// Single global top-right circular AI Assistant toggle button mounted directly
+// to the left of CreateGlobalSpacesButton.
+std::unique_ptr<views::View> CreateGlobalAgentButton(
+    BrowserWindowInterface* browser);
+
 // Shown while at least one agent socket is open. Click drops every socket.
 std::unique_ptr<views::View> CreateAgentConnectionButton();
 

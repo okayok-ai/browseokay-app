@@ -1,8 +1,16 @@
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 9a3cbaabc1fc2..55b1c54e9c19c 100644
+index 9a3cbaabc1fc2..701404d5249cf 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -294,20 +294,22 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
+@@ -231,6 +231,7 @@ struct BrowserViewTabbedLayoutImpl::TransientLayoutData {
+   WindowState window_state;
+   TabStripType tab_strip_type;
+   HorizontalLayout horizontal_layout;
++  int docked_agent_panel_width = 0;
+   OrganizerPanelAnimation organizer_panel_animation;
+   VerticalTabStripAnimation vertical_tab_strip_animation;
+   SeparatorInfo separator_info;
+@@ -294,20 +295,22 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
    switch (layout_data_->window_state) {
      case WindowState::kNormal:
      case WindowState::kMaximized: {
@@ -35,7 +43,7 @@ index 9a3cbaabc1fc2..55b1c54e9c19c 100644
        // Mac and ChromeOS display separators on their slide-in top containers.
        // However, if top container elements are not visible (for example,
        // because they are offscreen), the separator is not shown.
-@@ -316,8 +318,7 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
+@@ -316,8 +319,7 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
        info.side_panel_top_padding = true;
        break;
      case WindowState::kFullscreenWithToolbar:
@@ -45,3 +53,98 @@ index 9a3cbaabc1fc2..55b1c54e9c19c 100644
        info.top_container_separator = !info.shadow_box && would_have_separator;
        info.adjust_for_missing_separator =
            info.shadow_box && would_have_separator;
+@@ -896,6 +898,12 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   bool clip_content_for_animation = false;
+   gfx::Rect unclipped_contents_region = params.visual_client_area;
+ 
++  const int docked_w = layout_data_->docked_agent_panel_width;
++  if (docked_w > 0 && docked_w < params.visual_client_area.width()) {
++    params.Inset(gfx::Insets::TLBR(0, 0, 0, docked_w));
++    unclipped_contents_region.Inset(gfx::Insets::TLBR(0, 0, 0, docked_w));
++  }
++
+   // Lay out vertical tab strip if visible.
+   int collapsed_vertical_tab_strip_adjustment = 0;
+   const VerticalTabStripAnimation& vertical_tab_strip_animation =
+@@ -1087,7 +1095,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+       // background to the window edge.
+       main_background_bounds = gfx::Rect(
+           browser_params.visual_client_area.x(), params.visual_client_area.y(),
+-          browser_params.visual_client_area.width(),
++          std::max(0, browser_params.visual_client_area.width() - docked_w),
+           params.visual_client_area.height());
+     } else {
+       main_background_bounds = params.visual_client_area;
+@@ -1284,7 +1292,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     content_left =
+         std::max(content_left, browser_params.visual_client_area.x());
+     content_right =
+-        std::min(content_right, browser_params.visual_client_area.right());
++        std::min(content_right,
++                 browser_params.visual_client_area.right() - docked_w);
+   }
+   auto& contents_layout =
+       layout.AddChild(views().multi_contents_view,
+@@ -1436,14 +1445,24 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
+     BrowserLayoutParams params,
+     bool needs_exclusion) const {
+   const int original_top = params.visual_client_area.y();
++  const int docked_w =
++      (layout_data_ && views().top_container &&
++       views().top_container->parent() == views().browser_view)
++          ? layout_data_->docked_agent_panel_width
++          : 0;
++  const int full_top_width = params.visual_client_area.width() + docked_w;
+ 
+   if (IsParentedTo(views().horizontal_tab_strip_region_view,
+                    views().top_container)) {
+     gfx::Rect tabstrip_bounds;
+     if (layout_data_->tab_strip_type == TabStripType::kHorizontal) {
+-      const int leading_margin = GetHorizontalTabStripLeadingMargin(params);
++      BrowserLayoutParams tabstrip_params = params;
++      tabstrip_params.visual_client_area.set_width(full_top_width);
++      const int leading_margin =
++          GetHorizontalTabStripLeadingMargin(tabstrip_params);
+       tabstrip_bounds = GetBoundsWithExclusion(
+-          params, views().horizontal_tab_strip_region_view, leading_margin);
++          tabstrip_params, views().horizontal_tab_strip_region_view,
++          leading_margin);
+       params.SetTop(tabstrip_bounds.bottom() -
+                     GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap));
+       needs_exclusion = false;
+@@ -1497,8 +1516,12 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
+                     layout_data_->separator_info.top_container_separator);
+   }
+ 
++  const bool tabstrip_in_top_container = IsParentedTo(
++      views().horizontal_tab_strip_region_view, views().top_container);
+   return gfx::Rect(params.visual_client_area.x(), original_top,
+-                   params.visual_client_area.width(),
++                   tabstrip_in_top_container
++                       ? full_top_width
++                       : params.visual_client_area.width(),
+                    params.visual_client_area.y() - original_top);
+ }
+ 
+@@ -1574,9 +1597,20 @@ void BrowserViewTabbedLayoutImpl::DoPreLayoutComputations(
+   layout_data_ = std::make_unique<TransientLayoutData>(params);
+   layout_data_->window_state = delegate().GetBrowserWindowState();
+   layout_data_->tab_strip_type = delegate().GetTabStripType();
++  int docked_w = delegate().GetGlobalAgentPanelDockedWidth(
++      layout_data_->revised_params.visual_client_area.width());
++  if (docked_w < 0 ||
++      docked_w >= layout_data_->revised_params.visual_client_area.width()) {
++    docked_w = 0;
++  }
++  layout_data_->docked_agent_panel_width = docked_w;
+   layout_data_->organizer_panel_animation = CalculateOrganizerPanelAnimation();
++  BrowserLayoutParams horizontal_params = layout_data_->revised_params;
++  if (docked_w > 0) {
++    horizontal_params.Inset(gfx::Insets::TLBR(0, 0, 0, docked_w));
++  }
+   layout_data_->horizontal_layout =
+-      CalculateHorizontalLayout(layout_data_->revised_params);
++      CalculateHorizontalLayout(horizontal_params);
+   layout_data_->vertical_tab_strip_animation =
+       CalculateVerticalTabStripAnimation();
+   layout_data_->separator_info = CalculateSeparatorInfo();

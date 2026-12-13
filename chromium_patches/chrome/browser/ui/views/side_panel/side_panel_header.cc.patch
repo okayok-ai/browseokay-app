@@ -1,0 +1,16 @@
+diff --git a/chrome/browser/ui/views/side_panel/side_panel_header.cc b/chrome/browser/ui/views/side_panel/side_panel_header.cc
+index bcb52bda7f067..410506055b6df 100644
+--- a/chrome/browser/ui/views/side_panel/side_panel_header.cc
++++ b/chrome/browser/ui/views/side_panel/side_panel_header.cc
+@@ -44,6 +44,11 @@ SidePanelHeader::SidePanelHeader(
+   layout->SetMainAxisAlignment(views::LayoutAlignment::kStart);
+   layout->SetCrossAxisAlignment(views::LayoutAlignment::kCenter);
+   layout->SetMinimumCrossAxisSize(kDefaultSidePanelHeaderHeight);
++  // Browseokay: SidePanel renders header + content inside a single rounded
++  // card, so keep the trailing action buttons inset from the right card edge
++  // instead of sitting flush against the 1px border.
++  layout->SetInteriorMargin(
++      gfx::Insets::TLBR(0, 0, 0, header_interior_margin * 2));
+ 
+   auto panel_icon = side_panel_header_delegate_->CreatePanelIcon();
+   panel_icon->SetProperty(views::kMarginsKey,

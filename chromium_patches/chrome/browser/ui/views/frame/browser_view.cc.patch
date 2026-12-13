@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 12c6d09eab416..0804367812b33 100644
+index 12c6d09eab416..760fde0353868 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -39,6 +39,11 @@
@@ -14,7 +14,15 @@ index 12c6d09eab416..0804367812b33 100644
  #include "chrome/browser/app_mode/app_mode_utils.h"
  #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
  #include "chrome/browser/desktop_to_mobile_promos/promos_utils.h"
-@@ -4495,6 +4500,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -203,6 +208,7 @@
+ #include "chrome/browser/ui/views/sharing/sharing_dialog_view.h"
+ #include "chrome/browser/ui/views/sharing_hub/screenshot/screenshot_captured_bubble.h"
+ #include "chrome/browser/ui/views/sharing_hub/sharing_hub_bubble_view_impl.h"
++#include "chrome/browser/ui/views/side_panel/browseokay_ai/browseokay_ai_side_panel_view.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_animation_content_view.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_coordinator.h"
+@@ -4495,6 +4501,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -27,7 +35,7 @@ index 12c6d09eab416..0804367812b33 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -4533,6 +4544,10 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4533,6 +4545,10 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
      // content view.
      gfx::Point screen_point(point);
      View::ConvertPointToScreen(this, &screen_point);
@@ -38,7 +46,7 @@ index 12c6d09eab416..0804367812b33 100644
      if (tab_overlay_widget() && tab_overlay_widget()->IsVisible() &&
          tab_overlay_widget()->GetWindowBoundsInScreen().Contains(
              screen_point)) {
-@@ -4580,6 +4595,19 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4580,6 +4596,19 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
    views::View::ConvertPointToTarget(parent(), this,
                                      &point_in_browser_view_coords);
  
@@ -58,7 +66,7 @@ index 12c6d09eab416..0804367812b33 100644
    // Check if the point is in the web_app_frame_toolbar_. Because this toolbar
    // can entirely be within the window controls overlay area, this check needs
    // to be done before the window controls overlay area check below.
-@@ -5041,6 +5069,34 @@ void BrowserView::AddedToWidget() {
+@@ -5041,6 +5070,94 @@ void BrowserView::AddedToWidget() {
    frame_view->UpdateMinimumSize();
    using_native_frame_ = browser_widget_->ShouldUseNativeFrame();
  
@@ -78,7 +86,67 @@ index 12c6d09eab416..0804367812b33 100644
 +               std::u16string(cancel_label)) == chrome::MESSAGE_BOX_RESULT_YES;
 +  });
 +
-+  // Browseokay: register Space overlay attach hook + attach if Space exists.
++  // Browseokay: register Space overlay attach + global Agent panel hooks.
++  browseokay::SetCreateGlobalAgentWebViewFn(
++      [](Profile* profile) -> std::unique_ptr<views::View> {
++        return std::make_unique<BrowseokayAiSidePanelView>(profile);
++      });
++  browseokay::SetGetGlobalAgentPanelTopOffsetFn(
++      [](BrowserWindowInterface* browser) -> int {
++        BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser);
++        if (!bv || !bv->toolbar() || !bv->toolbar()->GetVisible()) {
++          return 42;
++        }
++        gfx::Point pt(0, 0);
++        views::View::ConvertPointToTarget(bv->toolbar(), bv, &pt);
++        return pt.y() > 0 ? pt.y() : 42;
++      });
++  browseokay::SetInvalidateBrowserLayoutFn(
++      [](BrowserWindowInterface* browser) {
++        if (BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser)) {
++          bv->InvalidateLayout();
++        }
++      });
++  browseokay::SetSetSpacesOverviewModeFn(
++      [](BrowserWindowInterface* browser, bool active) {
++        BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser);
++        if (!bv || !bv->horizontal_tab_strip_region_view_) {
++          return;
++        }
++        if (auto* old_view = views::AsViewClass<HorizontalTabStripRegionViewOld>(
++                bv->horizontal_tab_strip_region_view_)) {
++          old_view->SetSpacesOverviewActive(active);
++        } else if (auto* new_view =
++                       views::AsViewClass<HorizontalTabStripRegionViewNew>(
++                           bv->horizontal_tab_strip_region_view_)) {
++          new_view->SetSpacesOverviewActive(active);
++        }
++      });
++  browseokay::SetGetStageLeftInsetFn(
++      [](BrowserWindowInterface* browser) -> int {
++        BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser);
++        if (!bv || !bv->toolbar() || !bv->toolbar()->GetVisible()) {
++          return 0;
++        }
++        gfx::Point pt(0, 0);
++        views::View::ConvertPointToTarget(bv->toolbar(), bv, &pt);
++        return std::max(0, pt.x());
++      });
++  browseokay::SetSetDockedAgentPanelWidthFn(
++      [](BrowserWindowInterface* browser, int docked_width) {
++        BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser);
++        if (!bv || !bv->horizontal_tab_strip_region_view_) {
++          return;
++        }
++        if (auto* old_view = views::AsViewClass<HorizontalTabStripRegionViewOld>(
++                bv->horizontal_tab_strip_region_view_)) {
++          old_view->SetDockedAgentPanelWidth(docked_width);
++        } else if (auto* new_view =
++                       views::AsViewClass<HorizontalTabStripRegionViewNew>(
++                           bv->horizontal_tab_strip_region_view_)) {
++          new_view->SetDockedAgentPanelWidth(docked_width);
++        }
++      });
 +  browseokay::SetAttachSpaceOverlayFn([](BrowserWindowInterface* browser) {
 +    BrowserView* bv = BrowserView::GetBrowserViewForBrowser(browser);
 +    if (!bv) {

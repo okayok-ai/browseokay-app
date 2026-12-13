@@ -1,8 +1,24 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index 60b3e6366a6dc..e91b02ccc6302 100644
+index 60b3e6366a6dc..7cef41124f248 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
-@@ -199,7 +199,8 @@ cr-most-visited {
+@@ -159,6 +159,15 @@ cr-most-visited {
+   position: fixed;
+ }
+ 
++#oneGoogleBarScrim[light-scrim] {
++  background: linear-gradient(
++    rgba(255, 255, 255, 0.32) 0%,
++    rgba(255, 255, 255, 0.14) 48%,
++    transparent 100%
++  );
++  height: 68px;
++}
++
+ #oneGoogleBar {
+   height: 100%;
+   position: absolute;
+@@ -199,7 +208,8 @@ cr-most-visited {
  #searchboxContainer {
    --cr-focus-outline-color: var(--color-searchbox-results-icon-focused-outline);
    display: inherit;
@@ -12,7 +28,7 @@ index 60b3e6366a6dc..e91b02ccc6302 100644
    position: relative;
    z-index: 2;
  }
-@@ -293,14 +294,723 @@ ntp-searchbox[shown] {
+@@ -293,14 +303,723 @@ ntp-searchbox[shown] {
  }
  
  #customizeButtons {
@@ -25,7 +41,7 @@ index 60b3e6366a6dc..e91b02ccc6302 100644
 +  inset: 0;
 +  overflow: hidden;
 +  pointer-events: none;
-+  position: fixed;
+   position: fixed;
 +  z-index: 0;
 +}
 +
@@ -377,7 +393,7 @@ index 60b3e6366a6dc..e91b02ccc6302 100644
 +  line-height: 16px;
 +  max-width: min(30cqw, 240px);
 +  overflow: hidden;
-   position: fixed;
++  position: fixed;
 +  text-decoration: none;
 +  text-overflow: ellipsis;
 +  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.3);
@@ -739,7 +755,7 @@ index 60b3e6366a6dc..e91b02ccc6302 100644
    width: 1px;
  }
  
-@@ -562,12 +1272,11 @@ ntp-lens-upload-dialog {
+@@ -562,12 +1281,11 @@ ntp-lens-upload-dialog {
   * #rhsContent itself: a size container ignores its content when sizing,
   * which would break the min-width: fit-content on #rhsContent. */
  #rhsWrapper {
@@ -757,7 +773,7 @@ index 60b3e6366a6dc..e91b02ccc6302 100644
  }
  
  /* With the LHS present, #rhsWrapper changes width on every frame of the LHS
-@@ -615,18 +1324,33 @@ ntp-lens-upload-dialog {
+@@ -615,18 +1333,33 @@ ntp-lens-upload-dialog {
  #rhsContent {
    /* safe: children wider than this column are start-aligned instead of
     * centered, so they can't spill over #lhsWrapper. */

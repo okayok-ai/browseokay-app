@@ -8,11 +8,14 @@
 #include <string>
 #include <utility>
 
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "cc/paint/paint_canvas.h"
 #include "cc/paint/paint_filter.h"
 #include "cc/paint/paint_flags.h"
@@ -21,6 +24,7 @@
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/browseokay/space/space.h"
 #include "chrome/browser/browseokay/space/space_service.h"
+#include "chrome/browser/browseokay/ui/keyline_icons.h"
 #include "chrome/browser/browseokay/ui/space_chrome_hooks.h"
 #include "chrome/browser/browseokay/ui/space_overview_view.h"
 #include "chrome/browser/browseokay/ui/space_window_mac.h"
@@ -28,6 +32,8 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/grit/generated_resources.h"
 #include "content/public/browser/navigation_controller.h"
@@ -36,8 +42,6 @@
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/common/referrer.h"
-#include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
-#include "ui/gfx/draggable_region.h"
 #include "third_party/skia/include/core/SkClipOp.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "third_party/skia/include/core/SkMatrix.h"
@@ -45,9 +49,12 @@
 #include "third_party/skia/include/core/SkPathBuilder.h"
 #include "third_party/skia/include/core/SkPoint.h"
 #include "third_party/skia/include/core/SkTileMode.h"
+#include "ui/base/cursor/cursor.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/color/color_id.h"
+#include "ui/color/color_provider.h"
 #include "ui/compositor/layer.h"
 #include "ui/compositor/scoped_layer_animation_settings.h"
 #include "ui/events/event.h"
@@ -60,20 +67,40 @@
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
+#include "ui/gfx/geometry/skia_conversions.h"
+#include "ui/gfx/geometry/transform.h"
+#include "ui/gfx/scoped_canvas.h"
 #include "ui/gfx/text_elider.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
+#include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/webview/webview.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/view_targeter.h"
+#include "ui/views/view_utils.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/window/client_view.h"
 
 namespace browseokay {
 namespace {
+
+gfx::Transform MakeCenteredScale(const gfx::Size& size, float scale) {
+  gfx::Transform t;
+  if (size.IsEmpty() || std::abs(scale - 1.f) < 1e-4f) {
+    return t;
+  }
+  const float cx = size.width() * 0.5f;
+  const float cy = size.height() * 0.5f;
+  t.Translate(cx, cy);
+  t.Scale(scale, scale);
+  t.Translate(-cx, -cy);
+  return t;
+}
 
 constexpr int kPillWidth = 424;
 constexpr int kPillHeight = 58;
@@ -121,18 +148,6 @@ SkColor LerpSkColor(SkColor a, SkColor b, double t) {
                           lerp(SkColorGetR(a), SkColorGetR(b)),
                           lerp(SkColorGetG(a), SkColorGetG(b)),
                           lerp(SkColorGetB(a), SkColorGetB(b)));
-}
-
-// Top-right cutout for the global 28x28 circular Spaces/Task-count button
-// (centered at right=24, y=21 inside the 42px tabstrip) so it remains crystal
-// clear and clickable above the full-window scrim.
-gfx::Rect TopRightSpacesCutout(const gfx::Rect& bounds) {
-  return gfx::Rect(std::max(0, bounds.right() - 44), 0, 44, 42);
-}
-
-// Top-left cutout for macOS traffic lights so close/minimize/zoom stay usable.
-gfx::Rect TopLeftTrafficLightCutout() {
-  return gfx::Rect(0, 0, 78, 42);
 }
 
 sk_sp<cc::PaintShader> CreateDotMatrixShader() {
@@ -715,10 +730,16 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
             ? 0.88f + 0.12f * static_cast<float>(0.5 + 0.5 * std::sin(t * 2.0))
             : 1.0f;
     const SkRect full = SkRect::MakeWH(w, h);
+    const SkVector sheet_radii[4] = {
+        {10.f, 10.f}, {10.f, 10.f}, {10.f, 10.f}, {10.f, 10.f}};
+    const SkRRect sheet_rrect = SkRRect::MakeRectRadii(full, sheet_radii);
     cc::PaintCanvas* sk = canvas->sk_canvas();
 
-    // --- Layer 1: Continuous full-window shimmering dot matrix --------------
     if (show_glass) {
+      gfx::ScopedCanvas scoped_clip(canvas);
+      sk->clipRRect(sheet_rrect, /*doAntiAlias=*/true);
+
+      // --- Layer 1: Continuous shimmering dot matrix inside full sheet ----
       cc::PaintFlags layer_flags;
       sk->saveLayer(full, layer_flags);
 
@@ -794,10 +815,8 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
       }
 
       sk->restore();
-    }
 
-    // --- Layer 2: Wide, even, fluid full-screen atmospheric gradient --------
-    if (show_glass) {
+      // --- Layer 2: Wide, even, fluid atmospheric gradient ------------------
       const float cx = w * 0.5f;
       const float cy = h * 0.5f;
       const auto c_alpha = [breathe](float a, U8CPU r, U8CPU g, U8CPU b) {
@@ -958,7 +977,16 @@ class SpaceOverlayView::AgentControlScrimView : public views::View {
           SkGradient::Interpolation(), 0, &rot1));
       soft_halo.setImageFilter(sk_make_sp<cc::BlurPaintFilter>(
           36.f, 36.f, SkTileMode::kClamp, nullptr));
-      canvas->DrawRoundRect(gfx::RectF(0.f, 0.f, w, h), 14.f, soft_halo);
+      sk->drawRRect(sheet_rrect, soft_halo);
+
+      cc::PaintFlags stage_rim;
+      stage_rim.setAntiAlias(true);
+      stage_rim.setStyle(cc::PaintFlags::kStroke_Style);
+      stage_rim.setStrokeWidth(1.5f);
+      stage_rim.setColor(SkColorSetARGB(0x52, 0x38, 0xBD, 0xF8));
+      sk->drawRRect(
+          SkRRect::MakeRectRadii(full.makeInset(0.75f, 0.75f), sheet_radii),
+          stage_rim);
     }
 
     // --- Layer 3: Lock nudge pill when human clicks locked window -----------
@@ -1581,13 +1609,12 @@ class SpaceOverlayView::FullWindowAgentStage
       return false;
     }
     if (agent_driving_ && scrim_ && scrim_->GetVisible()) {
-      // Pass clicks through top-left macOS traffic lights and the top-right
-      // global Spaces/Task-count circular button.
-      if (TopRightSpacesCutout(GetLocalBounds()).Intersects(rect) ||
-          TopLeftTrafficLightCutout().Intersects(rect)) {
+#if BUILDFLAG(IS_MAC)
+      if (gfx::Rect(0, 0, 76, 40).Contains(rect)) {
         return false;
       }
-      return true;
+#endif
+      return GetLocalBounds().Intersects(rect);
     }
     if (!pill_ || !pill_->GetVisible()) {
       return false;
@@ -1615,14 +1642,6 @@ class SpaceOverlayView::SpacesPageDelegate : public content::WebContentsDelegate
  public:
   explicit SpacesPageDelegate(SpaceOverlayView* owner) : owner_(owner) {}
 
-  void DraggableRegionsChanged(
-      const std::vector<blink::mojom::DraggableRegionPtr>& regions,
-      content::WebContents*) override {
-    if (owner_) {
-      owner_->SetHeaderDragRegion(gfx::DraggableRegionsToSkRegion(regions));
-    }
-  }
-
   bool HandleKeyboardEvent(
       content::WebContents* source,
       const input::NativeWebKeyboardEvent& event) override {
@@ -1638,10 +1657,638 @@ class SpaceOverlayView::SpacesPageDelegate : public content::WebContentsDelegate
   views::UnhandledKeyboardEventHandler unhandled_keyboard_event_handler_;
 };
 
+class SpacesCleanButton : public views::Button {
+  METADATA_HEADER(SpacesCleanButton, views::Button)
+
+ public:
+  SpacesCleanButton(PressedCallback callback,
+                    base::RepeatingCallback<void(bool)> on_hover,
+                    base::RepeatingClosure on_bounds_changed)
+      : views::Button(std::move(callback)),
+        on_hover_(std::move(on_hover)),
+        on_bounds_changed_(std::move(on_bounds_changed)) {
+    SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
+    SetAnimateOnStateChange(true);
+    SetPreferredSize(gfx::Size(kCollapsedWidth, kHeight));
+    SetTooltipText(u"关闭未固定的普通空间，保留当前空间、固定空间和任务空间");
+    hover_anim_.SetSlideDuration(base::Milliseconds(140));
+    hover_anim_.SetTweenType(gfx::Tween::EASE_OUT);
+  }
+  ~SpacesCleanButton() override { hover_anim_.Stop(); }
+
+  int GetAnimatedWidth() const {
+    return kCollapsedWidth +
+           static_cast<int>(std::lround((kExpandedWidth - kCollapsedWidth) *
+                                        hover_anim_.GetCurrentValue()));
+  }
+
+  void SetIconColor(SkColor enabled_color, SkColor disabled_color) {
+    if (enabled_color_ == enabled_color &&
+        disabled_color_ == disabled_color) {
+      return;
+    }
+    enabled_color_ = enabled_color;
+    disabled_color_ = disabled_color;
+    SchedulePaint();
+  }
+
+  void OnMouseEntered(const ui::MouseEvent& event) override {
+    views::Button::OnMouseEntered(event);
+    if (GetEnabled()) {
+      hover_anim_.Show();
+      if (on_hover_) {
+        on_hover_.Run(true);
+      }
+    }
+  }
+
+  void OnMouseExited(const ui::MouseEvent& event) override {
+    views::Button::OnMouseExited(event);
+    hover_anim_.Hide();
+    if (on_hover_) {
+      on_hover_.Run(false);
+    }
+  }
+
+  void AnimationProgressed(const gfx::Animation* animation) override {
+    views::Button::AnimationProgressed(animation);
+    if (animation == &hover_anim_) {
+      if (on_bounds_changed_) {
+        on_bounds_changed_.Run();
+      }
+      SchedulePaint();
+    }
+  }
+
+  void AnimationEnded(const gfx::Animation* animation) override {
+    views::Button::AnimationEnded(animation);
+    if (animation == &hover_anim_) {
+      if (on_bounds_changed_) {
+        on_bounds_changed_.Run();
+      }
+      SchedulePaint();
+    }
+  }
+
+  void PaintButtonContents(gfx::Canvas* canvas) override {
+    const gfx::RectF r(GetLocalBounds());
+    const double t = hover_anim_.GetCurrentValue();
+    const bool pressed = GetState() == STATE_PRESSED;
+    if (GetEnabled() && (t > 0.01 || pressed)) {
+      cc::PaintFlags bg;
+      bg.setAntiAlias(true);
+      const U8CPU alpha =
+          pressed ? 0x1E
+                  : static_cast<U8CPU>(std::lround(0x14 * std::clamp(t, 0.0, 1.0)));
+      bg.setColor(SkColorSetA(enabled_color_, alpha));
+      canvas->DrawRoundRect(r, kHeight * 0.5f, bg);
+    }
+    const SkColor color = GetEnabled() ? enabled_color_ : disabled_color_;
+    DrawKeylineIcon(canvas, gfx::PointF(13.f, r.height() * 0.5f),
+                    KeylineIcon::kBroom, 14.5f, color, 2.0f);
+    if (t > 0.08 && width() > kCollapsedWidth + 8) {
+      const U8CPU text_alpha = static_cast<U8CPU>(
+          std::lround(0xE8 * std::clamp(t, 0.0, 1.0)));
+      const gfx::FontList font({"PingFang SC", "SF Pro Text", "Helvetica Neue"},
+                               gfx::Font::NORMAL, 12,
+                               gfx::Font::Weight::MEDIUM);
+      canvas->DrawStringRectWithFlags(
+          u"清理", font, SkColorSetA(enabled_color_, text_alpha),
+          gfx::Rect(24, 0, std::max(0, width() - 30), height()),
+          gfx::Canvas::TEXT_ALIGN_LEFT | gfx::Canvas::NO_SUBPIXEL_RENDERING);
+    }
+  }
+
+ private:
+  static constexpr int kCollapsedWidth = 26;
+  static constexpr int kExpandedWidth = 64;
+  static constexpr int kHeight = 26;
+
+  base::RepeatingCallback<void(bool)> on_hover_;
+  base::RepeatingClosure on_bounds_changed_;
+  gfx::SlideAnimation hover_anim_{this};
+  SkColor enabled_color_ = SkColorSetRGB(0x47, 0x55, 0x69);
+  SkColor disabled_color_ = SkColorSetARGB(0x4A, 0x47, 0x55, 0x69);
+};
+
+BEGIN_METADATA(SpacesCleanButton)
+END_METADATA
+
+// Native L1 header content shown centered in the top 42px strip while
+// Spaces Overview is active: "<N> Space(s)  [broom]". Non-button parts pass
+// through natively so L1 remains 100% OS-draggable.
+class SpaceOverlayView::SpacesHeaderView : public views::View {
+  METADATA_HEADER(SpacesHeaderView, views::View)
+
+ public:
+  SpacesHeaderView(BrowserWindowInterface* browser,
+                   base::RepeatingCallback<void(bool)> on_clean_hover)
+      : browser_(browser), on_clean_hover_(std::move(on_clean_hover)) {
+    SetVisible(false);
+    SetProperty(views::kViewIgnoredByLayoutKey, true);
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+
+    auto label = std::make_unique<views::Label>(
+        u"1 Space",
+        views::Label::CustomFont{gfx::FontList(
+            {"PingFang SC", "SF Pro Text", "Helvetica Neue"},
+            gfx::Font::NORMAL, 13, gfx::Font::Weight::MEDIUM)});
+    label->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+    label->SetAutoColorReadabilityEnabled(false);
+    label->SetSkipSubpixelRenderingOpacityCheck(true);
+    count_label_ = AddChildView(std::move(label));
+
+    clean_btn_ = AddChildView(std::make_unique<SpacesCleanButton>(
+        base::BindRepeating(&SpacesHeaderView::OnCleanPressed,
+                            base::Unretained(this)),
+        base::BindRepeating(&SpacesHeaderView::OnCleanHoverChanged,
+                            base::Unretained(this)),
+        base::BindRepeating(&SpacesHeaderView::OnCleanBoundsChanged,
+                            base::Unretained(this))));
+
+    subscription_ = SpaceService::GetInstance()->RegisterSpacesChangedCallback(
+        base::BindRepeating(&SpacesHeaderView::SyncFromSpaces,
+                            base::Unretained(this)));
+    SyncFromSpaces();
+  }
+
+  ~SpacesHeaderView() override = default;
+
+  void AddedToWidget() override {
+    views::View::AddedToWidget();
+    if (views::Widget* widget = GetWidget()) {
+      paint_as_active_subscription_ =
+          widget->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
+              &SpacesHeaderView::SyncColors, base::Unretained(this)));
+    }
+    SyncColors();
+  }
+
+  void OnThemeChanged() override {
+    views::View::OnThemeChanged();
+    SyncColors();
+  }
+
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& available_size) const override {
+    const int label_w = count_label_ ? count_label_->GetPreferredSize().width()
+                                     : 52;
+    return gfx::Size(label_w + 148, 32);
+  }
+
+  void Layout(PassKey) override {
+    const int label_w =
+        count_label_ ? count_label_->GetPreferredSize().width() : 0;
+    const int clean_w =
+        (clean_btn_ && clean_btn_->GetVisible()) ? clean_btn_->GetAnimatedWidth() : 0;
+    const int clamped_label_w = std::min(label_w, std::max(0, width()));
+    const int label_x =
+        std::clamp((width() - clamped_label_w) / 2, 0,
+                   std::max(0, width() - clamped_label_w - (clean_w > 0 ? clean_w + 6 : 0)));
+    if (count_label_) {
+      count_label_->SetBounds(label_x, 0, clamped_label_w, height());
+    }
+    if (clean_btn_) {
+      clean_btn_->SetBounds(label_x + clamped_label_w + 6, (height() - 26) / 2,
+                            clean_w, 26);
+    }
+  }
+
+  bool HitTestInteractive(const gfx::Point& screen_point) const {
+    if (!GetVisible() || !clean_btn_ || !clean_btn_->GetVisible() ||
+        !clean_btn_->GetEnabled()) {
+      return false;
+    }
+    gfx::Point pt = screen_point;
+    views::View::ConvertPointFromScreen(clean_btn_, &pt);
+    return clean_btn_->HitTestPoint(pt);
+  }
+
+  void SyncFromSpaces() {
+    std::string profile_id = "Default";
+    if (browser_ && browser_->GetProfile()) {
+      profile_id = browser_->GetProfile()
+                       ->GetOriginalProfile()
+                       ->GetPath()
+                       .BaseName()
+                       .AsUTF8Unsafe();
+    }
+    const Space* current =
+        browser_ ? SpaceService::GetInstance()->FindSpaceByBrowser(browser_)
+                 : nullptr;
+    const int current_id = current ? current->id() : 0;
+    const auto snapshots =
+        SpaceService::GetInstance()->SpaceCardSnapshotsForProfile(profile_id);
+    const size_t total = snapshots.size();
+    size_t cleanable = 0;
+    for (const SpaceCardSnapshot& card : snapshots) {
+      if (card.ownership == "user" && !card.pinned && card.id != current_id) {
+        ++cleanable;
+      }
+    }
+    if (count_label_) {
+      count_label_->SetText(base::NumberToString16(total) +
+                            (total == 1 ? u" Space" : u" Spaces"));
+    }
+    if (clean_btn_) {
+      const bool show_clean = cleanable > 0;
+      clean_btn_->SetVisible(show_clean);
+      clean_btn_->SetEnabled(show_clean);
+      if (!show_clean && on_clean_hover_) {
+        on_clean_hover_.Run(false);
+      }
+    }
+    InvalidateLayout();
+    DeprecatedLayoutImmediately();
+  }
+
+ private:
+  void OnCleanPressed() {
+    if (on_clean_hover_) {
+      on_clean_hover_.Run(false);
+    }
+    SpaceService::GetInstance()->CloseSpaces(/*task_only=*/false, browser_);
+  }
+
+  void OnCleanHoverChanged(bool hovered) {
+    if (on_clean_hover_) {
+      on_clean_hover_.Run(hovered);
+    }
+  }
+
+  void OnCleanBoundsChanged() {
+    InvalidateLayout();
+    DeprecatedLayoutImmediately();
+  }
+
+  void SyncColors() {
+    const bool dark = GetNativeTheme() &&
+                      GetNativeTheme()->preferred_color_scheme() ==
+                          ui::NativeTheme::PreferredColorScheme::kDark;
+    SkColor fg = dark ? SkColorSetRGB(0xE2, 0xE8, 0xF0)
+                      : SkColorSetRGB(0x33, 0x41, 0x55);
+    if (const ui::ColorProvider* cp = GetColorProvider()) {
+      const bool active = !GetWidget() || GetWidget()->ShouldPaintAsActive();
+      fg = cp->GetColor(active ? kColorTabSearchButtonCRForegroundFrameActive
+                               : kColorTabSearchButtonCRForegroundFrameInactive);
+    }
+    if (count_label_) {
+      count_label_->SetEnabledColor(SkColorSetA(fg, 0x9C));
+    }
+    if (clean_btn_) {
+      clean_btn_->SetIconColor(SkColorSetA(fg, 0xC4), SkColorSetA(fg, 0x48));
+    }
+  }
+
+  raw_ptr<BrowserWindowInterface> browser_;
+  base::RepeatingCallback<void(bool)> on_clean_hover_;
+  raw_ptr<views::Label> count_label_ = nullptr;
+  raw_ptr<SpacesCleanButton> clean_btn_ = nullptr;
+  base::CallbackListSubscription subscription_;
+  base::CallbackListSubscription paint_as_active_subscription_;
+};
+
+BEGIN_METADATA(SpaceOverlayView, SpacesHeaderView)
+END_METADATA
+
+// L2 middle-stage rounded card wrapping `spaces_view_` inside the unified
+// L0 window frame (`kColorFrameActive`/`Inactive`), matching `GlobalAgentPanelView`.
+class SpaceOverlayView::SpacesStageCardView : public views::View {
+  METADATA_HEADER(SpacesStageCardView, views::View)
+
+ public:
+  explicit SpacesStageCardView(std::unique_ptr<views::WebView> web_view) {
+    SetVisible(false);
+    SetProperty(views::kViewIgnoredByLayoutKey, true);
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    layer()->SetOpacity(0.f);
+
+    if (web_view) {
+      web_view->SetPaintToLayer();
+      web_view->layer()->SetFillsBoundsOpaquely(false);
+      web_view->layer()->SetRoundedCornerRadius(
+          gfx::RoundedCornersF(kCardCornerRadius - 1.f));
+      web_view->layer()->SetIsFastRoundedCorner(true);
+      web_view_ = AddChildView(std::move(web_view));
+    }
+  }
+
+  ~SpacesStageCardView() override = default;
+
+  views::WebView* web_view() { return web_view_; }
+
+  void SetDockedRightWidth(int docked_w) {
+    const gfx::Insets next =
+        gfx::Insets::TLBR(0, 6, 6, std::max(0, 6 - docked_w));
+    if (card_insets_ == next) {
+      return;
+    }
+    card_insets_ = next;
+    DeprecatedLayoutImmediately();
+    SchedulePaint();
+  }
+
+  void AddedToWidget() override {
+    views::View::AddedToWidget();
+    if (views::Widget* widget = GetWidget()) {
+      paint_as_active_subscription_ =
+          widget->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
+              &views::View::SchedulePaint, base::Unretained(this)));
+    }
+  }
+
+  void Layout(PassKey) override {
+    const gfx::Rect card(
+        card_insets_.left(), card_insets_.top(),
+        std::max(0, width() - card_insets_.width()),
+        std::max(0, height() - card_insets_.height()));
+    if (web_view_) {
+      gfx::Rect body = card;
+      body.Inset(1);
+      web_view_->SetBoundsRect(body);
+    }
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    const ui::ColorProvider* cp = GetColorProvider();
+    const bool active = !GetWidget() || GetWidget()->ShouldPaintAsActive();
+    const bool dark = GetNativeTheme() &&
+                      GetNativeTheme()->preferred_color_scheme() ==
+                          ui::NativeTheme::PreferredColorScheme::kDark;
+    if (cp) {
+      canvas->FillRect(
+          GetLocalBounds(),
+          cp->GetColor(active ? ui::kColorFrameActive
+                              : ui::kColorFrameInactive));
+    } else {
+      canvas->FillRect(GetLocalBounds(),
+                       dark ? SkColorSetRGB(0x1E, 0x22, 0x2A)
+                            : SkColorSetRGB(0xD3, 0xE3, 0xFD));
+    }
+
+    const gfx::RectF card(
+        static_cast<float>(card_insets_.left()),
+        static_cast<float>(card_insets_.top()),
+        static_cast<float>(std::max(0, width() - card_insets_.width())),
+        static_cast<float>(std::max(0, height() - card_insets_.height())));
+    if (card.IsEmpty()) {
+      return;
+    }
+
+    SkColor bg = dark ? SkColorSetRGB(0x16, 0x18, 0x1D)
+                      : SkColorSetRGB(0xFF, 0xFF, 0xFF);
+    SkColor border = dark ? SkColorSetARGB(0x26, 0xFF, 0xFF, 0xFF)
+                          : SkColorSetARGB(0x1F, 0x0F, 0x17, 0x2A);
+    if (cp) {
+      bg = cp->GetColor(kColorToolbar);
+      SkColor text = cp->GetColor(kColorToolbarText);
+      border = SkColorSetA(text, dark ? 0x28 : 0x1E);
+    }
+
+    cc::PaintFlags fill;
+    fill.setAntiAlias(true);
+    fill.setStyle(cc::PaintFlags::kFill_Style);
+    fill.setColor(bg);
+    canvas->DrawRoundRect(card, kCardCornerRadius, fill);
+
+    gfx::RectF stroke_rect = card;
+    stroke_rect.Inset(0.5f);
+    cc::PaintFlags stroke;
+    stroke.setAntiAlias(true);
+    stroke.setStyle(cc::PaintFlags::kStroke_Style);
+    stroke.setStrokeWidth(1.f);
+    stroke.setColor(border);
+    canvas->DrawRoundRect(stroke_rect, kCardCornerRadius, stroke);
+  }
+
+ private:
+  static constexpr float kCardCornerRadius = 10.f;
+
+  raw_ptr<views::WebView> web_view_ = nullptr;
+  gfx::Insets card_insets_ = gfx::Insets::TLBR(0, 6, 6, 6);
+  base::CallbackListSubscription paint_as_active_subscription_;
+};
+
+BEGIN_METADATA(SpaceOverlayView, SpacesStageCardView)
+END_METADATA
+
+class GlobalAgentResizeStrip : public views::View {
+  METADATA_HEADER(GlobalAgentResizeStrip, views::View)
+
+ public:
+  GlobalAgentResizeStrip(base::RepeatingCallback<int()> get_width,
+                         base::RepeatingCallback<void(int)> on_resize)
+      : get_width_(std::move(get_width)), on_resize_(std::move(on_resize)) {}
+  ~GlobalAgentResizeStrip() override = default;
+
+  ui::Cursor GetCursor(const ui::MouseEvent& event) override {
+    return ui::mojom::CursorType::kColumnResize;
+  }
+
+  bool OnMousePressed(const ui::MouseEvent& event) override {
+    if (!event.IsOnlyLeftMouseButton()) {
+      return false;
+    }
+    gfx::Point pt = event.location();
+    views::View::ConvertPointToScreen(this, &pt);
+    start_x_ = pt.x();
+    start_width_ = get_width_ ? get_width_.Run() : 420;
+    return true;
+  }
+
+  bool OnMouseDragged(const ui::MouseEvent& event) override {
+    gfx::Point pt = event.location();
+    views::View::ConvertPointToScreen(this, &pt);
+    const int delta = pt.x() - start_x_;
+    if (on_resize_) {
+      on_resize_.Run(start_width_ - delta);
+    }
+    return true;
+  }
+
+ private:
+  base::RepeatingCallback<int()> get_width_;
+  base::RepeatingCallback<void(int)> on_resize_;
+  int start_x_ = 0;
+  int start_width_ = 420;
+};
+
+BEGIN_METADATA(GlobalAgentResizeStrip)
+END_METADATA
+
+class SpaceOverlayView::GlobalAgentPanelView : public views::View {
+  METADATA_HEADER(GlobalAgentPanelView, views::View)
+
+ public:
+  static constexpr int kMinWidth = 320;
+  static constexpr int kMaxWidth = 680;
+  static constexpr int kMinWindowWidthForDock = 960;
+
+  GlobalAgentPanelView(Profile* profile,
+                       base::RepeatingCallback<void(int)> on_resize)
+      : profile_(profile),
+        on_resize_(std::move(on_resize)) {
+    SetVisible(false);
+    SetProperty(views::kViewIgnoredByLayoutKey, true);
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+
+    resize_strip_ = AddChildView(std::make_unique<GlobalAgentResizeStrip>(
+        base::BindRepeating(&views::View::width, base::Unretained(this)),
+        on_resize_));
+  }
+
+  ~GlobalAgentPanelView() override = default;
+
+  void EnsureBodyAttached() {
+    if (body_view_ || !profile_) {
+      return;
+    }
+    if (auto created = CreateGlobalAgentWebView(profile_)) {
+      body_view_ = AddChildViewAt(std::move(created), 0);
+      body_view_->SetPaintToLayer();
+      body_view_->layer()->SetRoundedCornerRadius(
+          gfx::RoundedCornersF(kCardCornerRadius - 1.f));
+      body_view_->layer()->SetIsFastRoundedCorner(true);
+      DeprecatedLayoutImmediately();
+    }
+  }
+
+  void FocusBody() {
+    if (!body_view_) {
+      return;
+    }
+    body_view_->RequestFocus();
+    if (auto* wv = views::AsViewClass<views::WebView>(body_view_)) {
+      if (wv->web_contents()) {
+        wv->web_contents()->Focus();
+        if (content::RenderWidgetHostView* rwhv =
+                wv->web_contents()->GetRenderWidgetHostView()) {
+          rwhv->Focus();
+        }
+      }
+    }
+  }
+
+  void SetOverlayMode(bool overlay) {
+    if (overlay_mode_ == overlay) {
+      return;
+    }
+    overlay_mode_ = overlay;
+    DeprecatedLayoutImmediately();
+    SchedulePaint();
+  }
+
+  bool ContainsFocus() const {
+    const views::FocusManager* fm = GetFocusManager();
+    if (fm && fm->GetFocusedView() && Contains(fm->GetFocusedView())) {
+      return true;
+    }
+    if (auto* wv = views::AsViewClass<views::WebView>(body_view_)) {
+      if (wv->web_contents()) {
+        if (content::RenderWidgetHostView* rwhv =
+                wv->web_contents()->GetRenderWidgetHostView();
+            rwhv && rwhv->HasFocus()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // views::View:
+  void Layout(PassKey) override {
+    const gfx::Insets card_insets = CardInsets();
+    const gfx::Rect card(
+        card_insets.left(), card_insets.top(),
+        std::max(0, width() - card_insets.width()),
+        std::max(0, height() - card_insets.height()));
+
+    if (body_view_) {
+      gfx::Rect body_rect = card;
+      body_rect.Inset(1);
+      body_view_->SetBoundsRect(body_rect);
+    }
+    if (resize_strip_) {
+      resize_strip_->SetBounds(0, card.y() + 8, 8, std::max(0, card.height() - 16));
+    }
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    const gfx::Insets card_insets = CardInsets();
+    const gfx::RectF card(
+        static_cast<float>(card_insets.left()),
+        static_cast<float>(card_insets.top()),
+        static_cast<float>(std::max(0, width() - card_insets.width())),
+        static_cast<float>(std::max(0, height() - card_insets.height())));
+    if (card.IsEmpty()) {
+      return;
+    }
+    const bool dark = GetNativeTheme() &&
+                      GetNativeTheme()->preferred_color_scheme() ==
+                          ui::NativeTheme::PreferredColorScheme::kDark;
+    SkColor bg = dark ? SkColorSetRGB(0x16, 0x18, 0x1D)
+                      : SkColorSetRGB(0xFF, 0xFF, 0xFF);
+    SkColor border = dark ? SkColorSetARGB(0x26, 0xFF, 0xFF, 0xFF)
+                          : SkColorSetARGB(0x1F, 0x0F, 0x17, 0x2A);
+    if (const ui::ColorProvider* cp = GetColorProvider()) {
+      bg = cp->GetColor(kColorToolbar);
+      SkColor text = cp->GetColor(kColorToolbarText);
+      border = SkColorSetA(text, dark ? 0x28 : 0x1E);
+    }
+
+    if (overlay_mode_) {
+      cc::PaintFlags shadow;
+      shadow.setAntiAlias(true);
+      shadow.setStyle(cc::PaintFlags::kFill_Style);
+      shadow.setColor(SkColorSetARGB(dark ? 0x58 : 0x26, 0x00, 0x00, 0x00));
+      gfx::RectF sr = card;
+      sr.Outset(1.f);
+      canvas->DrawRoundRect(sr, kCardCornerRadius + 1.f, shadow);
+    }
+
+    cc::PaintFlags fill;
+    fill.setAntiAlias(true);
+    fill.setStyle(cc::PaintFlags::kFill_Style);
+    fill.setColor(bg);
+    canvas->DrawRoundRect(card, kCardCornerRadius, fill);
+
+    gfx::RectF stroke_rect = card;
+    stroke_rect.Inset(0.5f);
+    cc::PaintFlags stroke;
+    stroke.setAntiAlias(true);
+    stroke.setStyle(cc::PaintFlags::kStroke_Style);
+    stroke.setStrokeWidth(1.f);
+    stroke.setColor(border);
+    canvas->DrawRoundRect(stroke_rect, kCardCornerRadius, stroke);
+  }
+
+ private:
+  static constexpr float kCardCornerRadius = 10.f;
+
+  gfx::Insets CardInsets() const {
+    return overlay_mode_ ? gfx::Insets::TLBR(4, 6, 6, 6)
+                         : gfx::Insets::TLBR(0, 6, 6, 6);
+  }
+
+  raw_ptr<Profile> profile_;
+  base::RepeatingCallback<void(int)> on_resize_;
+  raw_ptr<views::View> body_view_ = nullptr;
+  raw_ptr<GlobalAgentResizeStrip> resize_strip_ = nullptr;
+  bool overlay_mode_ = false;
+};
+
+BEGIN_METADATA(SpaceOverlayView, GlobalAgentPanelView)
+END_METADATA
+
 SpaceOverlayView::SpaceOverlayView(int space_id,
                                    BrowserWindowInterface* browser)
     : space_id_(space_id), browser_(browser) {
   SetCanProcessEventsWithinSubtree(false);
+  agent_panel_anim_.SetSlideDuration(base::Milliseconds(220));
+  agent_panel_anim_.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
   if (g_browser_process && g_browser_process->local_state()) {
     pref_registrar_.Init(g_browser_process->local_state());
     auto cb = base::BindRepeating(&SpaceOverlayView::OnVisualPrefChanged,
@@ -1655,14 +2302,29 @@ SpaceOverlayView::SpaceOverlayView(int space_id,
 }
 
 SpaceOverlayView::~SpaceOverlayView() {
+  agent_panel_anim_.Stop();
+  if (observed_tab_strip_model_) {
+    observed_tab_strip_model_->RemoveObserver(this);
+    observed_tab_strip_model_ = nullptr;
+  }
   if (locked_window_) {
     SetAgentKeyboardLockForWindow(locked_window_, false, {});
     locked_window_ = gfx::NativeWindow();
   }
   window_host_observation_.Reset();
+  if (global_agent_button_) {
+    if (window_host_ && global_agent_button_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(global_agent_button_.ExtractAsDangling());
+    }
+  }
   if (global_spaces_button_) {
     if (window_host_ && global_spaces_button_->parent() == window_host_) {
       window_host_->RemoveChildViewT(global_spaces_button_.ExtractAsDangling());
+    }
+  }
+  if (spaces_header_) {
+    if (window_host_ && spaces_header_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(spaces_header_.ExtractAsDangling());
     }
   }
   if (spaces_contents_) {
@@ -1670,13 +2332,21 @@ SpaceOverlayView::~SpaceOverlayView() {
   }
   if (spaces_view_) {
     spaces_view_->SetWebContents(nullptr);
-    if (window_host_ && spaces_view_->parent() == window_host_) {
-      window_host_->RemoveChildViewT(spaces_view_.ExtractAsDangling());
+    spaces_view_ = nullptr;
+  }
+  if (spaces_card_) {
+    if (window_host_ && spaces_card_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(spaces_card_.ExtractAsDangling());
     }
   }
   if (agent_stage_) {
     if (window_host_ && agent_stage_->parent() == window_host_) {
       window_host_->RemoveChildViewT(agent_stage_.ExtractAsDangling());
+    }
+  }
+  if (global_agent_panel_) {
+    if (window_host_ && global_agent_panel_->parent() == window_host_) {
+      window_host_->RemoveChildViewT(global_agent_panel_.ExtractAsDangling());
     }
   }
   window_host_ = nullptr;
@@ -1695,13 +2365,22 @@ BrowserWindowInterface* SpaceOverlayView::ResolveBrowser() const {
 }
 
 void SpaceOverlayView::EnsureAgentStageAttached() {
-  if (agent_stage_ && global_spaces_button_) {
+  if (BrowserWindowInterface* browser = ResolveBrowser();
+      browser && !observed_tab_strip_model_) {
+    if (TabStripModel* model = browser->GetTabStripModel()) {
+      observed_tab_strip_model_ = model;
+      observed_tab_strip_model_->AddObserver(this);
+    }
+  }
+  if (agent_stage_ && global_agent_button_ && global_spaces_button_ &&
+      global_agent_panel_ && spaces_header_) {
     return;
   }
   views::View* host =
-      (GetWidget() && GetWidget()->GetContentsView())
-          ? GetWidget()->GetContentsView()
-          : nullptr;
+      GetWidget() ? (GetWidget()->client_view()
+                         ? static_cast<views::View*>(GetWidget()->client_view())
+                         : GetWidget()->GetContentsView())
+                  : nullptr;
   if (!host) {
     return;
   }
@@ -1717,11 +2396,62 @@ void SpaceOverlayView::EnsureAgentStageAttached() {
         base::BindRepeating(&SpaceOverlayView::OnStopPressed,
                             base::Unretained(this))));
   }
+  if (!global_agent_button_) {
+    if (BrowserWindowInterface* browser = ResolveBrowser()) {
+      auto btn = CreateGlobalAgentButton(browser);
+      btn->SetProperty(views::kViewIgnoredByLayoutKey, true);
+      global_agent_button_ = host->AddChildView(std::move(btn));
+    }
+  }
   if (!global_spaces_button_) {
     if (BrowserWindowInterface* browser = ResolveBrowser()) {
       auto btn = CreateGlobalSpacesButton(browser);
       btn->SetProperty(views::kViewIgnoredByLayoutKey, true);
       global_spaces_button_ = host->AddChildView(std::move(btn));
+    }
+  }
+  if (!spaces_header_) {
+    if (BrowserWindowInterface* browser = ResolveBrowser()) {
+      spaces_header_ = host->AddChildView(std::make_unique<SpacesHeaderView>(
+          browser,
+          base::BindRepeating(
+              [](base::WeakPtr<SpaceOverlayView> self, bool hovered) {
+                if (!self || !self->spaces_contents_ ||
+                    self->spaces_contents_->GetLastCommittedURL().host() !=
+                        "browseokay-spaces") {
+                  return;
+                }
+                if (content::WebUI* web_ui = self->spaces_contents_->GetWebUI()) {
+                  web_ui->CallJavascriptFunctionUnsafe(
+                      "window.setCleanPreview", base::Value(hovered));
+                }
+              },
+              weak_factory_.GetWeakPtr())));
+    }
+  }
+  if (!global_agent_panel_) {
+    if (BrowserWindowInterface* browser = ResolveBrowser()) {
+      global_agent_panel_ =
+          host->AddChildView(std::make_unique<GlobalAgentPanelView>(
+              browser->GetProfile(),
+              base::BindRepeating(
+                  [](base::WeakPtr<SpaceOverlayView> self, int next_w) {
+                    if (!self) {
+                      return;
+                    }
+                    const int clamped = std::clamp(
+                        next_w, GlobalAgentPanelView::kMinWidth,
+                        GlobalAgentPanelView::kMaxWidth);
+                    if (self->global_agent_panel_width_ != clamped) {
+                      self->global_agent_panel_width_ = clamped;
+                      InvalidateBrowserLayout(self->ResolveBrowser());
+                      if (self->window_host_) {
+                        self->window_host_->InvalidateLayout();
+                      }
+                      self->SyncFullWindowLayers();
+                    }
+                  },
+                  weak_factory_.GetWeakPtr())));
     }
   }
   SyncFullWindowLayers();
@@ -1743,7 +2473,7 @@ void SpaceOverlayView::ShowSpacesManager() {
     return;
   }
   EnsureAgentStageAttached();
-  if (!spaces_view_) {
+  if (!spaces_card_) {
     Profile* profile = browser->GetProfile();
     if (!profile) {
       return;
@@ -1751,8 +2481,11 @@ void SpaceOverlayView::ShowSpacesManager() {
     views::View* host =
         window_host_
             ? window_host_.get()
-            : ((GetWidget() && GetWidget()->GetContentsView())
-                   ? GetWidget()->GetContentsView()
+            : (GetWidget()
+                   ? (GetWidget()->client_view()
+                          ? static_cast<views::View*>(
+                                GetWidget()->client_view())
+                          : GetWidget()->GetContentsView())
                    : nullptr);
     if (!host) {
       return;
@@ -1767,32 +2500,65 @@ void SpaceOverlayView::ShowSpacesManager() {
     spaces_page_delegate_ = std::make_unique<SpacesPageDelegate>(this);
     spaces_contents_ = content::WebContents::Create(params);
     spaces_contents_->SetDelegate(spaces_page_delegate_.get());
-    // 顶栏 -webkit-app-region: drag 才能变成窗口拖拽，而不是点在网页上。
-    spaces_contents_->SetSupportsDraggableRegions(true);
     webui::SetBrowserWindowInterface(spaces_contents_.get(), browser);
     auto web_view = std::make_unique<views::WebView>(profile);
     web_view->SetWebContents(spaces_contents_.get());
-    web_view->SetPaintToLayer();
-    web_view->layer()->SetFillsBoundsOpaquely(false);
-    web_view->layer()->SetOpacity(0.f);
-    web_view->SetVisible(false);
-    web_view->SetProperty(views::kViewIgnoredByLayoutKey, true);
-    spaces_view_ = host->AddChildView(std::move(web_view));
+    spaces_card_ =
+        host->AddChildView(std::make_unique<SpacesStageCardView>(std::move(web_view)));
+    spaces_view_ = spaces_card_->web_view();
     spaces_contents_->GetController().LoadURL(
         GURL("chrome://browseokay-spaces/"), content::Referrer(),
         ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
   }
+  const bool was_open = show_spaces_manager_;
   show_spaces_manager_ = true;
   ++spaces_anim_gen_;
-  spaces_view_->SetVisible(true);
+  NotifySpacesOverviewModeChanged(browser, true);
+  if (spaces_header_) {
+    spaces_header_->SyncFromSpaces();
+    spaces_header_->SetVisible(true);
+  }
+  spaces_card_->SetVisible(true);
   SyncFullWindowLayers();
-  if (spaces_view_->layer()) {
-    spaces_view_->layer()->SetOpacity(0.f);
-    ui::ScopedLayerAnimationSettings anim(
-        spaces_view_->layer()->GetAnimator());
-    anim.SetTransitionDuration(base::Milliseconds(130));
-    anim.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
-    spaces_view_->layer()->SetOpacity(1.f);
+  if (spaces_card_->layer()) {
+    spaces_card_->layer()->GetAnimator()->AbortAllAnimations();
+    if (!was_open) {
+      spaces_card_->layer()->SetOpacity(0.f);
+      if (spaces_view_ && spaces_view_->layer()) {
+        spaces_view_->layer()->GetAnimator()->AbortAllAnimations();
+        spaces_view_->layer()->SetTransform(
+            MakeCenteredScale(spaces_view_->size(), 0.985f));
+        ui::ScopedLayerAnimationSettings inner_anim(
+            spaces_view_->layer()->GetAnimator());
+        inner_anim.SetTransitionDuration(base::Milliseconds(180));
+        inner_anim.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
+        spaces_view_->layer()->SetTransform(gfx::Transform());
+      }
+      ui::ScopedLayerAnimationSettings anim(
+          spaces_card_->layer()->GetAnimator());
+      anim.SetTransitionDuration(base::Milliseconds(180));
+      anim.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
+      spaces_card_->layer()->SetOpacity(1.f);
+    } else {
+      spaces_card_->layer()->SetOpacity(1.f);
+      if (spaces_view_ && spaces_view_->layer()) {
+        spaces_view_->layer()->GetAnimator()->AbortAllAnimations();
+        spaces_view_->layer()->SetTransform(gfx::Transform());
+      }
+    }
+  }
+  if (spaces_header_ && spaces_header_->layer()) {
+    spaces_header_->layer()->GetAnimator()->AbortAllAnimations();
+    if (!was_open) {
+      spaces_header_->layer()->SetOpacity(0.f);
+      ui::ScopedLayerAnimationSettings anim(
+          spaces_header_->layer()->GetAnimator());
+      anim.SetTransitionDuration(base::Milliseconds(180));
+      anim.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
+      spaces_header_->layer()->SetOpacity(1.f);
+    } else {
+      spaces_header_->layer()->SetOpacity(1.f);
+    }
   }
   FocusSpacesWebContents();
   NotifyOverviewShown();
@@ -1832,7 +2598,8 @@ void SpaceOverlayView::NotifyOverviewShown() {
     return;
   }
   if (content::WebUI* web_ui = spaces_contents_->GetWebUI()) {
-    web_ui->CallJavascriptFunctionUnsafe("window.onSpacesOverviewShown");
+    web_ui->CallJavascriptFunctionUnsafe("window.onSpacesOverviewShown",
+                                         base::Value(space_id_));
   }
 }
 
@@ -1853,15 +2620,31 @@ void SpaceOverlayView::HideSpacesManager(bool animate) {
   const bool was_open = show_spaces_manager_;
   show_spaces_manager_ = false;
   const uint64_t gen = ++spaces_anim_gen_;
-  if (spaces_view_) {
-    if (animate && was_open && spaces_view_->layer() &&
-        spaces_view_->GetVisible()) {
+  NotifySpacesOverviewModeChanged(ResolveBrowser(), false);
+  if (spaces_card_) {
+    if (animate && was_open && spaces_card_->layer() &&
+        spaces_card_->GetVisible()) {
+      if (spaces_view_ && spaces_view_->layer()) {
+        ui::ScopedLayerAnimationSettings inner_anim(
+            spaces_view_->layer()->GetAnimator());
+        inner_anim.SetTransitionDuration(base::Milliseconds(140));
+        inner_anim.SetTweenType(gfx::Tween::EASE_OUT);
+        spaces_view_->layer()->SetTransform(
+            MakeCenteredScale(spaces_view_->size(), 0.985f));
+      }
+      if (spaces_header_ && spaces_header_->layer()) {
+        ui::ScopedLayerAnimationSettings hdr_anim(
+            spaces_header_->layer()->GetAnimator());
+        hdr_anim.SetTransitionDuration(base::Milliseconds(120));
+        hdr_anim.SetTweenType(gfx::Tween::EASE_OUT);
+        spaces_header_->layer()->SetOpacity(0.f);
+      }
       {
         ui::ScopedLayerAnimationSettings anim(
-            spaces_view_->layer()->GetAnimator());
-        anim.SetTransitionDuration(base::Milliseconds(110));
+            spaces_card_->layer()->GetAnimator());
+        anim.SetTransitionDuration(base::Milliseconds(140));
         anim.SetTweenType(gfx::Tween::EASE_OUT);
-        spaces_view_->layer()->SetOpacity(0.f);
+        spaces_card_->layer()->SetOpacity(0.f);
       }
       base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE,
@@ -1871,23 +2654,43 @@ void SpaceOverlayView::HideSpacesManager(bool animate) {
                     self->show_spaces_manager_) {
                   return;
                 }
-                if (self->spaces_view_) {
-                  self->spaces_view_->SetVisible(false);
+                if (self->spaces_view_ && self->spaces_view_->layer()) {
+                  self->spaces_view_->layer()->SetTransform(gfx::Transform());
+                }
+                if (self->spaces_card_) {
+                  self->spaces_card_->SetVisible(false);
+                }
+                if (self->spaces_header_) {
+                  self->spaces_header_->SetVisible(false);
                 }
               },
               weak_factory_.GetWeakPtr(), gen),
-          base::Milliseconds(115));
+          base::Milliseconds(150));
     } else {
-      if (spaces_view_->layer()) {
-        spaces_view_->layer()->GetAnimator()->AbortAllAnimations();
-        spaces_view_->layer()->SetOpacity(0.f);
+      if (spaces_card_->layer()) {
+        spaces_card_->layer()->GetAnimator()->AbortAllAnimations();
+        spaces_card_->layer()->SetOpacity(0.f);
       }
-      spaces_view_->SetVisible(false);
+      if (spaces_view_ && spaces_view_->layer()) {
+        spaces_view_->layer()->GetAnimator()->AbortAllAnimations();
+        spaces_view_->layer()->SetTransform(gfx::Transform());
+      }
+      spaces_card_->SetVisible(false);
+      if (spaces_header_) {
+        if (spaces_header_->layer()) {
+          spaces_header_->layer()->GetAnimator()->AbortAllAnimations();
+          spaces_header_->layer()->SetOpacity(0.f);
+        }
+        spaces_header_->SetVisible(false);
+      }
     }
+  } else if (spaces_header_) {
+    spaces_header_->SetVisible(false);
   }
   if (!was_open) {
     return;
   }
+  SyncFullWindowLayers();
   if (animate) {
     if (Space* space = SpaceService::GetInstance()->FindSpace(space_id_)) {
       if (content::WebContents* contents = space->ActiveWebContents()) {
@@ -1957,6 +2760,7 @@ void SpaceOverlayView::ViewHierarchyChanged(
 void SpaceOverlayView::OnViewBoundsChanged(views::View* observed_view) {
   if (observed_view == parent()) {
     SyncBoundsToParent();
+    SyncFullWindowLayers();
   } else if (observed_view == window_host_) {
     SyncFullWindowLayers();
   }
@@ -1966,6 +2770,10 @@ void SpaceOverlayView::OnViewIsDeleting(views::View* observed_view) {
   if (observed_view == parent()) {
     parent_observation_.Reset();
   } else if (observed_view == window_host_) {
+    if (observed_tab_strip_model_) {
+      observed_tab_strip_model_->RemoveObserver(this);
+      observed_tab_strip_model_ = nullptr;
+    }
     if (locked_window_) {
       SetAgentKeyboardLockForWindow(locked_window_, false, {});
       locked_window_ = gfx::NativeWindow();
@@ -1974,7 +2782,109 @@ void SpaceOverlayView::OnViewIsDeleting(views::View* observed_view) {
     window_host_ = nullptr;
     agent_stage_ = nullptr;
     spaces_view_ = nullptr;
+    spaces_card_ = nullptr;
+    spaces_header_ = nullptr;
+    global_agent_button_ = nullptr;
     global_spaces_button_ = nullptr;
+    global_agent_panel_ = nullptr;
+  }
+}
+
+void SpaceOverlayView::OnTabStripModelChanged(
+    TabStripModel* /*tab_strip_model*/,
+    const TabStripModelChange& change,
+    const TabStripSelectionChange& selection) {
+  if (show_spaces_manager_ &&
+      change.type() == TabStripModelChange::kSelectionOnly &&
+      selection.active_tab_changed() && selection.new_contents != nullptr) {
+    HideSpacesManager(/*animate=*/true);
+  }
+}
+
+int SpaceOverlayView::GetDockedAgentPanelWidth(int available_window_width) const {
+  const double t = agent_panel_anim_.GetCurrentValue();
+  if ((!show_global_agent_panel_ && t <= 0.001) ||
+      available_window_width < GlobalAgentPanelView::kMinWindowWidthForDock) {
+    return 0;
+  }
+  const int max_allowed = std::max(
+      GlobalAgentPanelView::kMinWidth,
+      std::min(GlobalAgentPanelView::kMaxWidth, available_window_width - 520));
+  const int target_w = std::clamp(
+      global_agent_panel_width_, GlobalAgentPanelView::kMinWidth, max_allowed);
+  return static_cast<int>(std::lround(target_w * t));
+}
+
+void SpaceOverlayView::AnimationProgressed(const gfx::Animation* animation) {
+  if (animation != &agent_panel_anim_) {
+    return;
+  }
+  InvalidateBrowserLayout(ResolveBrowser());
+  if (window_host_) {
+    window_host_->InvalidateLayout();
+  }
+  SyncFullWindowLayers();
+}
+
+void SpaceOverlayView::AnimationEnded(const gfx::Animation* animation) {
+  if (animation != &agent_panel_anim_) {
+    return;
+  }
+  InvalidateBrowserLayout(ResolveBrowser());
+  if (window_host_) {
+    window_host_->InvalidateLayout();
+  }
+  SyncFullWindowLayers();
+  if (!show_global_agent_panel_ && agent_panel_anim_.GetCurrentValue() <= 0.001 &&
+      global_agent_panel_) {
+    global_agent_panel_->SetVisible(false);
+  }
+}
+
+void SpaceOverlayView::ShowGlobalAgentPanel() {
+  EnsureAgentStageAttached();
+  if (!global_agent_panel_) {
+    return;
+  }
+  global_agent_panel_->EnsureBodyAttached();
+  if (!show_global_agent_panel_) {
+    show_global_agent_panel_ = true;
+    agent_panel_anim_.Show();
+    InvalidateBrowserLayout(ResolveBrowser());
+    if (window_host_) {
+      window_host_->InvalidateLayout();
+    }
+    SyncFullWindowLayers();
+  }
+  if (global_agent_button_) {
+    global_agent_button_->SchedulePaint();
+  }
+  global_agent_panel_->FocusBody();
+  SyncKeyboardLock();
+}
+
+void SpaceOverlayView::HideGlobalAgentPanel() {
+  if (!show_global_agent_panel_) {
+    return;
+  }
+  show_global_agent_panel_ = false;
+  agent_panel_anim_.Hide();
+  InvalidateBrowserLayout(ResolveBrowser());
+  if (window_host_) {
+    window_host_->InvalidateLayout();
+  }
+  if (global_agent_button_) {
+    global_agent_button_->SchedulePaint();
+  }
+  SyncFullWindowLayers();
+  SyncKeyboardLock();
+}
+
+void SpaceOverlayView::ToggleGlobalAgentPanel() {
+  if (show_global_agent_panel_) {
+    HideGlobalAgentPanel();
+  } else {
+    ShowGlobalAgentPanel();
   }
 }
 
@@ -1989,32 +2899,188 @@ void SpaceOverlayView::SyncFullWindowLayers() {
   if (!window_host_) {
     return;
   }
+  BrowserWindowInterface* browser = ResolveBrowser();
   const gfx::Rect full = window_host_->GetLocalBounds();
+  const int docked_w = GetDockedAgentPanelWidth(full.width());
+  if (docked_w != last_notified_docked_w_) {
+    last_notified_docked_w_ = docked_w;
+    NotifyDockedAgentPanelWidthChanged(browser, docked_w);
+  }
+  const int top_y =
+      std::clamp(GetGlobalAgentPanelTopOffset(browser), 36, 54);
+  const int stage_w = std::max(0, full.right() - docked_w - full.x());
+  const gfx::Rect lower_left_card(full.x(), full.y() + top_y, stage_w,
+                                  std::max(0, full.height() - top_y));
+  const gfx::Rect agent_stage_bounds(full.x(), full.y(), stage_w,
+                                     full.height());
+
+  const auto pre_spaces_idx =
+      (spaces_card_ && spaces_card_->parent() == window_host_)
+          ? window_host_->GetIndexOf(spaces_card_)
+          : std::nullopt;
+  const auto pre_panel_idx =
+      (global_agent_panel_ && global_agent_panel_->parent() == window_host_)
+          ? window_host_->GetIndexOf(global_agent_panel_)
+          : std::nullopt;
+
   if (agent_stage_ && agent_stage_->parent() == window_host_) {
+    agent_stage_->SetVisible(!show_spaces_manager_);
     window_host_->ReorderChildView(agent_stage_,
                                    window_host_->children().size());
-    agent_stage_->SetBoundsRect(full);
+    agent_stage_->SetBoundsRect(agent_stage_bounds);
   }
-  if (spaces_view_ && spaces_view_->parent() == window_host_) {
-    window_host_->ReorderChildView(spaces_view_,
+  if (spaces_card_ && spaces_card_->parent() == window_host_) {
+    window_host_->ReorderChildView(spaces_card_,
                                    window_host_->children().size());
-    spaces_view_->SetBoundsRect(full);
+    spaces_card_->SetDockedRightWidth(docked_w);
+    spaces_card_->SetBoundsRect(lower_left_card);
   }
-  // Single global top-right Spaces/Task-count button sits ALWAYS on top of
-  // both |agent_stage_| and |spaces_view_|, aligned with macOS traffic lights
-  // (centerY = 21px, right = 10px) — zero duplicate button, zero overlap!
+  if (spaces_header_ && spaces_header_->parent() == window_host_) {
+    window_host_->ReorderChildView(spaces_header_,
+                                   window_host_->children().size());
+    const gfx::Size pref = spaces_header_->GetPreferredSize();
+    const int left_guard = 124;
+    const int right_guard = std::max(left_guard, full.right() - 96);
+    const int max_w = std::max(0, right_guard - left_guard);
+    const int hdr_w = std::min(pref.width(), max_w);
+    const int hdr_h = std::min(pref.height(), top_y);
+    const int ideal_x = (full.width() - hdr_w) / 2;
+    const int hdr_x =
+        std::clamp(ideal_x, left_guard, std::max(left_guard, right_guard - hdr_w));
+    const int hdr_y = std::max(0, (top_y - hdr_h) / 2);
+    spaces_header_->SetBounds(hdr_x, hdr_y, hdr_w, hdr_h);
+  }
+  if (global_agent_panel_ &&
+      global_agent_panel_->parent() == window_host_) {
+    window_host_->ReorderChildView(global_agent_panel_,
+                                   window_host_->children().size());
+    const double anim_t = agent_panel_anim_.GetCurrentValue();
+    const bool panel_visible = show_global_agent_panel_ || anim_t > 0.001;
+    if (panel_visible) {
+      const bool is_overlay =
+          full.width() < GlobalAgentPanelView::kMinWindowWidthForDock;
+      const int target_w =
+          is_overlay
+              ? std::clamp(
+                    global_agent_panel_width_, GlobalAgentPanelView::kMinWidth,
+                    std::max(GlobalAgentPanelView::kMinWidth,
+                             std::min(GlobalAgentPanelView::kMaxWidth,
+                                      full.width() - 48)))
+              : std::clamp(
+                    global_agent_panel_width_, GlobalAgentPanelView::kMinWidth,
+                    std::max(GlobalAgentPanelView::kMinWidth,
+                             std::min(GlobalAgentPanelView::kMaxWidth,
+                                      full.width() - 520)));
+      const int visible_w =
+          is_overlay ? static_cast<int>(std::lround(target_w * anim_t))
+                     : docked_w;
+      global_agent_panel_->SetOverlayMode(is_overlay);
+      global_agent_panel_->SetBounds(
+          full.right() - visible_w, full.y() + top_y, target_w,
+          std::max(0, full.height() - top_y));
+      if (global_agent_panel_->layer()) {
+        global_agent_panel_->layer()->SetOpacity(static_cast<float>(
+            is_overlay ? anim_t : std::clamp(0.35 + 0.65 * anim_t, 0.0, 1.0)));
+      }
+      global_agent_panel_->SetVisible(true);
+    } else {
+      global_agent_panel_->SetVisible(false);
+    }
+  }
+  // Global top-right [AI] [Spaces] pair sits ALWAYS at the window's top-right
+  // corner above Band 1 (aligned with macOS traffic lights, centerY = 21px).
+  constexpr int kBtnSize = 32;
+  constexpr int kRightMargin = 8;
+  constexpr int kBtnGap = 6;
+  if (global_agent_button_ &&
+      global_agent_button_->parent() == window_host_) {
+    window_host_->ReorderChildView(global_agent_button_,
+                                   window_host_->children().size());
+    global_agent_button_->SetBounds(
+        std::max(0, full.right() - kBtnSize * 2 - kBtnGap - kRightMargin), 5,
+        kBtnSize, kBtnSize);
+  }
   if (global_spaces_button_ &&
       global_spaces_button_->parent() == window_host_) {
     window_host_->ReorderChildView(global_spaces_button_,
                                    window_host_->children().size());
-    constexpr int kBtnSize = 32;
-    global_spaces_button_->SetBounds(std::max(0, full.right() - kBtnSize - 8),
-                                     5, kBtnSize, kBtnSize);
+    global_spaces_button_->SetBounds(
+        std::max(0, full.right() - kBtnSize - kRightMargin), 5, kBtnSize,
+        kBtnSize);
   }
+  const auto post_spaces_idx =
+      (spaces_card_ && spaces_card_->parent() == window_host_)
+          ? window_host_->GetIndexOf(spaces_card_)
+          : std::nullopt;
+  const auto post_panel_idx =
+      (global_agent_panel_ && global_agent_panel_->parent() == window_host_)
+          ? window_host_->GetIndexOf(global_agent_panel_)
+          : std::nullopt;
+  const bool z_changed =
+      (pre_spaces_idx != post_spaces_idx) || (pre_panel_idx != post_panel_idx);
+  if (z_changed) {
+    if (views::Widget* widget = window_host_->GetWidget()) {
+      widget->ReorderNativeViews();
+    }
+  }
+}
+
+int GetGlobalAgentPanelDockedWidth(BrowserWindowInterface* browser,
+                                   int available_window_width) {
+  if (!browser) {
+    return 0;
+  }
+  SpaceOverlayView* overlay =
+      SpaceService::GetInstance()->FindOverlayForBrowser(browser);
+  return overlay ? overlay->GetDockedAgentPanelWidth(available_window_width)
+                 : 0;
+}
+
+void ToggleGlobalAgentPanel(BrowserWindowInterface* browser) {
+  if (!browser) {
+    return;
+  }
+  if (SpaceOverlayView* overlay =
+          SpaceService::GetInstance()->FindOverlayForBrowser(browser)) {
+    overlay->ToggleGlobalAgentPanel();
+  }
+}
+
+void ShowGlobalAgentPanel(BrowserWindowInterface* browser) {
+  if (!browser) {
+    return;
+  }
+  if (SpaceOverlayView* overlay =
+          SpaceService::GetInstance()->FindOverlayForBrowser(browser)) {
+    overlay->ShowGlobalAgentPanel();
+  }
+}
+
+bool IsGlobalAgentPanelOpen(BrowserWindowInterface* browser) {
+  if (!browser) {
+    return false;
+  }
+  SpaceOverlayView* overlay =
+      SpaceService::GetInstance()->FindOverlayForBrowser(browser);
+  return overlay && overlay->IsGlobalAgentPanelOpen();
 }
 
 std::optional<bool> SpaceOverlayView::HeaderDragAtScreenPoint(
     const gfx::Point& screen_point) const {
+  if (global_agent_panel_ && global_agent_panel_->GetVisible()) {
+    gfx::Point in_panel = screen_point;
+    views::View::ConvertPointFromScreen(global_agent_panel_, &in_panel);
+    if (global_agent_panel_->HitTestPoint(in_panel)) {
+      return false;
+    }
+  }
+  if (global_agent_button_ && global_agent_button_->GetVisible()) {
+    gfx::Point in_button = screen_point;
+    views::View::ConvertPointFromScreen(global_agent_button_, &in_button);
+    if (global_agent_button_->HitTestPoint(in_button)) {
+      return false;
+    }
+  }
   if (global_spaces_button_ && global_spaces_button_->GetVisible()) {
     gfx::Point in_button = screen_point;
     views::View::ConvertPointFromScreen(global_spaces_button_, &in_button);
@@ -2022,28 +3088,10 @@ std::optional<bool> SpaceOverlayView::HeaderDragAtScreenPoint(
       return false;
     }
   }
-  if (!show_spaces_manager_ || !header_drag_region_set_ || !spaces_view_) {
-    return std::nullopt;
+  if (spaces_header_ && spaces_header_->HitTestInteractive(screen_point)) {
+    return false;
   }
-  gfx::Point local = screen_point;
-  views::View::ConvertPointFromScreen(spaces_view_, &local);
-  // 只接管顶栏这一条。网格、账号菜单、底部提示保持可点。
-  constexpr int kHeaderBand = 48;
-  if (!spaces_view_->GetLocalBounds().Contains(local) || local.y() < 0 ||
-      local.y() >= kHeaderBand) {
-    return std::nullopt;
-  }
-  // 左侧交通灯沿用系统命中，不改成拖拽。
-  constexpr int kTrafficLightColumn = 78;
-  if (local.x() < kTrafficLightColumn) {
-    return std::nullopt;
-  }
-  return header_drag_region_.contains(local.x(), local.y());
-}
-
-void SpaceOverlayView::SetHeaderDragRegion(SkRegion region) {
-  header_drag_region_ = std::move(region);
-  header_drag_region_set_ = true;
+  return std::nullopt;
 }
 
 std::optional<bool> SpacesHeaderDragDecision(BrowserWindowInterface* browser,
@@ -2085,7 +3133,20 @@ void SpaceOverlayView::SyncKeyboardLock() {
     SetAgentKeyboardLockForWindow(
         win, true,
         base::BindRepeating(&SpaceOverlayView::TriggerLockNudge,
-                            weak_factory_.GetWeakPtr()));
+                            weak_factory_.GetWeakPtr()),
+        base::BindRepeating(
+            [](base::WeakPtr<SpaceOverlayView> self) -> bool {
+              if (!self) {
+                return false;
+              }
+              if (self->global_agent_panel_ &&
+                  self->global_agent_panel_->GetVisible() &&
+                  self->global_agent_panel_->ContainsFocus()) {
+                return true;
+              }
+              return false;
+            },
+            weak_factory_.GetWeakPtr()));
   }
 }
 

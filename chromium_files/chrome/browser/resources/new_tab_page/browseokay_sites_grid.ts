@@ -375,7 +375,7 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     const folderGapY = Math.round(Math.min(36 * scale, Math.max(16, m.gapY * 0.44)));
     const maxInnerW = Math.min(
         m.gridW,
-        Math.max(tileW, Math.floor((window.innerWidth || this.viewportW_) * 0.86) - 104));
+        Math.max(tileW, Math.floor((window.innerWidth || this.viewportW_) * 0.86) - 160));
     const maxCols = Math.max(
         1, Math.min(6, Math.floor((maxInnerW + folderGapX) / (tileW + folderGapX))));
     const cols = Math.max(1, Math.min(maxCols, childCount || 1));
@@ -389,9 +389,10 @@ export class BrowseokaySitesGridElement extends CrLitElement {
     const safePage = Math.min(this.folderPage_, totalPages - 1);
     const gridW = cols * tileW + Math.max(0, cols - 1) * folderGapX;
     const fullGridH = rows * tileH + Math.max(0, rows - 1) * folderGapY;
+    const hasArrows = this.config.showPageArrows && totalPages > 1;
     const dialogW = Math.min(
-        Math.floor((window.innerWidth || this.viewportW_) * 0.90),
-        gridW + (totalPages > 1 ? 104 : 64));
+        Math.floor((window.innerWidth || this.viewportW_) * 0.92),
+        gridW + (hasArrows ? 160 : 72));
     return {
       cols,
       rows,

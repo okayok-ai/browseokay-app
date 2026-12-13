@@ -150,7 +150,7 @@
   display: flex;
   flex: 0 0 100%;
   justify-content: center;
-  padding: 0 clamp(60px, 5cqw, 88px);
+  padding: 0 clamp(72px, 6cqw, 100px);
   width: 100%;
 }
 
@@ -620,7 +620,7 @@
               0 24px 64px rgba(0, 0, 0, 0.22);
   box-sizing: border-box;
   max-width: 92vw;
-  padding: 24px 16px 18px;
+  padding: 24px 20px 18px;
 }
 
 :host([has-wallpaper]) .bo-folder-dialog {
@@ -645,7 +645,11 @@
 }
 
 .bo-folder-viewport .bo-page-slide {
-  padding: 0 36px;
+  padding: 0 16px;
+}
+
+.bo-folder-stage-row.has-arrows .bo-folder-viewport .bo-page-slide {
+  padding: 0 60px;
 }
 
 .bo-folder-arrow.prev {

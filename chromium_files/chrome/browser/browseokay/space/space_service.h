@@ -217,6 +217,14 @@ class SpaceService {
   // Single-window stage switch: atomically promotes target Space at
   // |from_browser|'s exact window frame and parks |from_browser| resident.
   void SwitchToSpaceFrom(BrowserWindowInterface* from_browser, int target_id);
+  // Single-window in-place Space swap (leaves Spaces Overview open until JS
+  // cross-fade calls hideSpaces so iOS zoom transition melts seamlessly).
+  void SwitchSpaceInPlace(BrowserWindowInterface* from_browser, int target_id);
+  // Creates a new user Space inside |from_browser|'s single stage window
+  // (cross-profile falls back to CreateUserSpaceFrom).
+  void CreateUserSpaceInPlace(
+      BrowserWindowInterface* from_browser,
+      const std::optional<std::string>& profile_id = std::nullopt);
   // Adopt a plain startup user window into the Space registry on first
   // Spaces UI interaction (never called during headless/agent smokes).
   Space* EnsureBrowserIsSpace(BrowserWindowInterface* browser);
@@ -381,6 +389,15 @@ class SpaceService {
   bool HasVisibleStageSpaceForProfile(
       const std::string& profile_id,
       BrowserWindowInterface* exclude_browser = nullptr) const;
+  BrowserWindowInterface* FindStageBrowserForProfile(
+      const std::string& profile_id) const;
+  bool SwapStageSpace(BrowserWindowInterface* stage_browser,
+                      Space* from_space,
+                      Space* to_space,
+                      bool ensure_ntp_if_empty = true);
+  void SwitchToSpaceInternal(BrowserWindowInterface* from_browser,
+                             int target_id,
+                             bool keep_overview_open);
   // Single source of truth reconciler for staged OS window visibility per
   // profile: ensures at most/least one non-detached open Space is visible on
   // stage and natively hides all others via ui::BaseWindow::Hide().

@@ -4,9 +4,17 @@
 #ifndef CHROME_BROWSER_BROWSEOKAY_UI_SPACE_CHROME_HOOKS_H_
 #define CHROME_BROWSER_BROWSEOKAY_UI_SPACE_CHROME_HOOKS_H_
 
+#include <memory>
 #include <string_view>
 
+#include "ui/gfx/geometry/rect.h"
+
 class BrowserWindowInterface;
+class Profile;
+
+namespace views {
+class View;
+}
 
 namespace browseokay {
 
@@ -24,6 +32,36 @@ using BrowseokayLaunchFn = void (*)(BrowserWindowInterface* browser,
                                     std::string_view tag);
 
 void SetBrowseokayLaunchFn(BrowseokayLaunchFn fn);
+
+using CreateGlobalAgentWebViewFn =
+    std::unique_ptr<views::View> (*)(Profile* profile);
+void SetCreateGlobalAgentWebViewFn(CreateGlobalAgentWebViewFn fn);
+std::unique_ptr<views::View> CreateGlobalAgentWebView(Profile* profile);
+
+using GetGlobalAgentPanelTopOffsetFn = int (*)(BrowserWindowInterface* browser);
+void SetGetGlobalAgentPanelTopOffsetFn(GetGlobalAgentPanelTopOffsetFn fn);
+int GetGlobalAgentPanelTopOffset(BrowserWindowInterface* browser);
+
+using InvalidateBrowserLayoutFn = void (*)(BrowserWindowInterface* browser);
+void SetInvalidateBrowserLayoutFn(InvalidateBrowserLayoutFn fn);
+void InvalidateBrowserLayout(BrowserWindowInterface* browser);
+
+using SetSpacesOverviewModeFn = void (*)(BrowserWindowInterface* browser,
+                                         bool active);
+void SetSetSpacesOverviewModeFn(SetSpacesOverviewModeFn fn);
+void NotifySpacesOverviewModeChanged(BrowserWindowInterface* browser,
+                                     bool active);
+
+using GetStageLeftInsetFn = int (*)(BrowserWindowInterface* browser);
+void SetGetStageLeftInsetFn(GetStageLeftInsetFn fn);
+int GetStageLeftInset(BrowserWindowInterface* browser);
+
+using SetDockedAgentPanelWidthFn = void (*)(BrowserWindowInterface* browser,
+                                            int docked_width);
+void SetSetDockedAgentPanelWidthFn(SetDockedAgentPanelWidthFn fn);
+void NotifyDockedAgentPanelWidthChanged(BrowserWindowInterface* browser,
+                                        int docked_width);
+
 // Runs now when a window and the hook exist. Otherwise keeps the tag until
 // the first browser view is ready.
 void NoteBrowseokayLaunch(BrowserWindowInterface* browser,

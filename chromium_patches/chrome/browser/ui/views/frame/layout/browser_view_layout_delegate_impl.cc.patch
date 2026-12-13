@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.cc
+index 6c5e35a1dba88..0af4d67609bdc 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_layout_delegate_impl.cc
+@@ -7,6 +7,7 @@
+ #include "base/callback_list.h"
+ #include "base/feature_list.h"
+ #include "build/build_config.h"
++#include "chrome/browser/browseokay/ui/space_overlay_view.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/animation/browser_animation_controller.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -326,3 +327,9 @@ BrowserViewLayoutDelegateImpl::AddOnGlassModeChangedCallback(
+ int BrowserViewLayoutDelegateImpl::GetRestoredWindowCornerRadius() const {
+   return browser_view_->GetFrameView()->GetRestoredWindowCornerRadius();
+ }
++
++int BrowserViewLayoutDelegateImpl::GetGlobalAgentPanelDockedWidth(
++    int available_window_width) const {
++  return browseokay::GetGlobalAgentPanelDockedWidth(browser_view_->browser(),
++                                                    available_window_width);
++}

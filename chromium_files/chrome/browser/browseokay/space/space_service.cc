@@ -45,15 +45,20 @@
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/unload_controller.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
 #include "components/prefs/pref_service.h"
 #include "components/sessions/core/session_id.h"
+#include "components/tab_groups/tab_group_id.h"
+#include "components/tabs/public/tab_group.h"
 #include "components/viz/common/frame_sinks/copy_output_request.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
@@ -214,6 +219,16 @@ ClosedSpaceSnapshot CaptureUndoSnapshot(const Space& space) {
         }
       }
     }
+  } else if (space.has_parked_tabs()) {
+    snap.active_index = std::max(0, space.parked_active_index());
+    for (const ParkedTab& pt : space.parked_tabs()) {
+      if (pt.contents) {
+        const GURL u = pt.contents->GetVisibleURL();
+        if (u.is_valid()) {
+          snap.urls.push_back(u.spec());
+        }
+      }
+    }
   }
   if (snap.urls.empty()) {
     snap.urls.push_back("about:blank");
@@ -313,13 +328,13 @@ std::vector<int> SpaceService::OrderedVisibleSpaceIds() const {
   std::unordered_set<int> seen;
   for (int id : space_order_) {
     const Space* space = FindSpace(id);
-    if (space && (space->browser() || space->is_pinned()) &&
+    if (space && (space->has_live_tabs() || space->is_pinned()) &&
         seen.insert(id).second) {
       ids.push_back(id);
     }
   }
   for (const auto& [id, space] : spaces_) {
-    if (space && (space->browser() || space->is_pinned()) &&
+    if (space && (space->has_live_tabs() || space->is_pinned()) &&
         seen.insert(id).second) {
       ids.push_back(id);
     }
@@ -338,6 +353,207 @@ void SpaceService::SetStageBoundsForProfile(const std::string& profile_id,
   if (!profile_id.empty() && !bounds.IsEmpty()) {
     active_stage_bounds_by_profile_[profile_id] = bounds;
   }
+}
+
+BrowserWindowInterface* SpaceService::FindStageBrowserForProfile(
+    const std::string& profile_id) const {
+  if (profile_id.empty()) {
+    return nullptr;
+  }
+  if (auto it = active_stage_space_id_by_profile_.find(profile_id);
+      it != active_stage_space_id_by_profile_.end()) {
+    if (const Space* active = FindSpace(it->second);
+        active && active->profile_id() == profile_id &&
+        active->ownership() == "user" && !active->is_detached() &&
+        active->browser() && active->browser()->GetWindow()) {
+      return active->browser();
+    }
+  }
+  for (const auto& [sid, s] : spaces_) {
+    if (s && s->profile_id() == profile_id && s->ownership() == "user" &&
+        !s->is_detached() && s->browser() && s->browser()->GetWindow()) {
+      return s->browser();
+    }
+  }
+  return nullptr;
+}
+
+bool SpaceService::SwapStageSpace(BrowserWindowInterface* stage_browser,
+                                  Space* from_space,
+                                  Space* to_space,
+                                  bool ensure_ntp_if_empty) {
+  if (!stage_browser || !stage_browser->GetTabStripModel() || !to_space ||
+      from_space == to_space) {
+    return false;
+  }
+  TabStripModel* model = stage_browser->GetTabStripModel();
+  if (from_space && !IsSpacesManagerOpen(stage_browser)) {
+    CaptureWindowThumbnail(from_space->id(), stage_browser, base::DoNothing());
+  }
+
+  // 1. Snapshot outgoing Space's live WebContents, pinned states, and TabGroups.
+  std::vector<content::WebContents*> old_wcs;
+  std::vector<bool> old_pinned;
+  std::vector<int> old_group_idx;
+  std::vector<ParkedTabGroup> old_groups;
+  std::unordered_map<tab_groups::TabGroupId, int, tab_groups::TabGroupIdHash>
+      gid_to_idx;
+  const int old_active_index = std::max(0, model->active_index());
+  const int old_count = model->count();
+  old_wcs.reserve(old_count);
+  old_pinned.reserve(old_count);
+  old_group_idx.reserve(old_count);
+  for (int i = 0; i < old_count; ++i) {
+    content::WebContents* wc = model->GetWebContentsAt(i);
+    old_wcs.push_back(wc);
+    old_pinned.push_back(model->IsTabPinned(i));
+    int g_idx = -1;
+    if (std::optional<tab_groups::TabGroupId> gid = model->GetTabGroupForTab(i);
+        gid.has_value()) {
+      auto git = gid_to_idx.find(*gid);
+      if (git != gid_to_idx.end()) {
+        g_idx = git->second;
+      } else if (TabGroupModel* gm = model->group_model()) {
+        if (const TabGroup* tg = gm->GetTabGroup(*gid)) {
+          ParkedTabGroup grp;
+          grp.visual_data = *tg->visual_data();
+          g_idx = static_cast<int>(old_groups.size());
+          old_groups.push_back(std::move(grp));
+          gid_to_idx.emplace(*gid, g_idx);
+        }
+      }
+    }
+    old_group_idx.push_back(g_idx);
+  }
+
+  // 2. Insert incoming Space's tabs AT THE END first so TabStripModel::count()
+  // never drops to 0.
+  int target_active_idx = 0;
+  std::vector<ParkedTabGroup> incoming_groups;
+  std::vector<content::WebContents*> incoming_wcs;
+  std::vector<bool> incoming_pinned;
+  std::vector<int> incoming_group_idx;
+  if (to_space->has_parked_tabs()) {
+    std::vector<ParkedTab> incoming =
+        to_space->TakeParkedTabs(&target_active_idx, &incoming_groups);
+    incoming_wcs.reserve(incoming.size());
+    incoming_pinned.reserve(incoming.size());
+    incoming_group_idx.reserve(incoming.size());
+    for (ParkedTab& pt : incoming) {
+      if (!pt.contents) {
+        continue;
+      }
+      content::WebContents* wc_ptr = pt.contents.get();
+      model->InsertWebContentsAt(model->count(), std::move(pt.contents),
+                                 AddTabTypes::ADD_NONE);
+      incoming_wcs.push_back(wc_ptr);
+      incoming_pinned.push_back(pt.pinned);
+      incoming_group_idx.push_back(pt.group_index);
+    }
+  }
+  if (incoming_wcs.empty() && ensure_ntp_if_empty) {
+    NavigateParams blank(stage_browser, GURL("chrome://newtab/"),
+                         ui::PAGE_TRANSITION_TYPED);
+    blank.disposition = WindowOpenDisposition::kNewBackgroundTab;
+    blank.window_action = NavigateParams::WindowAction::kNoAction;
+    Navigate(&blank);
+    if (blank.navigated_or_inserted_contents) {
+      incoming_wcs.push_back(blank.navigated_or_inserted_contents);
+      incoming_pinned.push_back(false);
+      incoming_group_idx.push_back(-1);
+    }
+  }
+
+  if (incoming_wcs.empty()) {
+    // Rollback: keep current tabs on stage if target could not provide one.
+    return false;
+  }
+
+  const int clamped_act =
+      std::clamp(target_active_idx, 0, static_cast<int>(incoming_wcs.size()) - 1);
+  content::WebContents* target_active_wc = incoming_wcs[clamped_act];
+  if (int act_idx = model->GetIndexOfWebContents(target_active_wc);
+      act_idx != TabStripModel::kNoTab) {
+    model->ActivateTabAt(act_idx);
+  }
+
+  // 3. Detach all outgoing tabs cleanly into |from_space->parked_tabs_|.
+  std::vector<ParkedTab> parked;
+  parked.reserve(old_wcs.size());
+  for (size_t i = 0; i < old_wcs.size(); ++i) {
+    int idx = model->GetIndexOfWebContents(old_wcs[i]);
+    if (idx == TabStripModel::kNoTab || model->count() <= 1) {
+      continue;
+    }
+    std::unique_ptr<content::WebContents> detached_wc =
+        model->DetachWebContentsAtForInsertion(
+            idx, TabRemovedReason::kInsertedIntoOtherTabStrip);
+    if (!detached_wc) {
+      continue;
+    }
+    detached_wc->WasHidden();
+    ParkedTab pt;
+    pt.contents = std::move(detached_wc);
+    pt.pinned = old_pinned[i];
+    pt.group_index = old_group_idx[i];
+    parked.push_back(std::move(pt));
+  }
+  if (from_space) {
+    from_space->SetParkedTabs(std::move(parked), old_active_index,
+                              std::move(old_groups));
+  }
+
+  // 4. Restore pinned state and TabGroups for incoming tabs.
+  for (size_t i = 0; i < incoming_wcs.size(); ++i) {
+    if (!incoming_pinned[i]) {
+      continue;
+    }
+    if (int idx = model->GetIndexOfWebContents(incoming_wcs[i]);
+        idx != TabStripModel::kNoTab) {
+      model->SetTabPinned(idx, true);
+    }
+  }
+  for (size_t g = 0; g < incoming_groups.size(); ++g) {
+    std::vector<int> indices;
+    for (size_t i = 0; i < incoming_wcs.size(); ++i) {
+      if (incoming_group_idx[i] == static_cast<int>(g)) {
+        if (int idx = model->GetIndexOfWebContents(incoming_wcs[i]);
+            idx != TabStripModel::kNoTab) {
+          indices.push_back(idx);
+        }
+      }
+    }
+    if (!indices.empty()) {
+      std::sort(indices.begin(), indices.end());
+      tab_groups::TabGroupId new_gid = model->AddToNewGroup(indices);
+      if (TabGroupModel* gm = model->group_model()) {
+        if (TabGroup* tg = gm->GetTabGroup(new_gid)) {
+          tg->SetVisualData(incoming_groups[g].visual_data);
+        }
+      }
+    }
+  }
+  if (int act_idx = model->GetIndexOfWebContents(target_active_wc);
+      act_idx != TabStripModel::kNoTab && act_idx != model->active_index()) {
+    model->ActivateTabAt(act_idx);
+  }
+
+  // 5. Rebind Space <-> Browser & SpaceOverlayView.
+  if (from_space) {
+    from_space->DetachStageBrowser();
+  }
+  to_space->AttachBrowser(stage_browser);
+  if (SpaceOverlayView* overlay = FindOverlayForBrowser(stage_browser)) {
+    overlay->SetSpaceId(to_space->id());
+    to_space->SetOverlay(overlay);
+  }
+  active_stage_space_id_by_profile_[to_space->profile_id()] = to_space->id();
+  RemoveClosedRecord(*to_space);
+  PersistSpace(*to_space);
+  if (from_space) {
+    RememberClosedSpace(*from_space);
+  }
+  return true;
 }
 
 bool SpaceService::HasVisibleStageSpaceForProfile(
@@ -508,7 +724,7 @@ std::vector<SpaceCardSnapshot> SpaceService::SpaceCardSnapshots() const {
     card.agent_task_state = space->agent_task_state();
     card.pinned = space->is_pinned();
     card.detached = space->is_detached();
-    card.window_open = space->browser() != nullptr;
+    card.window_open = space->has_live_tabs();
     card.profile_id = space->profile_id();
     card.profile_name = space->profile_name();
     if (space->browser() && space->browser()->GetTabStripModel()) {
@@ -527,6 +743,27 @@ std::vector<SpaceCardSnapshot> SpaceService::SpaceCardSnapshots() const {
         }
       }
       if (content::WebContents* active = model->GetActiveWebContents()) {
+        card.active_title = base::UTF16ToUTF8(active->GetTitle());
+        card.active_url = active->GetVisibleURL().spec();
+      }
+    } else if (space->has_parked_tabs()) {
+      const auto& ptabs = space->parked_tabs();
+      card.tab_count = static_cast<int>(ptabs.size());
+      const int active_idx =
+          std::clamp(space->parked_active_index(), 0,
+                     std::max(0, static_cast<int>(ptabs.size()) - 1));
+      for (size_t i = 0; i < ptabs.size(); ++i) {
+        if (content::WebContents* wc = ptabs[i].contents.get()) {
+          SpaceTabSnapshot tab;
+          tab.index = static_cast<int>(i);
+          tab.url = wc->GetVisibleURL().spec();
+          const std::string title = base::UTF16ToUTF8(wc->GetTitle());
+          tab.title = title.empty() ? tab.url : title;
+          tab.active = (static_cast<int>(i) == active_idx);
+          card.tabs.push_back(std::move(tab));
+        }
+      }
+      if (content::WebContents* active = space->ActiveWebContents()) {
         card.active_title = base::UTF16ToUTF8(active->GetTitle());
         card.active_url = active->GetVisibleURL().spec();
       }
@@ -897,10 +1134,21 @@ void SpaceService::PrepareSpaceSwitch(BrowserWindowInterface* from_browser,
 
 void SpaceService::SwitchToSpaceFrom(BrowserWindowInterface* from_browser,
                                      int target_id) {
+  SwitchToSpaceInternal(from_browser, target_id, /*keep_overview_open=*/false);
+}
+
+void SpaceService::SwitchSpaceInPlace(BrowserWindowInterface* from_browser,
+                                      int target_id) {
+  SwitchToSpaceInternal(from_browser, target_id, /*keep_overview_open=*/true);
+}
+
+void SpaceService::SwitchToSpaceInternal(BrowserWindowInterface* from_browser,
+                                         int target_id,
+                                         bool keep_overview_open) {
   EnsureClosedSpacesLoaded();
   Space* target = FindSpace(target_id);
   if (!target) {
-    if (from_browser) {
+    if (from_browser && !keep_overview_open) {
       HideSpacesManager(from_browser);
     }
     return;
@@ -913,16 +1161,16 @@ void SpaceService::SwitchToSpaceFrom(BrowserWindowInterface* from_browser,
     SetStageBoundsForProfile(target_profile_id,
                              from_browser->GetWindow()->GetBounds());
   }
-  if (target->browser() == from_browser) {
-    if (from_browser) {
+  if (target->browser() == from_browser && from_browser != nullptr) {
+    if (!keep_overview_open) {
       HideSpacesManager(from_browser);
-      if (!target->is_detached()) {
-        SyncStageForProfile(target_profile_id, target->id(),
-                            /*activate_active=*/true);
-      } else if (from_browser->GetWindow()) {
-        from_browser->GetWindow()->Show();
-        from_browser->GetWindow()->Activate();
-      }
+    }
+    if (!target->is_detached()) {
+      SyncStageForProfile(target_profile_id, target->id(),
+                          /*activate_active=*/true);
+    } else if (from_browser->GetWindow()) {
+      from_browser->GetWindow()->Show();
+      from_browser->GetWindow()->Activate();
     }
     NotifySpacesChanged();
     return;
@@ -948,10 +1196,43 @@ void SpaceService::SwitchToSpaceFrom(BrowserWindowInterface* from_browser,
     return;
   }
 
+  // Single-window multi-Space: if target is a non-detached user Space with no
+  // dedicated window (parked or closed) and its profile already has a stage
+  // window, swap tabs in-place inside that single OS window.
+  if (target->ownership() == "user" && !target->browser()) {
+    BrowserWindowInterface* stage_browser =
+        (from_browser && from_space && !from_space->is_detached() &&
+         from_space->ownership() == "user" &&
+         ProfileIdForBrowserPtr(from_browser) == target_profile_id)
+            ? from_browser
+            : FindStageBrowserForProfile(target_profile_id);
+    if (stage_browser) {
+      Space* stage_space = FindSpaceByBrowser(stage_browser);
+      if (SwapStageSpace(stage_browser, stage_space, target,
+                         /*ensure_ntp_if_empty=*/true)) {
+        if (from_browser && from_browser != stage_browser) {
+          HideSpacesManager(from_browser, /*animate=*/false);
+        }
+        if (!keep_overview_open) {
+          HideSpacesManager(stage_browser, /*animate=*/false);
+        }
+        SyncStageForProfile(target_profile_id, target->id(),
+                            /*activate_active=*/true);
+        if (!keep_overview_open) {
+          if (content::WebContents* active = target->ActiveWebContents()) {
+            active->Focus();
+          }
+        }
+        NotifySpacesChanged();
+        return;
+      }
+    }
+  }
+
   BrowserWindowInterface* target_browser =
       EnsureSpaceWindow(target, /*activate=*/false);
   if (!target_browser) {
-    if (from_browser) {
+    if (from_browser && !keep_overview_open) {
       HideSpacesManager(from_browser);
     }
     return;
@@ -963,6 +1244,53 @@ void SpaceService::SwitchToSpaceFrom(BrowserWindowInterface* from_browser,
   SyncStageForProfile(target_profile_id, target->id(), /*activate_active=*/true);
   if (content::WebContents* active = target->ActiveWebContents()) {
     active->Focus();
+  }
+  NotifySpacesChanged();
+}
+
+void SpaceService::CreateUserSpaceInPlace(
+    BrowserWindowInterface* from_browser,
+    const std::optional<std::string>& profile_id) {
+  if (!from_browser) {
+    CreateUserSpaceFrom(from_browser, profile_id);
+    return;
+  }
+  Space* from_space = EnsureBrowserIsSpace(from_browser);
+  const std::string from_pid = ProfileIdForBrowserPtr(from_browser);
+  const std::string target_pid =
+      (profile_id.has_value() && !profile_id->empty()) ? *profile_id : from_pid;
+  if (target_pid != from_pid || !from_space || from_space->is_detached() ||
+      from_space->ownership() != "user") {
+    CreateUserSpaceFrom(from_browser, profile_id);
+    return;
+  }
+  Profile* profile = from_browser->GetProfile();
+  if (!profile) {
+    CreateUserSpaceFrom(from_browser, profile_id);
+    return;
+  }
+  std::string name = "Space";
+  if (IsNameInUse(name, std::nullopt)) {
+    for (int n = 2; n < 10000; ++n) {
+      name = "Space " + base::NumberToString(n);
+      if (!IsNameInUse(name, std::nullopt)) {
+        break;
+      }
+    }
+  }
+  const std::string profile_basename =
+      profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
+  const int id = next_id_++;
+  Space* created =
+      RegisterSpace(id, std::move(name), /*created_by=*/"user",
+                    /*ownership=*/"user", profile_basename,
+                    ProfileDisplayName(profile), nullptr);
+  if (!created || !SwapStageSpace(from_browser, from_space, created,
+                                    /*ensure_ntp_if_empty=*/true)) {
+    spaces_.erase(id);
+    EraseSpaceFromOrder(id);
+    CreateUserSpaceFrom(from_browser, profile_id);
+    return;
   }
   NotifySpacesChanged();
 }
@@ -1338,6 +1666,41 @@ void SpaceService::DuplicateSpace(BrowserWindowInterface* host_browser,
                 }
               }
             }
+            const std::string profile_basename =
+                profile->GetOriginalProfile()
+                    ->GetPath()
+                    .BaseName()
+                    .AsUTF8Unsafe();
+            if (self->FindStageBrowserForProfile(profile_basename)) {
+              const int id = self->next_id_++;
+              Space* created = self->RegisterSpace(
+                  id, std::move(name), /*created_by=*/"user",
+                  /*ownership=*/"user", profile_basename,
+                  ProfileDisplayName(profile), nullptr);
+              if (created) {
+                std::vector<ParkedTab> parked;
+                for (const GURL& u : tab_urls) {
+                  content::WebContents::CreateParams wcp(profile);
+                  std::unique_ptr<content::WebContents> wc =
+                      content::WebContents::Create(wcp);
+                  if (wc) {
+                    wc->GetController().LoadURL(
+                        u, content::Referrer(),
+                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+                    wc->WasHidden();
+                    ParkedTab pt;
+                    pt.contents = std::move(wc);
+                    parked.push_back(std::move(pt));
+                  }
+                }
+                created->SetParkedTabs(std::move(parked), 0, {});
+                if (!inherited_thumb.empty()) {
+                  created->SetCachedThumbnail(inherited_thumb);
+                }
+                self->NotifySpacesChanged();
+              }
+              return;
+            }
             BrowserWindowCreateParams create_params(profile,
                                                     /*from_user_gesture=*/true);
             create_params.should_trigger_session_restore = false;
@@ -1361,7 +1724,7 @@ void SpaceService::DuplicateSpace(BrowserWindowInterface* host_browser,
                                     : WindowOpenDisposition::kNewBackgroundTab;
               Navigate(&nav);
             }
-            const std::string profile_basename =
+            const std::string dup_pid =
                 profile->GetOriginalProfile()
                     ->GetPath()
                     .BaseName()
@@ -1369,9 +1732,9 @@ void SpaceService::DuplicateSpace(BrowserWindowInterface* host_browser,
             const int id = self->next_id_++;
             Space* created = self->RegisterSpace(
                 id, std::move(name), /*created_by=*/"user",
-                /*ownership=*/"user", profile_basename,
+                /*ownership=*/"user", dup_pid,
                 ProfileDisplayName(profile), browser);
-            self->SyncStageForProfile(profile_basename, /*preferred_space_id=*/0,
+            self->SyncStageForProfile(dup_pid, /*preferred_space_id=*/0,
                                       /*activate_active=*/false);
             if (created && !inherited_thumb.empty()) {
               created->SetCachedThumbnail(inherited_thumb);
@@ -1393,6 +1756,8 @@ void SpaceService::FinishCreateUserSpaceFrom(
     }
     return;
   }
+  const std::string profile_basename =
+      profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
   std::string name = "Space";
   if (IsNameInUse(name, std::nullopt)) {
     for (int n = 2; n < 10000; ++n) {
@@ -1401,6 +1766,27 @@ void SpaceService::FinishCreateUserSpaceFrom(
         break;
       }
     }
+  }
+  if (BrowserWindowInterface* stage_browser =
+          FindStageBrowserForProfile(profile_basename)) {
+    Space* stage_space = FindSpaceByBrowser(stage_browser);
+    const int id = next_id_++;
+    Space* created =
+        RegisterSpace(id, std::move(name), /*created_by=*/"user",
+                      /*ownership=*/"user", profile_basename,
+                      ProfileDisplayName(profile), nullptr);
+    if (created && SwapStageSpace(stage_browser, stage_space, created,
+                                  /*ensure_ntp_if_empty=*/true)) {
+      if (from_browser && from_browser != stage_browser) {
+        HideSpacesManager(from_browser, /*animate=*/false);
+      }
+      HideSpacesManager(stage_browser, /*animate=*/false);
+      SyncStageForProfile(profile_basename, id, /*activate_active=*/true);
+      NotifySpacesChanged();
+      return;
+    }
+    spaces_.erase(id);
+    EraseSpaceFromOrder(id);
   }
   BrowserWindowCreateParams create_params(profile, /*from_user_gesture=*/true);
   create_params.should_trigger_session_restore = false;
@@ -1424,8 +1810,6 @@ void SpaceService::FinishCreateUserSpaceFrom(
     blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
-  const std::string profile_basename =
-      profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
   const int id = next_id_++;
   RegisterSpace(id, std::move(name), /*created_by=*/"user",
                 /*ownership=*/"user", profile_basename,
@@ -1823,6 +2207,7 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
     return;
   }
   const std::string closed_profile_id = space->profile_id();
+  const bool was_detached = space->is_detached();
   auto active_it = active_stage_space_id_by_profile_.find(closed_profile_id);
   if (active_it != active_stage_space_id_by_profile_.end() &&
       active_it->second == id) {
@@ -1840,6 +2225,20 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
     temporary_control_leases_.erase(id);
     spaces_.erase(id);
     EraseSpaceFromOrder(id);
+  }
+  const bool shutting_down =
+      browser_shutdown::HasShutdownStarted() ||
+      browser_shutdown::IsTryingToQuit() ||
+      (g_browser_process && g_browser_process->IsShuttingDown());
+  // Ensure parked WebContents never outlive their Profile/stage window teardown.
+  if (shutting_down ||
+      (!was_detached && !FindStageBrowserForProfile(closed_profile_id))) {
+    for (const auto& [sid, s] : spaces_) {
+      if (s && s->profile_id() == closed_profile_id && s->has_parked_tabs()) {
+        RememberClosedSpace(*s);
+        s->ClearParkedTabs();
+      }
+    }
   }
   SyncStageForProfile(closed_profile_id, /*preferred_space_id=*/0,
                       /*activate_active=*/true);
@@ -2330,6 +2729,24 @@ BrowserWindowInterface* SpaceService::CreateUserSpace(
       break;
     }
   }
+  const std::string profile_basename =
+      profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
+  if (BrowserWindowInterface* stage_browser =
+          FindStageBrowserForProfile(profile_basename)) {
+    Space* stage_space = FindSpaceByBrowser(stage_browser);
+    const int id = next_id_++;
+    Space* created =
+        RegisterSpace(id, name, /*created_by=*/"user", /*ownership=*/"user",
+                      profile_basename, ProfileDisplayName(profile), nullptr);
+    if (created && SwapStageSpace(stage_browser, stage_space, created,
+                                  /*ensure_ntp_if_empty=*/true)) {
+      SyncStageForProfile(profile_basename, id, /*activate_active=*/true);
+      NotifySpacesChanged();
+      return stage_browser;
+    }
+    spaces_.erase(id);
+    EraseSpaceFromOrder(id);
+  }
   BrowserWindowCreateParams create_params(profile, /*from_user_gesture=*/true);
   create_params.should_trigger_session_restore = false;
   create_params.omit_from_session_restore = false;
@@ -2345,8 +2762,6 @@ BrowserWindowInterface* SpaceService::CreateUserSpace(
     blank.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&blank);
   }
-  const std::string profile_basename =
-      profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
   const int id = next_id_++;
   RegisterSpace(id, name, /*created_by=*/"user", /*ownership=*/"user",
                 profile_basename, ProfileDisplayName(profile), browser);
@@ -3152,6 +3567,31 @@ base::Value SpaceService::DeleteSpaces(const base::DictValue& options) {
     space->SetPendingRemoval();
     space->SetCloseConfirmed();
     if (space->browser()) {
+      if (!space->is_detached() && space->ownership() == "user") {
+        Space* fallback_parked = nullptr;
+        for (const auto& [sid, s] : spaces_) {
+          if (s && sid != id && s->profile_id() == space->profile_id() &&
+              s->ownership() == "user" && !s->is_detached() &&
+              !s->browser() && s->has_parked_tabs()) {
+            fallback_parked = s.get();
+            break;
+          }
+        }
+        if (fallback_parked &&
+            SwapStageSpace(space->browser(), space, fallback_parked,
+                           /*ensure_ntp_if_empty=*/true)) {
+          space->ClearParkedTabs();
+          DeletePrivateDownloadDirectory(*space);
+          RemoveClosedRecord(*space);
+          temporary_control_leases_.erase(id);
+          spaces_.erase(id);
+          EraseSpaceFromOrder(id);
+          SyncStageForProfile(fallback_parked->profile_id(),
+                              fallback_parked->id(), /*activate_active=*/false);
+          deleted.Append(id);
+          continue;
+        }
+      }
       if (UnloadController* unload = UnloadController::From(space->browser())) {
         unload->set_force_skip_warning_user_on_close(true);
       }
@@ -3159,6 +3599,7 @@ base::Value SpaceService::DeleteSpaces(const base::DictValue& options) {
         window->Close();
       }
     } else {
+      space->ClearParkedTabs();
       DeletePrivateDownloadDirectory(*space);
       RemoveClosedRecord(*space);
       temporary_control_leases_.erase(id);
@@ -3371,7 +3812,7 @@ void SpaceService::CloseSpaces(bool task_only,
                 : std::nullopt;
   std::vector<int> ids;
   for (const auto& [id, space] : spaces_) {
-    if (!space || space->is_pinned() || !space->browser()) {
+    if (!space || space->is_pinned() || !space->has_live_tabs()) {
       continue;
     }
     if (scope_profile.has_value() && space->profile_id() != *scope_profile) {
@@ -3385,7 +3826,8 @@ void SpaceService::CloseSpaces(bool task_only,
     if (!task_only && keep_open && space->browser() == keep_open) {
       continue;
     }
-    if (!task_only && !keep_open && space->browser()->GetWindow() &&
+    if (!task_only && !keep_open && space->browser() &&
+        space->browser()->GetWindow() &&
         space->browser()->GetWindow()->IsActive()) {
       continue;
     }
@@ -3400,23 +3842,37 @@ void SpaceService::CloseSpaces(bool task_only,
     }
     ++undo_token_;
   }
+  bool removed_parked = false;
   for (int id : ids) {
     Space* space = FindSpace(id);
-    if (!space || space->is_pinned() || !space->browser()) {
+    if (!space || space->is_pinned() || !space->has_live_tabs()) {
       continue;
     }
     if (task_only && IsRunningTask(*space)) {
       space->SetTaskStatus(TaskStatus::kFailed);
     }
-    // 批量清理是用户已经确认的关闭，不再被 beforeunload 对话框拦住。
-    if (UnloadController* unload = UnloadController::From(space->browser())) {
-      unload->set_force_skip_warning_user_on_close(true);
+    if (space->browser()) {
+      // 批量清理是用户已经确认的关闭，不再被 beforeunload 对话框拦住。
+      if (UnloadController* unload = UnloadController::From(space->browser())) {
+        unload->set_force_skip_warning_user_on_close(true);
+      }
+      space->SetCloseConfirmed();
+      space->SetPendingRemoval();
+      if (ui::BaseWindow* window = space->browser()->GetWindow()) {
+        window->Close();
+      }
+    } else {
+      space->ClearParkedTabs();
+      DeletePrivateDownloadDirectory(*space);
+      RemoveClosedRecord(*space);
+      temporary_control_leases_.erase(id);
+      spaces_.erase(id);
+      EraseSpaceFromOrder(id);
+      removed_parked = true;
     }
-    space->SetCloseConfirmed();
-    space->SetPendingRemoval();
-    if (ui::BaseWindow* window = space->browser()->GetWindow()) {
-      window->Close();
-    }
+  }
+  if (removed_parked) {
+    NotifySpacesChanged();
   }
 }
 
@@ -3429,9 +3885,16 @@ void SpaceService::CloseOtherSpaces(BrowserWindowInterface* host_browser,
   } else if (host_browser) {
     scope_profile = ProfileIdForBrowserPtr(host_browser);
   }
+  if (Space* keep = FindSpace(keep_space_id);
+      keep && !keep->browser() && !keep->is_detached() &&
+      keep->ownership() == "user" && host_browser &&
+      ProfileIdForBrowserPtr(host_browser) == keep->profile_id()) {
+    SwapStageSpace(host_browser, FindSpaceByBrowser(host_browser), keep,
+                   /*ensure_ntp_if_empty=*/true);
+  }
   std::vector<int> ids;
   for (const auto& [id, space] : spaces_) {
-    if (!space || space->is_pinned() || !space->browser() ||
+    if (!space || space->is_pinned() || !space->has_live_tabs() ||
         IsTaskSpace(*space)) {
       continue;
     }
@@ -3454,37 +3917,96 @@ void SpaceService::CloseOtherSpaces(BrowserWindowInterface* host_browser,
     }
   }
   ++undo_token_;
+  bool removed_parked = false;
   for (int id : ids) {
     Space* space = FindSpace(id);
-    if (!space || !space->browser() || !space->browser()->GetWindow()) {
+    if (!space || !space->has_live_tabs()) {
       continue;
     }
-    if (UnloadController* unload = UnloadController::From(space->browser())) {
-      unload->set_force_skip_warning_user_on_close(true);
+    if (space->browser() && space->browser()->GetWindow()) {
+      if (UnloadController* unload = UnloadController::From(space->browser())) {
+        unload->set_force_skip_warning_user_on_close(true);
+      }
+      space->SetCloseConfirmed();
+      space->SetPendingRemoval();
+      space->browser()->GetWindow()->Close();
+    } else {
+      space->ClearParkedTabs();
+      DeletePrivateDownloadDirectory(*space);
+      RemoveClosedRecord(*space);
+      temporary_control_leases_.erase(id);
+      spaces_.erase(id);
+      EraseSpaceFromOrder(id);
+      removed_parked = true;
     }
-    space->SetCloseConfirmed();
-    space->SetPendingRemoval();
-    if (ui::BaseWindow* window = space->browser()->GetWindow()) {
-      window->Close();
-    }
+  }
+  if (removed_parked) {
+    NotifySpacesChanged();
   }
 }
 
 void SpaceService::CloseSpaceWithUndo(int space_id) {
   EnsureClosedSpacesLoaded();
   Space* space = FindSpace(space_id);
-  if (!space || !space->browser() || !space->browser()->GetWindow()) {
+  if (!space || !space->has_live_tabs()) {
     return;
   }
   last_closed_spaces_.clear();
   last_closed_spaces_.push_back(CaptureUndoSnapshot(*space));
   ++undo_token_;
+  if (!space->browser()) {
+    space->ClearParkedTabs();
+    DeletePrivateDownloadDirectory(*space);
+    RemoveClosedRecord(*space);
+    temporary_control_leases_.erase(space_id);
+    spaces_.erase(space_id);
+    EraseSpaceFromOrder(space_id);
+    NotifySpacesChanged();
+    return;
+  }
+  if (!space->is_detached() && space->ownership() == "user") {
+    Space* next_parked = nullptr;
+    for (int sid : OrderedVisibleSpaceIdsForProfile(space->profile_id())) {
+      if (Space* cand = FindSpace(sid);
+          cand && sid != space_id && cand->ownership() == "user" &&
+          !cand->is_detached() && !cand->browser() && cand->has_parked_tabs()) {
+        next_parked = cand;
+        break;
+      }
+    }
+    if (!next_parked) {
+      for (const auto& [sid, s] : spaces_) {
+        if (s && sid != space_id && s->profile_id() == space->profile_id() &&
+            s->ownership() == "user" && !s->is_detached() && !s->browser() &&
+            s->has_parked_tabs()) {
+          next_parked = s.get();
+          break;
+        }
+      }
+    }
+    if (next_parked &&
+        SwapStageSpace(space->browser(), space, next_parked,
+                       /*ensure_ntp_if_empty=*/true)) {
+      space->ClearParkedTabs();
+      DeletePrivateDownloadDirectory(*space);
+      RemoveClosedRecord(*space);
+      temporary_control_leases_.erase(space_id);
+      spaces_.erase(space_id);
+      EraseSpaceFromOrder(space_id);
+      SyncStageForProfile(next_parked->profile_id(), next_parked->id(),
+                          /*activate_active=*/true);
+      NotifySpacesChanged();
+      return;
+    }
+  }
   if (UnloadController* unload = UnloadController::From(space->browser())) {
     unload->set_force_skip_warning_user_on_close(true);
   }
   space->SetCloseConfirmed();
   space->SetPendingRemoval();
-  space->browser()->GetWindow()->Close();
+  if (ui::BaseWindow* win = space->browser()->GetWindow()) {
+    win->Close();
+  }
 }
 
 UndoCloseInfo SpaceService::GetUndoCloseInfo() const {
@@ -3534,9 +4056,81 @@ int SpaceService::UndoLastCloseSpaces(BrowserWindowInterface* host_browser) {
   std::unordered_set<std::string> touched_profiles;
   for (const ClosedSpaceSnapshot& snap : batch) {
     Space* existing = snap.id > 0 ? FindSpace(snap.id) : nullptr;
-    if (existing && (existing->pending_removal() || existing->browser())) {
+    if (existing &&
+        (existing->pending_removal() || existing->has_live_tabs())) {
       existing = nullptr;
     }
+    const std::string snap_pid =
+        existing ? existing->profile_id()
+                 : (snap.profile_id.empty() ? host_pid : snap.profile_id);
+    const bool use_parked_single_window =
+        (!existing || (!existing->is_detached() &&
+                       existing->ownership() == "user")) &&
+        snap.ownership != "agent" &&
+        FindStageBrowserForProfile(snap_pid) != nullptr;
+    if (use_parked_single_window) {
+      base::Value err;
+      Profile* profile = ResolveProfile(snap_pid, &err);
+      if (!profile && host_browser) {
+        profile = host_browser->GetProfile();
+      }
+      if (!profile) {
+        continue;
+      }
+      Space* restored_space = existing;
+      if (!restored_space) {
+        int restored_id =
+            (snap.id > 0 && !FindSpace(snap.id)) ? snap.id : next_id_++;
+        next_id_ = std::max(next_id_, restored_id + 1);
+        std::string name = snap.name.empty() ? "Space" : snap.name;
+        if (IsNameInUse(name, std::nullopt)) {
+          for (int n = 2; n < 10000; ++n) {
+            std::string candidate = name + " " + base::NumberToString(n);
+            if (!IsNameInUse(candidate, std::nullopt)) {
+              name = std::move(candidate);
+              break;
+            }
+          }
+        }
+        const std::string profile_basename =
+            profile->GetOriginalProfile()->GetPath().BaseName().AsUTF8Unsafe();
+        restored_space = RegisterSpace(
+            restored_id, std::move(name), /*created_by=*/"user",
+            /*ownership=*/"user", profile_basename,
+            ProfileDisplayName(profile), nullptr);
+        if (restored_space && snap.pinned) {
+          restored_space->SetPinned(true);
+          PersistSpace(*restored_space);
+        }
+      } else {
+        RemoveClosedRecord(*restored_space);
+      }
+      if (restored_space) {
+        std::vector<ParkedTab> parked;
+        for (const std::string& raw_url : snap.urls) {
+          GURL u(raw_url);
+          if (!u.is_valid()) {
+            continue;
+          }
+          std::unique_ptr<content::WebContents> wc =
+              content::WebContents::Create(content::WebContents::CreateParams(
+                  profile->GetOriginalProfile()));
+          if (wc) {
+            wc->GetController().LoadURL(u, content::Referrer(),
+                                        ui::PAGE_TRANSITION_LINK, std::string());
+            wc->WasHidden();
+            ParkedTab pt;
+            pt.contents = std::move(wc);
+            parked.push_back(std::move(pt));
+          }
+        }
+        restored_space->SetParkedTabs(std::move(parked), snap.active_index, {});
+        touched_profiles.insert(restored_space->profile_id());
+        ++restored_count;
+      }
+      continue;
+    }
+
     BrowserWindowInterface* browser = nullptr;
     Space* restored_space = nullptr;
     if (existing) {
@@ -3661,27 +4255,58 @@ bool SpaceService::MoveTabsToSpace(BrowserWindowInterface* host_browser,
     return false;
   }
 
-  const bool target_was_closed = (target_space->browser() == nullptr);
-  BrowserWindowInterface* target_browser =
-      EnsureSpaceWindow(target_space, /*activate=*/false);
-  if (!target_browser || !target_browser->GetTabStripModel()) {
-    return false;
-  }
-  const bool keep_overview_on_stage =
-      host_browser && IsSpacesManagerOpen(host_browser);
-  if (target_was_closed) {
-    SyncStageForProfile(target_space->profile_id(), /*preferred_space_id=*/0,
-                        /*activate_active=*/!keep_overview_on_stage);
-  }
+  const bool target_is_parked_stage =
+      !target_space->browser() && !target_space->is_detached() &&
+      target_space->ownership() == "user" &&
+      FindStageBrowserForProfile(target_space->profile_id()) != nullptr;
+  if (target_is_parked_stage) {
+    base::Value err;
+    Profile* target_profile = ResolveProfile(target_space->profile_id(), &err);
+    if (!target_profile) {
+      return false;
+    }
+    int active_idx = 0;
+    std::vector<ParkedTabGroup> groups;
+    std::vector<ParkedTab> parked =
+        target_space->TakeParkedTabs(&active_idx, &groups);
+    for (const GURL& u : urls) {
+      std::unique_ptr<content::WebContents> wc =
+          content::WebContents::Create(content::WebContents::CreateParams(
+              target_profile->GetOriginalProfile()));
+      if (wc) {
+        wc->GetController().LoadURL(u, content::Referrer(),
+                                    ui::PAGE_TRANSITION_LINK, std::string());
+        wc->WasHidden();
+        ParkedTab pt;
+        pt.contents = std::move(wc);
+        parked.push_back(std::move(pt));
+      }
+    }
+    target_space->SetParkedTabs(std::move(parked), active_idx, std::move(groups));
+  } else {
+    const bool target_was_closed = (target_space->browser() == nullptr);
+    BrowserWindowInterface* target_browser =
+        EnsureSpaceWindow(target_space, /*activate=*/false);
+    if (!target_browser || !target_browser->GetTabStripModel()) {
+      return false;
+    }
+    const bool keep_overview_on_stage =
+        host_browser && IsSpacesManagerOpen(host_browser);
+    if (target_was_closed) {
+      SyncStageForProfile(target_space->profile_id(), /*preferred_space_id=*/0,
+                          /*activate_active=*/!keep_overview_on_stage);
+    }
 
-  TabStripModel* target_model = target_browser->GetTabStripModel();
-  for (size_t i = 0; i < urls.size(); ++i) {
-    NavigateParams nav(target_browser, urls[i], ui::PAGE_TRANSITION_LINK);
-    nav.disposition = (target_was_closed && i == 0 && target_model->count() == 1)
-                          ? WindowOpenDisposition::kCurrentTab
-                          : WindowOpenDisposition::kNewBackgroundTab;
-    nav.window_action = NavigateParams::WindowAction::kNoAction;
-    Navigate(&nav);
+    TabStripModel* target_model = target_browser->GetTabStripModel();
+    for (size_t i = 0; i < urls.size(); ++i) {
+      NavigateParams nav(target_browser, urls[i], ui::PAGE_TRANSITION_LINK);
+      nav.disposition =
+          (target_was_closed && i == 0 && target_model->count() == 1)
+              ? WindowOpenDisposition::kCurrentTab
+              : WindowOpenDisposition::kNewBackgroundTab;
+      nav.window_action = NavigateParams::WindowAction::kNoAction;
+      Navigate(&nav);
+    }
   }
 
   // Close moved tabs in source window, keeping at least 1 tab so the host
@@ -3794,6 +4419,64 @@ BrowserWindowInterface* SpaceService::EnsureSpaceWindow(Space* space,
   BrowserWindowInterface* browser = CreateBrowserWindow(std::move(create_params));
   if (!browser) {
     return nullptr;
+  }
+  if (space->has_parked_tabs()) {
+    int target_active_idx = 0;
+    std::vector<ParkedTabGroup> incoming_groups;
+    std::vector<ParkedTab> incoming =
+        space->TakeParkedTabs(&target_active_idx, &incoming_groups);
+    TabStripModel* model = browser->GetTabStripModel();
+    std::vector<content::WebContents*> incoming_wcs;
+    std::vector<bool> incoming_pinned;
+    std::vector<int> incoming_group_idx;
+    if (model) {
+      for (ParkedTab& pt : incoming) {
+        if (!pt.contents) {
+          continue;
+        }
+        incoming_wcs.push_back(pt.contents.get());
+        incoming_pinned.push_back(pt.pinned);
+        incoming_group_idx.push_back(pt.group_index);
+        model->InsertWebContentsAt(model->count(), std::move(pt.contents),
+                                   AddTabTypes::ADD_NONE);
+      }
+      for (size_t i = 0; i < incoming_wcs.size(); ++i) {
+        if (incoming_pinned[i]) {
+          if (int idx = model->GetIndexOfWebContents(incoming_wcs[i]);
+              idx != TabStripModel::kNoTab) {
+            model->SetTabPinned(idx, true);
+          }
+        }
+      }
+      for (size_t g = 0; g < incoming_groups.size(); ++g) {
+        std::vector<int> indices;
+        for (size_t i = 0; i < incoming_wcs.size(); ++i) {
+          if (incoming_group_idx[i] == static_cast<int>(g)) {
+            if (int idx = model->GetIndexOfWebContents(incoming_wcs[i]);
+                idx != TabStripModel::kNoTab) {
+              indices.push_back(idx);
+            }
+          }
+        }
+        if (!indices.empty()) {
+          std::sort(indices.begin(), indices.end());
+          tab_groups::TabGroupId new_gid = model->AddToNewGroup(indices);
+          if (TabGroupModel* gm = model->group_model()) {
+            if (TabGroup* tg = gm->GetTabGroup(new_gid)) {
+              tg->SetVisualData(incoming_groups[g].visual_data);
+            }
+          }
+        }
+      }
+      if (!incoming_wcs.empty()) {
+        int act_i = std::clamp(target_active_idx, 0,
+                               static_cast<int>(incoming_wcs.size()) - 1);
+        if (int idx = model->GetIndexOfWebContents(incoming_wcs[act_i]);
+            idx != TabStripModel::kNoTab) {
+          model->ActivateTabAt(idx);
+        }
+      }
+    }
   }
   if (TabStripModel* model = browser->GetTabStripModel();
       !model || model->count() == 0) {

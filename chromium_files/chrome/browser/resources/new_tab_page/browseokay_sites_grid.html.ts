@@ -202,7 +202,7 @@ export function getHtml(this: BrowseokaySitesGridElement) {
             @click="${this.onFolderDialogClick_}"
             @dragover="${this.onFolderDialogDragover_}"
             @drop="${this.onFolderDialogDrop_}">
-          <div class="bo-folder-stage-row">
+          <div class="bo-folder-stage-row ${this.config.showPageArrows && this.getFolderInfo_().totalPages > 1 ? 'has-arrows' : ''}">
             ${this.config.showPageArrows && this.getFolderInfo_().totalPages > 1 ? html`
               <button type="button" class="bo-page-arrow prev bo-folder-arrow"
                   aria-label="上一页"

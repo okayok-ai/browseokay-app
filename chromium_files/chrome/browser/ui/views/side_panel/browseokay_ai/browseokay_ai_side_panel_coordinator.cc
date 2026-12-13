@@ -8,6 +8,7 @@
 #include "base/functional/bind.h"
 #include "base/time/time.h"
 #include "chrome/browser/browseokay/harness/browseokay_harness_manager.h"
+#include "chrome/browser/browseokay/ui/space_overlay_view.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/side_panel/side_panel_entry.h"
@@ -76,7 +77,5 @@ void BrowseokayAiSidePanelCoordinator::CreateAndRegisterEntry(
 }
 
 void BrowseokayAiSidePanelCoordinator::Show(SidePanelOpenTrigger trigger) {
-  if (auto* side_panel_ui = SidePanelUI::From(&browser_.get())) {
-    side_panel_ui->Show(SidePanelEntryId::kBrowseokayAi, trigger);
-  }
+  browseokay::ShowGlobalAgentPanel(&browser_.get());
 }
