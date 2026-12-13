@@ -9,6 +9,8 @@
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/time/time.h"
+#include "chrome/browser/browseokay/agent/browser_event_hub.h"
 #include "chrome/browser/browseokay/agent/ego_errors.h"
 #include "chrome/browser/browseokay/agent/ego_messages.h"
 #include "chrome/browser/browseokay/cdp/space_cdp_router.h"
@@ -88,7 +90,7 @@ void AgentConnection::Close() {
   scoped_refptr<AgentConnection> self(this);
   content::GetUIThreadTaskRunner({})->PostTask(
       FROM_HERE,
-      base::BindOnce(&AgentConnection::UnbindFromSpaceOnUI, std::move(self)));
+      base::BindOnce(&AgentConnection::CleanupOnUI, std::move(self)));
   write_queue_.clear();
   write_buffer_.reset();
   writing_ = false;
@@ -128,6 +130,29 @@ void AgentConnection::UnbindFromSpaceOnUI() {
   }
   bound_space_->devtools_client().UnbindSink(this);
   bound_space_.reset();
+}
+
+void AgentConnection::CleanupOnUI() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  browser_events_subscription_ = {};
+  UnbindFromSpaceOnUI();
+}
+
+void AgentConnection::PushBrowserEventOnUI(const std::string& reason,
+                                           const base::DictValue& context) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (is_closed() || !io_runner_) {
+    return;
+  }
+  base::DictValue push;
+  push.Set("event", "browser.contextChanged");
+  push.Set("reason", reason);
+  push.Set("ts", static_cast<double>(
+                     base::Time::Now().InMillisecondsSinceUnixEpoch()));
+  push.Set("data", context.Clone());
+  std::string out;
+  base::JSONWriter::Write(base::Value(std::move(push)), &out);
+  EnqueueWriteOnIO(std::move(out));
 }
 
 void AgentConnection::OnCdpMessage(const std::string& json) {
@@ -412,6 +437,33 @@ void AgentConnection::HandleLineOnUI(const std::string& line) {
       },
       scoped_refptr<AgentConnection>(this), std::move(finish_guard),
       request_id);
+
+  if (method_name == "subscribeBrowserEvents") {
+    base::DictValue opts;
+    if (!args.empty() && args[0].is_dict()) {
+      opts = args[0].GetDict().Clone();
+    }
+    if (!browser_events_subscription_) {
+      browser_events_subscription_ = BrowserEventHub::GetInstance()->Subscribe(
+          base::BindRepeating(&AgentConnection::PushBrowserEventOnUI,
+                              base::Unretained(this)));
+    }
+    base::DictValue res;
+    res.Set("ok", true);
+    res.Set("subscribed", true);
+    res.Set("snapshot", SpaceService::GetInstance()->GetActiveBrowserContext(
+                            std::nullopt, opts));
+    std::move(reply).Run(base::Value(std::move(res)));
+    return;
+  }
+  if (method_name == "unsubscribeBrowserEvents") {
+    browser_events_subscription_ = {};
+    base::DictValue res;
+    res.Set("ok", true);
+    res.Set("subscribed", false);
+    std::move(reply).Run(base::Value(std::move(res)));
+    return;
+  }
 
   if (EgoCommandDispatcher::IsAsyncMethod(method_name)) {
     dispatcher_.DispatchAsync(method_name, args, std::move(reply));

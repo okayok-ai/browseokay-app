@@ -346,6 +346,8 @@ class SpaceService {
                                const base::DictValue& options);
   base::Value GetActiveBrowserContext(std::optional<int> selected_space_id,
                                       const base::DictValue& options);
+  Space* GetActiveContextSpace(
+      const std::optional<std::string>& profile_id = std::nullopt);
   bool AcquireWorkspaceAgentControl(
       std::optional<int> selected_space_id,
       const std::optional<std::string>& profile_id,

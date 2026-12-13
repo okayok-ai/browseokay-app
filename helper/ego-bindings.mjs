@@ -234,6 +234,22 @@ export function installEgoBindings(client, options = {}) {
       return callWithOptionsObject("getActiveBrowserContext", arguments);
     },
 
+    subscribeBrowserEvents() {
+      return callWithOptionsObject("subscribeBrowserEvents", arguments);
+    },
+
+    unsubscribeBrowserEvents() {
+      return callWithOptionsObject("unsubscribeBrowserEvents", arguments);
+    },
+
+    onBrowserEvent(callback) {
+      if (typeof callback !== "function") {
+        throw invalidArgument("onBrowserEvent: expected function callback");
+      }
+      client.on("event", callback);
+      return () => client.off("event", callback);
+    },
+
     createTab(url) {
       requireArity("createTab", arguments, 1);
       requireString("createTab", url);

@@ -25,6 +25,8 @@ source_set("browseokay") {
     "agent/agent_channel_server.h",
     "agent/agent_connection.cc",
     "agent/agent_connection.h",
+    "agent/browser_event_hub.cc",
+    "agent/browser_event_hub.h",
     "agent/ego_command_dispatcher.cc",
     "agent/ego_command_dispatcher.h",
     "agent/ego_errors.h",

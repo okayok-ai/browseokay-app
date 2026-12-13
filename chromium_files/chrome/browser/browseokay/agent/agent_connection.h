@@ -9,12 +9,14 @@
 #include <memory>
 #include <string>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/values.h"
 #include "chrome/browser/browseokay/agent/ego_command_dispatcher.h"
 #include "chrome/browser/browseokay/cdp/space_devtools_client.h"
 
@@ -68,6 +70,9 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   void OnRequestFinishedOnIO();
   void BindToSpaceOnUI(Space* space);
   void UnbindFromSpaceOnUI();
+  void CleanupOnUI();
+  void PushBrowserEventOnUI(const std::string& reason,
+                            const base::DictValue& context);
   void EnqueueWrite(std::string line);
   void PumpWrite();
   void OnWriteComplete(int result);
@@ -81,6 +86,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   // with it); the connection never dereferences a weak pointer that is null.
   base::WeakPtr<Space> bound_space_;
   bool bound_for_recording_ = false;
+  base::CallbackListSubscription browser_events_subscription_;
   std::string read_pending_;
   scoped_refptr<net::IOBuffer> read_buffer_;
   std::deque<std::string> write_queue_;

@@ -3564,6 +3564,11 @@ base::Value SpaceService::GetActiveBrowserContext(
   return base::Value(std::move(res));
 }
 
+Space* SpaceService::GetActiveContextSpace(
+    const std::optional<std::string>& profile_id) {
+  return ResolveWorkspaceControlSpace(std::nullopt, profile_id);
+}
+
 bool SpaceService::AcquireWorkspaceAgentControl(
     std::optional<int> selected_space_id,
     const std::optional<std::string>& profile_id,

@@ -49,3 +49,9 @@ For plugins or external tools talking directly to Chromium over the Unix Domain 
 - **RPC response**: `{ "id": 1, "ok": true, "r": <result> }\n` or `{ "id": 1, "ok": false, "e": "<message>", "ec": "<error_code>" }\n`
 - **Flattened CDP request**: `{ "cdp": "<json-string-cdp-command>", "space": <optionalSpaceId> }\n`
 - **Flattened CDP event/reply**: `{ "cdp": "<json-string-cdp-message>" }\n`
+- **Real-time browser context subscription**:
+  - Subscribe RPC: `{ "id": 1, "m": "subscribeBrowserEvents", "p": [{}] }\n` → returns `{ ok: true, subscribed: true, snapshot: <activeContext> }`
+  - Unsubscribe RPC: `{ "id": 2, "m": "unsubscribeBrowserEvents", "p": [] }\n` → returns `{ ok: true, subscribed: false }`
+  - Push frames emitted on change:
+    `{ "event": "browser.contextChanged", "reason": "space_changed" | "tab_activated" | "tab_created" | "tab_closed" | "tab_updated", "ts": <epochMs>, "data": <activeContext> }\n`
+  - Inside `browseokay nodejs`, exposed via `ego.subscribeBrowserEvents()`, `ego.unsubscribeBrowserEvents()`, and `ego.onBrowserEvent(cb)`.

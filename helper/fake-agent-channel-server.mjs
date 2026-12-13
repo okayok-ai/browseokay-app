@@ -81,6 +81,29 @@ export function startFakeAgentChannelServer(options) {
   };
   /** @type {Map<import('node:net').Socket, number | null>} */
   const selected = new Map();
+  /** @type {Set<import('node:net').Socket>} */
+  const eventSubscribers = new Set();
+
+  function activeContextSnapshot() {
+    const first = [...spaces.values()][0] || null;
+    return {
+      connected: true,
+      spaceId: first ? first.id : 1,
+      spaceName: first ? first.name : "Space 1",
+      ownership: first ? listedOwnership(first) : "user",
+      url: "chrome://newtab/",
+      title: "新标签页",
+      tabs: [
+        {
+          index: 0,
+          url: "chrome://newtab/",
+          title: "新标签页",
+          targetId: "T1",
+          active: true,
+        },
+      ],
+    };
+  }
 
   const server = net.createServer((socket) => {
     sockets.add(socket);
@@ -111,6 +134,7 @@ export function startFakeAgentChannelServer(options) {
     socket.on("close", () => {
       sockets.delete(socket);
       selected.delete(socket);
+      eventSubscribers.delete(socket);
     });
   });
 
@@ -747,6 +771,24 @@ export function startFakeAgentChannelServer(options) {
         reply(socket, id, { ok: true, profileId: "Default", values });
         break;
       }
+      case "getActiveBrowserContext": {
+        reply(socket, id, activeContextSnapshot());
+        break;
+      }
+      case "subscribeBrowserEvents": {
+        eventSubscribers.add(socket);
+        reply(socket, id, {
+          ok: true,
+          subscribed: true,
+          snapshot: activeContextSnapshot(),
+        });
+        break;
+      }
+      case "unsubscribeBrowserEvents": {
+        eventSubscribers.delete(socket);
+        reply(socket, id, { ok: true, subscribed: false });
+        break;
+      }
       default:
         reply(socket, id, {
           error: `Unknown method ${method}`,
@@ -771,6 +813,19 @@ export function startFakeAgentChannelServer(options) {
         /** Simulate the browser host dying: every open AgentChannel drops. */
         dropConnections: () => {
           for (const socket of sockets) socket.destroy();
+        },
+        /** Push a browser.contextChanged event to subscribed sockets. */
+        pushBrowserEvent: (reason, data = activeContextSnapshot()) => {
+          const frame =
+            JSON.stringify({
+              event: "browser.contextChanged",
+              reason,
+              ts: Date.now(),
+              data,
+            }) + "\n";
+          for (const socket of eventSubscribers) {
+            if (!socket.destroyed) socket.write(frame);
+          }
         },
         close: () =>
           new Promise((res) => {

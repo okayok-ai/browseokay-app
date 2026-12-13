@@ -258,3 +258,50 @@ test("control status forwards --space id to setAgentTaskState", async (t) => {
   );
   assert.equal(statusRes.status, 0);
 });
+
+test("subscribeBrowserEvents pushes browser.contextChanged until unsubscribed", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bk-ws-events-"));
+  const server = await startFakeAgentChannelServer(path.join(dir, "agent.sock"));
+  const client = await connectAgentChannel(server.socketPath);
+  const bindings = installEgoBindings(client);
+  t.after(async () => {
+    bindings.dispose();
+    client.close();
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** @type {any[]} */
+  const received = [];
+  const off = globalThis.ego.onBrowserEvent((evt) => received.push(evt));
+
+  const sub = await globalThis.ego.subscribeBrowserEvents();
+  assert.equal(sub.ok, true);
+  assert.equal(sub.subscribed, true);
+  assert.equal(sub.snapshot.connected, true);
+
+  server.pushBrowserEvent("tab_created", {
+    connected: true,
+    spaceId: 1,
+    spaceName: "Space 1",
+    ownership: "user",
+    url: "https://example.com/",
+    title: "Example Domain",
+    tabs: [
+      { index: 0, url: "https://example.com/", title: "Example Domain", targetId: "T2", active: true },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(received.length, 1);
+  assert.equal(received[0].event, "browser.contextChanged");
+  assert.equal(received[0].reason, "tab_created");
+  assert.equal(received[0].data.url, "https://example.com/");
+
+  const unsub = await globalThis.ego.unsubscribeBrowserEvents();
+  assert.equal(unsub.ok, true);
+  assert.equal(unsub.subscribed, false);
+  server.pushBrowserEvent("tab_closed");
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(received.length, 1);
+  off();
+});

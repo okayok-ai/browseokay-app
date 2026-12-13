@@ -302,6 +302,11 @@ export class AgentChannelClient extends EventEmitter {
       }
       return;
     }
+    if (typeof msg.event === "string") {
+      this.emit("event", msg);
+      this.emit(msg.event, msg);
+      return;
+    }
     if (typeof msg.cdp === "string") {
       this.emit("cdp", msg.cdp);
       return;
