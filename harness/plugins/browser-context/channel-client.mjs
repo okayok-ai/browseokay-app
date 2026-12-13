@@ -161,6 +161,39 @@ export class BrowserContextBridge {
     };
   }
 
+  getEffectiveTab(sessionId = '') {
+    if (!this.connected || !this.context) return null;
+    const selection = this.getSessionSelection(sessionId);
+    if (selection.mode === 'off') return null;
+
+    const ctx = this.context;
+    const tabs = Array.isArray(ctx.tabs) ? ctx.tabs : [];
+    const activeTab = tabs.find((t) => t.active) || null;
+    if (selection.mode === 'pinned') {
+      const liveMatch =
+        (selection.targetId && tabs.find((t) => t.targetId === selection.targetId)) ||
+        (selection.url && tabs.find((t) => t.url === selection.url)) ||
+        null;
+      return {
+        title: clipText(liveMatch?.title || selection.title, MAX_TITLE_LEN) || '(untitled)',
+        url: clipText(liveMatch?.url || selection.url, MAX_URL_LEN) || 'about:blank',
+        targetId: liveMatch?.targetId || selection.targetId || '',
+        pinned: true,
+        otherSpace: !liveMatch && selection.spaceId !== undefined && selection.spaceId !== ctx.spaceId
+          ? selection.spaceId
+          : null,
+      };
+    }
+
+    return {
+      title: clipText(activeTab?.title || ctx.title, MAX_TITLE_LEN) || '(untitled)',
+      url: clipText(activeTab?.url || ctx.url, MAX_URL_LEN) || 'about:blank',
+      targetId: activeTab?.targetId || '',
+      pinned: false,
+      otherSpace: null,
+    };
+  }
+
   onChange(listener) {
     if (typeof listener !== 'function') return () => {};
     this.listeners.add(listener);

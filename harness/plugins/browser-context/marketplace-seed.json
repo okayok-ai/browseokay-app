@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "hackernews",
+      "description": "Extract top/new/ask/show stories, scores, comments, and discussion threads from Hacker News (news.ycombinator.com) via Browseokay.",
+      "domains": ["news.ycombinator.com"],
+      "whenToUse": "Use whenever the user opens, references, or asks to read stories, rankings, or comment threads on Hacker News (news.ycombinator.com).",
+      "skillMd": "---\nname: hackernews\ndescription: Extract top/new/ask/show stories, scores, comments, and discussion threads from Hacker News (news.ycombinator.com) via Browseokay.\ndomains: [\"news.ycombinator.com\"]\nwhenToUse: Use whenever the user opens, references, or asks to read stories, rankings, or comment threads on Hacker News (news.ycombinator.com).\n---\n\n# Hacker News Browser Skill\n\nURL-first extraction patterns for `news.ycombinator.com` inside `browseokay nodejs`.\n\n## Core URLs\n- Front page: `https://news.ycombinator.com/`\n- Newest / Ask / Show / Best: `/newest`, `/ask`, `/show`, `/best`\n- Thread comments: `https://news.ycombinator.com/item?id=<id>`\n\n## Verified Story List Extraction\n```js\nconst task = await taskSpace(\"hn-read\");\nconst page = task.page(\"p1\");\nawait page.goto(\"https://news.ycombinator.com/\");\nconst stories = await page.evaluate(() =>\n  [...document.querySelectorAll(\"tr.athing\")].slice(0, 15).map((row) => {\n    const sub = row.nextElementSibling;\n    const titleLink = row.querySelector(\"span.titleline > a\");\n    return {\n      id: row.id,\n      rank: row.querySelector(\"span.rank\")?.textContent?.trim() || \"\",\n      title: titleLink?.textContent?.trim() || \"\",\n      url: titleLink?.getAttribute(\"href\") || \"\",\n      points: sub?.querySelector(\"span.score\")?.textContent?.trim() || \"0 points\",\n      commentsUrl: sub?.querySelector('a[href^=\"item?id=\"]')?.getAttribute(\"href\") || \"\",\n    };\n  })\n);\nconsole.log(JSON.stringify(stories, null, 2));\nawait task.finish({ keep: [] });\n```\n"
+    },
+    {
+      "name": "bilibili",
+      "description": "Search videos, inspect video metadata/chapters/comments, and browse UP-owner spaces or rankings on Bilibili (bilibili.com) via Browseokay.",
+      "domains": ["www.bilibili.com", "bilibili.com", "search.bilibili.com"],
+      "whenToUse": "Use whenever the user opens, references, or asks to search or inspect videos, rankings, or creators on Bilibili.",
+      "skillMd": "---\nname: bilibili\ndescription: Search videos, inspect video metadata/chapters/comments, and browse UP-owner spaces or rankings on Bilibili (bilibili.com) via Browseokay.\ndomains: [\"www.bilibili.com\", \"bilibili.com\", \"search.bilibili.com\"]\nwhenToUse: Use whenever the user opens, references, or asks to search or inspect videos, rankings, or creators on Bilibili.\n---\n\n# Bilibili Browser Skill\n\nRead-only search, ranking, and video info patterns for `bilibili.com` inside `browseokay nodejs`.\n\n## Core URLs\n- Home / Popular: `https://www.bilibili.com/v/popular/all`\n- Search: `https://search.bilibili.com/all?keyword=<encoded>`\n- Video detail: `https://www.bilibili.com/video/<bvid>`\n\n## Safety & Auth Rules\n- Read-only browsing and extraction run autonomously.\n- Liking, coin-giving, commenting, subscribing, or posting弹幕 require explicit user confirmation and login; call `await task.handOff()` if signed out.\n- See [references/search-and-video.md](references/search-and-video.md) for DOM extraction patterns.\n",
+      "references": {
+        "search-and-video.md": "# Bilibili Search & Video Extraction\n\nUse `await page.goto(url)` followed by `await page.waitForTimeout(1200)` and `await page.snapshot()` (or `page.evaluate()`) to read search cards (`.bili-video-card`) or video header (`h1.video-title`, `.video-desc-container`).\n"
+      }
+    }
+  ]
+}

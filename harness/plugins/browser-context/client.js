@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
     const CONTEXT_URL = '/browseokay/browser-context';
     const EVENTS_URL = '/browseokay/browser-context/events';
     const SELECTION_URL = '/browseokay/browser-context/selection';
+    const SKILL_INSTALL_URL = '/browseokay/browser-context/skills/install';
 
     const zh = {
       'trigger.follow': '当前标签页',
@@ -30,11 +31,16 @@ window.__ModuleLoader__.load({
       'trigger.titleFollow': '实时同步浏览中的标签页（点击可切换或关闭）',
       'trigger.titlePinned': '已固定附带此标签页（点击可切回实时跟随）',
       'trigger.titleOff': '当前对话不自动附带浏览器标签页（点击开启）',
+      'trigger.skillHint': ' · 已匹配网站技能：{skills}',
       'menu.follow': '跟随当前标签页',
       'menu.followHint': '实时跟随',
       'menu.activeBadge': '当前',
       'menu.off': '暂不附带网页上下文',
       'section.tabs': '浏览器标签页',
+      'section.siteSkills': '当前网站可用 Skill',
+      'skill.autoBadge': '已自动生效',
+      'skill.installBadge': '安装',
+      'skill.installingBadge': '安装中…',
       'command.label': '网页标签',
       'command.description': '选择或切换当前对话附带的浏览器标签页',
       'popup.search': '搜索已打开的标签页…',
@@ -53,11 +59,16 @@ window.__ModuleLoader__.load({
       'trigger.titleFollow': 'Following your active Browseokay tab (click to switch or disable)',
       'trigger.titlePinned': 'Pinned to this tab (click to follow active tab)',
       'trigger.titleOff': 'Browser tab context disabled for this conversation (click to enable)',
+      'trigger.skillHint': ' · Matched site skills: {skills}',
       'menu.follow': 'Follow active tab',
       'menu.followHint': 'Live',
       'menu.activeBadge': 'Active',
       'menu.off': 'Do not attach browser context',
       'section.tabs': 'Browser Tabs',
+      'section.siteSkills': 'Site Skills for This Tab',
+      'skill.autoBadge': 'Auto',
+      'skill.installBadge': 'Install',
+      'skill.installingBadge': 'Installing…',
       'command.label': 'Browser Tab',
       'command.description': 'Choose which Browseokay browser tab to attach',
       'popup.search': 'Search open tabs…',
@@ -162,6 +173,37 @@ window.__ModuleLoader__.load({
   font-size: 11px;
   font-weight: 400;
 }
+.bokbc_skillDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary, #2563eb);
+}
+.bokbc_skillDot[data-kind="marketplace"] {
+  background: transparent;
+  border: 1.5px solid #d97706;
+  box-sizing: border-box;
+}
+.bokbc_skillHeader {
+  padding: 4px 10px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+.bokbc_skillBadge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-tertiary, rgba(37, 99, 235, 0.1));
+  color: var(--dsw-alias-state-business-primary, #2563eb);
+}
+.bokbc_skillBadge[data-kind="marketplace"] {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
 `;
 
     function injectStyles() {
@@ -249,6 +291,7 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId || '';
       const t = props.t;
       const [open, setOpen] = React.useState(false);
+      const [installingSkill, setInstallingSkill] = React.useState('');
 
       React.useEffect(
         function () {
@@ -265,6 +308,7 @@ window.__ModuleLoader__.load({
 
       const context = state.context;
       const tabs = Array.isArray(context.tabs) ? context.tabs : [];
+      const matchedSkills = Array.isArray(state.matchedSkills) ? state.matchedSkills : [];
       const selection = (sessionId && state.selectionsBySession[sessionId]) || { mode: 'follow' };
       const activeTab = tabs.find(function (tab) { return tab.active; }) || null;
       const activeLabel = clip(activeTab?.title || context.title, 28) || hostOf(activeTab?.url || context.url) || t('tab.untitled');
@@ -289,6 +333,14 @@ window.__ModuleLoader__.load({
           : selection.targetId
             ? 'tab:' + selection.targetId
             : 'follow';
+      }
+
+      const showSkillDot = mode !== 'off' && matchedSkills.length > 0;
+      const hasLocalSkill = matchedSkills.some(function (s) { return s.source === 'local'; });
+      if (showSkillDot) {
+        triggerTitle += t('trigger.skillHint', {
+          skills: matchedSkills.map(function (s) { return s.name; }).join(', '),
+        });
       }
 
       const items = [
@@ -329,6 +381,36 @@ window.__ModuleLoader__.load({
         }
       }
 
+      if (mode !== 'off' && matchedSkills.length > 0) {
+        items.push({ type: 'separator', id: 'sep-skills' });
+        for (let i = 0; i < matchedSkills.length; i++) {
+          const skill = matchedSkills[i];
+          const isLocal = skill.source === 'local';
+          const isInstalling = installingSkill === skill.name;
+          const badgeText = isLocal
+            ? t('skill.autoBadge')
+            : isInstalling
+              ? t('skill.installingBadge')
+              : t('skill.installBadge');
+          items.push({
+            id: (isLocal ? 'skill-local:' : 'skill-install:') + skill.name,
+            label: React.createElement(
+              'span',
+              { className: 'bokbc_row', title: skill.description || '' },
+              React.createElement('span', { className: 'bokbc_rowTitle' }, skill.name),
+              React.createElement(
+                'span',
+                {
+                  className: 'bokbc_skillBadge',
+                  'data-kind': isLocal ? 'local' : 'marketplace',
+                },
+                badgeText,
+              ),
+            ),
+          });
+        }
+      }
+
       items.push({ type: 'separator', id: 'sep-off' });
       items.push({
         id: 'off',
@@ -337,6 +419,18 @@ window.__ModuleLoader__.load({
       });
 
       const handleSelect = function (id) {
+        if (typeof id === 'string' && id.startsWith('skill-local:')) {
+          setOpen(false);
+          return;
+        }
+        if (typeof id === 'string' && id.startsWith('skill-install:')) {
+          const skillName = id.slice('skill-install:'.length);
+          setInstallingSkill(skillName);
+          void props.installSkill(skillName, sessionId).finally(function () {
+            setInstallingSkill('');
+          });
+          return;
+        }
         setOpen(false);
         if (!sessionId) return;
         if (id === 'follow') {
@@ -370,6 +464,7 @@ window.__ModuleLoader__.load({
           className: 'bokbc_trigger',
           'data-browseokay-tab-trigger': '',
           'data-mode': mode,
+          'data-matched-skills': String(matchedSkills.length),
           'aria-label': t('trigger.aria', { label: triggerLabel }),
           title: triggerTitle,
           onClick: function () {
@@ -382,6 +477,13 @@ window.__ModuleLoader__.load({
           React.createElement(IconBrowseOutlineRegular),
         ),
         React.createElement('span', { className: 'bokbc_label' }, triggerLabel),
+        showSkillDot
+          ? React.createElement('span', {
+              className: 'bokbc_skillDot',
+              'data-kind': hasLocalSkill ? 'local' : 'marketplace',
+              'aria-hidden': true,
+            })
+          : null,
         React.createElement(
           'span',
           {
@@ -418,6 +520,7 @@ window.__ModuleLoader__.load({
       const store = createSnapshotStore({
         connected: false,
         context: null,
+        matchedSkills: [],
         selectionsBySession: {},
       });
 
@@ -431,9 +534,13 @@ window.__ModuleLoader__.load({
         const nextSelections = sessionId && data.selection
           ? Object.assign({}, prev.selectionsBySession, { [sessionId]: data.selection })
           : prev.selectionsBySession;
+        const nextMatchedSkills = Array.isArray(data.matchedSkills)
+          ? data.matchedSkills
+          : prev.matchedSkills;
         store.set({
           connected: Boolean(data.connected),
           context: data.context || null,
+          matchedSkills: nextMatchedSkills,
           selectionsBySession: nextSelections,
         });
       }
@@ -464,6 +571,7 @@ window.__ModuleLoader__.load({
         store.set({
           connected: prev.connected,
           context: prev.context,
+          matchedSkills: prev.matchedSkills,
           selectionsBySession: Object.assign({}, prev.selectionsBySession, {
             [sessionId]: selection,
           }),
@@ -482,13 +590,31 @@ window.__ModuleLoader__.load({
             store.set({
               connected: latest.connected,
               context: latest.context,
+              matchedSkills: latest.matchedSkills,
               selectionsBySession: Object.assign({}, latest.selectionsBySession, {
                 [sessionId]: payload.selection,
               }),
             });
+            void fetchSnapshot(sessionId);
           }
         } catch {
           // Best-effort update; next snapshot/refresh reconciles.
+        }
+      }
+
+      async function installSkill(skillName, sessionId) {
+        if (!skillName || disposed) return;
+        try {
+          const res = await fetch(SKILL_INSTALL_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: skillName }),
+          });
+          if (!res.ok || disposed) return;
+          await fetchSnapshot(sessionId || '');
+        } catch {
+          // Ignore transient host errors.
         }
       }
 
@@ -567,6 +693,7 @@ window.__ModuleLoader__.load({
                 sessionId: sessionId,
                 ensureSessionLoaded: ensureSessionLoaded,
                 setSelection: setSelection,
+                installSkill: installSkill,
               };
             },
           },

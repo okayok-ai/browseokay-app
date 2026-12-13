@@ -15,6 +15,8 @@ Returns `{ connected, spaceId, spaceName, ownership, url, title, tabs: [{ index,
 
 ## 2. Non-Blocking User Recording Observation
 
+> **Do NOT use `beginUserRecording` + `ego.sendCDPMessage` to read page DOM.** `ego.sendCDPMessage(jsonString)` takes a serialized JSON string, returns `undefined` (replies arrive asynchronously via `ego.onCDPMessage.addListener(...)`), and requires an explicit `Target.attachToTarget({ targetId, flatten: true })` sessionId. To read a public URL, use `taskSpace(...)` + `page.goto()` / `page.evaluate()`; to read or operate a user tab, use `await claimTaskSpace(spaceId)` + `task.userPage()`. Use `beginUserRecording` only for event-recording sensors (such as `browseokay record`).
+
 Allow CDP attachment/observation on a user-owned Space **without** enabling the blue takeover scrim or blocking human clicks/typing:
 
 ```js

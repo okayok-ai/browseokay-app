@@ -1,6 +1,10 @@
+import os from 'node:os';
+import { join } from 'node:path';
 import { BrowserContextBridge } from './channel-client.mjs';
+import { SiteSkillRegistry } from './site-skills.mjs';
 
 export { BrowserContextBridge, normalizeBrowserContext } from './channel-client.mjs';
+export { SiteSkillRegistry, parseSkillFrontmatter, normalizeHost, matchDomainPattern } from './site-skills.mjs';
 
 export const name = 'browseokay-browser-context';
 export const inject = ['systemPrompt'];
@@ -8,6 +12,8 @@ export const inject = ['systemPrompt'];
 const CONTEXT_PATH = '/browseokay/browser-context';
 const EVENTS_PATH = '/browseokay/browser-context/events';
 const SELECTION_PATH = '/browseokay/browser-context/selection';
+const SKILLS_PATH = '/browseokay/browser-context/skills';
+const SKILL_INSTALL_PATH = '/browseokay/browser-context/skills/install';
 const MAX_BODY_BYTES = 16 * 1024;
 const SSE_KEEPALIVE_MS = 25_000;
 
@@ -74,9 +80,35 @@ export function apply(ctx) {
   const bridge = new BrowserContextBridge({ sockPath, logger: ctx.logger });
   bridge.start();
 
+  const dshHome = (process.env.DSH_HOME || '').trim();
+  const bundledSkillDir = (process.env.DSH_BUNDLED_SKILL_DIR || '').trim();
+  const siteSkills = new SiteSkillRegistry({
+    userSkillsDir: dshHome ? join(dshHome, 'skills') : '',
+    extraSkillDirs: [
+      bundledSkillDir,
+      join(os.homedir(), '.agents', 'skills'),
+    ].filter(Boolean),
+    marketplaceSeedPath: new URL('./marketplace-seed.json', import.meta.url).pathname,
+    marketplaceCachePath: dshHome ? join(dshHome, 'skill-marketplace-cache.json') : '',
+    marketplaceUrl: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_URL || '').trim(),
+    marketplaceFile: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_FILE || '').trim(),
+    logger: ctx.logger,
+  });
+
+  const buildSnapshot = (sessionId = '') => {
+    const snap = bridge.getSnapshot(sessionId);
+    const effectiveTab = bridge.getEffectiveTab(sessionId);
+    const matchedSkills = effectiveTab?.url ? siteSkills.matchUrl(effectiveTab.url) : [];
+    return {
+      ...snap,
+      matchedSkills,
+    };
+  };
+
   ctx.effect(() => () => {
+    siteSkills.dispose();
     bridge.dispose();
-  }, 'browseokay-browser-context: bridge');
+  }, 'browseokay-browser-context: bridge & site-skills');
 
   ctx.systemPrompt.context({
     name: 'browseokay:browser-context',
@@ -84,7 +116,13 @@ export function apply(ctx) {
     interpolate: false,
     text: (assembleCtx) => {
       const sessionId = assembleCtx?.agent?.session?.id || '';
-      return bridge.formatPromptContext(sessionId);
+      const browserPrompt = bridge.formatPromptContext(sessionId);
+      if (!browserPrompt) return '';
+      const effectiveTab = bridge.getEffectiveTab(sessionId);
+      const skillPrompt = effectiveTab?.url
+        ? siteSkills.formatMatchedSkillsPrompt(effectiveTab.url)
+        : '';
+      return skillPrompt ? `${browserPrompt}\n\n${skillPrompt}` : browserPrompt;
     },
   });
 
@@ -111,7 +149,7 @@ export function apply(ctx) {
               return;
             }
             const sessionId = querySessionId(req);
-            sendJson(res, 200, bridge.getSnapshot(sessionId));
+            sendJson(res, 200, buildSnapshot(sessionId));
           },
         }),
       'browseokay-browser-context: GET context',
@@ -141,14 +179,14 @@ export function apply(ctx) {
             const sendSnapshot = () => {
               if (closed || res.writableEnded || res.destroyed) return;
               try {
-                const payload = JSON.stringify(bridge.getSnapshot(sessionId));
+                const payload = JSON.stringify(buildSnapshot(sessionId));
                 res.write(`event: snapshot\ndata: ${payload}\n\n`);
               } catch {
                 cleanup();
               }
             };
 
-            const off = bridge.onChange((detail) => {
+            const offBridge = bridge.onChange((detail) => {
               if (
                 detail?.type === 'selection' &&
                 sessionId &&
@@ -156,6 +194,9 @@ export function apply(ctx) {
               ) {
                 return;
               }
+              sendSnapshot();
+            });
+            const offSkills = siteSkills.onChange(() => {
               sendSnapshot();
             });
 
@@ -173,7 +214,8 @@ export function apply(ctx) {
               if (closed) return;
               closed = true;
               clearInterval(keepalive);
-              off();
+              offBridge();
+              offSkills();
               sseClients.delete(cleanup);
               if (!res.writableEnded && !res.destroyed) {
                 try {
@@ -228,6 +270,78 @@ export function apply(ctx) {
           },
         }),
       'browseokay-browser-context: POST selection',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: SKILLS_PATH,
+          handler: (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'GET') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'GET' });
+              return;
+            }
+            let targetUrl = '';
+            try {
+              const parsed = new URL(String(req.url || '/'), 'http://localhost');
+              targetUrl = (parsed.searchParams.get('url') || '').trim();
+              if (!targetUrl) {
+                const sessionId = parsed.searchParams.get('sessionId') || '';
+                targetUrl = bridge.getEffectiveTab(sessionId)?.url || '';
+              }
+            } catch {
+              targetUrl = '';
+            }
+            sendJson(res, 200, {
+              ok: true,
+              url: targetUrl,
+              skills: targetUrl ? siteSkills.matchUrl(targetUrl) : [],
+            });
+          },
+        }),
+      'browseokay-browser-context: GET skills',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: SKILL_INSTALL_PATH,
+          handler: async (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'POST') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'POST' });
+              return;
+            }
+            let body;
+            try {
+              body = await readJsonBody(req);
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'invalid_request',
+              });
+              return;
+            }
+            const skillName = typeof body?.name === 'string' ? body.name.trim() : '';
+            if (!skillName) {
+              sendJson(res, 400, { ok: false, error: 'missing_skill_name' });
+              return;
+            }
+            try {
+              const skill = siteSkills.installMarketplaceSkill(skillName);
+              sendJson(res, 200, { ok: true, skill });
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'install_failed',
+              });
+            }
+          },
+        }),
+      'browseokay-browser-context: POST skills/install',
     );
 
     webCtx.effect(
