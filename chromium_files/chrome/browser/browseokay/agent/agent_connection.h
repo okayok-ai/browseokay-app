@@ -80,6 +80,7 @@ class AgentConnection : public base::RefCountedThreadSafe<AgentConnection>,
   // UnbindFromSpaceOnUI no-ops when the Space is gone (its sink list is gone
   // with it); the connection never dereferences a weak pointer that is null.
   base::WeakPtr<Space> bound_space_;
+  bool bound_for_recording_ = false;
   std::string read_pending_;
   scoped_refptr<net::IOBuffer> read_buffer_;
   std::deque<std::string> write_queue_;

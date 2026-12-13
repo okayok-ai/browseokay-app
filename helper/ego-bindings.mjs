@@ -93,6 +93,22 @@ export function installEgoBindings(client, options = {}) {
     return call(method, [options]);
   }
 
+  function callWithOptionsObject(method, args) {
+    if (args.length > 1) {
+      throw invalidArgument(
+        `${method}: expected 0-1 arguments, got ${args.length}`,
+      );
+    }
+    const options = args[0];
+    if (
+      options !== undefined &&
+      (!options || typeof options !== "object" || Array.isArray(options))
+    ) {
+      throw invalidArgument(`${method}: expected options object`);
+    }
+    return call(method, options !== undefined ? [options] : []);
+  }
+
   /**
    * Shared local CDP failure behaviour. When the caller registered
    * onSendCDPMessageError the failure is reported there (documented path for
@@ -198,34 +214,24 @@ export function installEgoBindings(client, options = {}) {
       return call("setAgentTaskState", [state]);
     },
 
-    beginAgentControl(options) {
-      if (arguments.length > 1) {
-        throw invalidArgument(
-          `beginAgentControl: expected 0-1 arguments, got ${arguments.length}`,
-        );
-      }
-      if (
-        options !== undefined &&
-        (!options || typeof options !== "object" || Array.isArray(options))
-      ) {
-        throw invalidArgument("beginAgentControl: expected options object");
-      }
-      return call("beginAgentControl", options !== undefined ? [options] : []);
+    beginAgentControl() {
+      return callWithOptionsObject("beginAgentControl", arguments);
     },
 
-    endAgentControl(options) {
-      if (arguments.length > 1) {
-        throw invalidArgument(
-          `endAgentControl: expected 0-1 arguments, got ${arguments.length}`,
-        );
-      }
-      if (
-        options !== undefined &&
-        (!options || typeof options !== "object" || Array.isArray(options))
-      ) {
-        throw invalidArgument("endAgentControl: expected options object");
-      }
-      return call("endAgentControl", options !== undefined ? [options] : []);
+    endAgentControl() {
+      return callWithOptionsObject("endAgentControl", arguments);
+    },
+
+    beginUserRecording() {
+      return callWithOptionsObject("beginUserRecording", arguments);
+    },
+
+    endUserRecording() {
+      return callWithOptionsObject("endUserRecording", arguments);
+    },
+
+    getActiveBrowserContext() {
+      return callWithOptionsObject("getActiveBrowserContext", arguments);
     },
 
     createTab(url) {

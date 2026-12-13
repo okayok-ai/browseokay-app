@@ -24,6 +24,7 @@ SpaceTargetDiscovery::~SpaceTargetDiscovery() {
 void SpaceTargetDiscovery::SetEnabled(bool enabled) {
   enabled_ = enabled;
   if (enabled_) {
+    ids_.clear();
     Rebind();
   } else {
     Detach();
@@ -48,7 +49,10 @@ void SpaceTargetDiscovery::Rebind() {
   }
   model_->AddObserver(this);
   for (int i = 0; i < model_->count(); ++i) {
-    EmitCreated(model_->GetWebContentsAt(i));
+    content::WebContents* wc = model_->GetWebContentsAt(i);
+    if (!ids_.contains(wc)) {
+      EmitCreated(wc);
+    }
   }
 }
 

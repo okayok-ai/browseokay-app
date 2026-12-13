@@ -263,6 +263,14 @@ void Space::SetTemporaryAgentTitle(std::string title) {
   NotifyOverlay();
 }
 
+void Space::SetUserRecording(bool recording) {
+  if (user_recording_ == recording) {
+    return;
+  }
+  user_recording_ = recording;
+  NotifyOverlay();
+}
+
 void Space::SetDownloadBehavior(SpaceDownloadBehavior behavior,
                                 std::string path) {
   download_behavior_ = behavior;

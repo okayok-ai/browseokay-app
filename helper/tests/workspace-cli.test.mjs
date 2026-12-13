@@ -228,3 +228,33 @@ test("globalThis.ego workspace bindings forward ntp/bookmarks/prefs RPCs", async
   const pref = await globalThis.ego.prefsSet({ "appearance.color_scheme": "light" });
   assert.equal(pref.values["appearance.color_scheme"], "light");
 });
+
+test("bare control command prints help without connecting to a socket", async () => {
+  const res = await runCli(["control"], {
+    sockPath: path.join(os.tmpdir(), "nonexistent-browseokay-sock.sock"),
+  });
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /Usage:\s+browseokay control start/);
+});
+
+test("control status forwards --space id to setAgentTaskState", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bk-ws-ctrl-"));
+  const server = await startFakeAgentChannelServer(path.join(dir, "agent.sock"));
+  t.after(async () => {
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const created = await runCli(
+    ["nodejs", "-e", 'const sp = await ego.createTaskSpace("ctrl-test"); console.log(JSON.stringify({ id: sp.id }));'],
+    { sockPath: server.socketPath },
+  );
+  assert.equal(created.status, 0);
+  const { id } = JSON.parse(created.stdout.trim().split("\n")[0]);
+
+  const statusRes = await runCli(
+    ["control", "status", "working", "--space", String(id)],
+    { sockPath: server.socketPath },
+  );
+  assert.equal(statusRes.status, 0);
+});

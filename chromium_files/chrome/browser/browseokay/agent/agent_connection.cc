@@ -110,6 +110,7 @@ void AgentConnection::BindToSpaceOnUI(Space* space) {
     return;
   }
   bound_space_ = space->GetWeakPtr();
+  bound_for_recording_ = space->user_recording() && !space->IsAssignedToAgent();
   bound_space_->devtools_client().BindSink(this);
 }
 
@@ -118,7 +119,12 @@ void AgentConnection::UnbindFromSpaceOnUI() {
   // Null when the Space was erased before this task ran; its sink list died
   // with the Space, so there is nothing left to unbind.
   if (!bound_space_) {
+    bound_for_recording_ = false;
     return;
+  }
+  if (bound_for_recording_) {
+    bound_space_->SetUserRecording(false);
+    bound_for_recording_ = false;
   }
   bound_space_->devtools_client().UnbindSink(this);
   bound_space_.reset();
@@ -209,21 +215,23 @@ void AgentConnection::HandleCdpOnUI(const std::string& cdp_json) {
                        std::string(ego_errors::kTaskSpaceNotFound)));
     return;
   }
-  if (space->user_in_control() && space->IsAssignedToAgent()) {
-    io_runner_->PostTask(
-        FROM_HERE,
-        base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
-                       std::string(kEgoCdpUserInControl),
-                       std::string(ego_errors::kTaskSpaceUserInControl)));
-    return;
-  }
-  if (!space->IsAssignedToAgent()) {
-    io_runner_->PostTask(
-        FROM_HERE,
-        base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
-                       std::string(kEgoCdpInactive),
-                       std::string(ego_errors::kTaskSpaceInactive)));
-    return;
+  if (!space->user_recording()) {
+    if (space->user_in_control() && space->IsAssignedToAgent()) {
+      io_runner_->PostTask(
+          FROM_HERE,
+          base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
+                         std::string(kEgoCdpUserInControl),
+                         std::string(ego_errors::kTaskSpaceUserInControl)));
+      return;
+    }
+    if (!space->IsAssignedToAgent()) {
+      io_runner_->PostTask(
+          FROM_HERE,
+          base::BindOnce(&AgentConnection::PushCdpErrOnIO, self,
+                         std::string(kEgoCdpInactive),
+                         std::string(ego_errors::kTaskSpaceInactive)));
+      return;
+    }
   }
 
   BindToSpaceOnUI(space);

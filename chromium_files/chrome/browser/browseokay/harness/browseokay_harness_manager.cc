@@ -25,6 +25,7 @@
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
 #include "build/build_config.h"
+#include "chrome/browser/browseokay/agent/agent_channel_server.h"
 #include "chrome/browser/browseokay/shell/local_shell.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/chrome_switches.h"
@@ -143,6 +144,12 @@ bool CopyTemplateFilesIfAvailable(const base::FilePath& src_dir,
     if (!base::CopyFile(src_dir.AppendASCII(name), dst_dir.AppendASCII(name))) {
       return false;
     }
+  }
+  const base::FilePath skills_src = src_dir.AppendASCII("skills");
+  if (base::DirectoryExists(skills_src)) {
+    const base::FilePath skills_dst = dst_dir.AppendASCII("skills");
+    base::DeletePathRecursively(skills_dst);
+    base::CopyDirectory(skills_src, skills_dst, /*recursive=*/true);
   }
   return true;
 }
@@ -589,9 +596,12 @@ void BrowseokayHarnessManager::OnRuntimeResolved(
     options.environment["BROWSEOKAY_EGO_SKILL_DIR"] =
         runtime.skill_dir.value();
   }
-  const base::FilePath sock_path =
+  base::FilePath sock_path =
       base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
           switches::kBrowseokayAgentSock);
+  if (sock_path.empty()) {
+    sock_path = AgentChannelServer::DefaultSocketPath();
+  }
   if (!sock_path.empty()) {
     options.environment["BROWSEOKAY_AGENT_SOCK"] = sock_path.value();
   }

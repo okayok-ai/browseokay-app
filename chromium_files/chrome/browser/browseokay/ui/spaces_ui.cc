@@ -253,7 +253,7 @@ class SpacesMessageHandler : public content::WebUIMessageHandler,
     }
     SpaceService* service = SpaceService::GetInstance();
     BrowserWindowInterface* browser = GetBrowser();
-    Space* current = browser ? service->EnsureBrowserIsSpace(browser) : nullptr;
+    Space* current = browser ? service->FindSpaceByBrowser(browser) : nullptr;
     Profile* profile =
         browser ? browser->GetProfile() : Profile::FromWebUI(web_ui());
     const ProfileMetaInfo profile_meta = ResolveProfileMeta(profile);

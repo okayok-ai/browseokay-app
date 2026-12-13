@@ -2794,6 +2794,9 @@ void SpaceOverlayView::OnTabStripModelChanged(
     TabStripModel* /*tab_strip_model*/,
     const TabStripModelChange& change,
     const TabStripSelectionChange& selection) {
+  if (SpaceService::GetInstance()->is_swapping_stage()) {
+    return;
+  }
   if (show_spaces_manager_ &&
       change.type() == TabStripModelChange::kSelectionOnly &&
       selection.active_tab_changed() && selection.new_contents != nullptr) {

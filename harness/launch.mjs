@@ -2,10 +2,10 @@
 import { spawn } from 'node:child_process';
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -23,20 +23,6 @@ function stopActiveChild(sig = 'SIGTERM') {
       activeChild.kill(sig);
     } catch {}
   }
-}
-
-function syncEgoBrowserSkill() {
-  const candidates = [
-    process.env.BROWSEOKAY_EGO_SKILL_DIR,
-    resolve(__dirname, '..', '..', 'browseokay-agent', 'skills', 'ego-browser'),
-    resolve(__dirname, '..', 'browseokay-agent', 'skill-body'),
-    resolve(__dirname, '..', 'skill-body'),
-  ].filter(Boolean);
-  const src = candidates.find((p) => existsSync(join(p, 'SKILL.md')));
-  if (!src) return;
-  const dst = join(__dirname, '.agents', 'skills', 'ego-browser');
-  mkdirSync(dst, { recursive: true });
-  cpSync(src, dst, { recursive: true, force: true });
 }
 
 function resolveHelperCliPath() {
@@ -91,32 +77,56 @@ function pickFreePort(host) {
   });
 }
 
-function buildRuntimePatch(basePatchPath, dataDir) {
-  const rawOverride = (process.env.BROWSEOKAY_AI_CHAT_MODEL || '').trim();
-  if (!rawOverride) {
-    return basePatchPath;
+function resolveAgentStateDir(dataDir) {
+  const envStateDir = (process.env.EGO_BROWSER_STATE_DIR || '').trim();
+  const rawSock = (process.env.BROWSEOKAY_AGENT_SOCK || '').trim();
+  const candidate = envStateDir
+    ? resolve(envStateDir)
+    : rawSock
+      ? join(dirname(resolve(rawSock)), 'agent-state')
+      : join(dataDir, 'agent-state');
+  mkdirSync(candidate, { recursive: true });
+  try {
+    return realpathSync(candidate);
+  } catch {
+    return candidate;
   }
+}
+
+function buildRuntimePatch(basePatchPath, dataDir, agentStateDir) {
+  const rawOverride = (process.env.BROWSEOKAY_AI_CHAT_MODEL || '').trim();
   const modelId = rawOverride.replace(/^cloud:(?:vercel-ai-gateway\/)?/, '').trim();
-  if (!modelId) {
+  if (!modelId && !agentStateDir) {
     return basePatchPath;
   }
 
   let yaml = readFileSync(basePatchPath, 'utf8');
-  if (!yaml.includes(`id: ${modelId}`)) {
-    const entry =
-      `          - id: ${modelId}\n` +
-      `            name: ${modelId}\n` +
-      `            contextWindow: 128000\n` +
-      `            maxTokens: 8192\n`;
+  if (modelId) {
+    if (!yaml.includes(`id: ${modelId}`)) {
+      const entry =
+        `          - id: ${modelId}\n` +
+        `            name: ${modelId}\n` +
+        `            contextWindow: 128000\n` +
+        `            maxTokens: 8192\n`;
+      yaml = yaml.replace(
+        /(        models:\r?\n)/,
+        `$1${entry}`,
+      );
+    }
     yaml = yaml.replace(
-      /(        models:\r?\n)/,
-      `$1${entry}`,
+      /(- id: agent-default-model[\s\S]*?    model:\s*)([^\r\n]+)/,
+      `$1${modelId}`,
     );
   }
-  yaml = yaml.replace(
-    /(- id: agent-default-model[\s\S]*?    model:\s*)([^\r\n]+)/,
-    `$1${modelId}`,
-  );
+  if (agentStateDir) {
+    yaml = yaml.trimEnd() + '\n\n' +
+      `- id: sandbox-policy\n` +
+      `  config:\n` +
+      `    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'\n` +
+      `    workspaceRoot: !!js process.cwd()\n` +
+      `    additionalWritableRoots:\n` +
+      `      - ${JSON.stringify(agentStateDir)}\n`;
+  }
   const outPath = join(dataDir, 'runtime.patch.yml');
   writeFileSync(outPath, yaml, 'utf8');
   return outPath;
@@ -214,14 +224,16 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   startParentWatchdog(opts.parentPid);
   mkdirSync(opts.dataDir, { recursive: true });
-  syncEgoBrowserSkill();
+
+  const bundledSkillDir = resolve(__dirname, 'skills');
 
   const { dshEntry, dshBin } = await ensureDshInstalled();
   if (shuttingDown) {
     process.exit(0);
   }
   const basePatchPath = resolve(__dirname, 'browseokay.patch.yml');
-  const patchPath = buildRuntimePatch(basePatchPath, opts.dataDir);
+  const agentStateDir = resolveAgentStateDir(opts.dataDir);
+  const patchPath = buildRuntimePatch(basePatchPath, opts.dataDir, agentStateDir);
 
   if (!opts.dumpConfig && (!opts.port || opts.port === '0')) {
     opts.port = await pickFreePort(opts.host);
@@ -238,6 +250,9 @@ async function main() {
   const env = {
     ...process.env,
     DSH_HOME: opts.dataDir,
+    ...(existsSync(bundledSkillDir) && !process.env.DSH_BUNDLED_SKILL_DIR
+      ? { DSH_BUNDLED_SKILL_DIR: bundledSkillDir }
+      : {}),
     ...(helperBinDir
       ? { PATH: `${helperBinDir}${delimiter}${process.env.PATH || ''}` }
       : {}),

@@ -21,6 +21,7 @@
 #include "components/version_info/version_info_with_user_agent.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/web_contents.h"
+#include "ui/base/base_window.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
@@ -460,10 +461,25 @@ SpaceCdpResult HandleSpaceCdpMessage(
       reply_err(kCdpInternalError, "No target with given id found");
       return result;
     }
-    scoped_refptr<content::DevToolsAgentHost> host =
-        content::DevToolsAgentHost::GetOrCreateFor(contents);
-    if (host) {
-      host->Activate();
+    const bool window_visible = space.browser() &&
+                                space.browser()->GetWindow() &&
+                                space.browser()->GetWindow()->IsVisible();
+    if (!window_visible) {
+      if (space.browser()) {
+        if (TabStripModel* model = space.browser()->GetTabStripModel()) {
+          const int idx = model->GetIndexOfWebContents(contents);
+          if (idx != TabStripModel::kNoTab) {
+            model->ActivateTabAt(idx);
+          }
+        }
+      }
+      space.UpdateAgentKeepAlive();
+    } else {
+      scoped_refptr<content::DevToolsAgentHost> host =
+          content::DevToolsAgentHost::GetOrCreateFor(contents);
+      if (host) {
+        host->Activate();
+      }
     }
     reply_ok(base::DictValue());
     return result;
@@ -500,7 +516,13 @@ SpaceCdpResult HandleSpaceCdpMessage(
     }
     NavigateParams nav(space.browser(), GURL(*url), ui::PAGE_TRANSITION_TYPED);
     nav.disposition = WindowOpenDisposition::kNewForegroundTab;
+    const bool window_visible = space.browser()->GetWindow() &&
+                                space.browser()->GetWindow()->IsVisible();
+    if (!window_visible) {
+      nav.window_action = NavigateParams::WindowAction::kNoAction;
+    }
     Navigate(&nav);
+    space.UpdateAgentKeepAlive();
     content::WebContents* contents = nav.navigated_or_inserted_contents;
     std::string new_id;
     if (contents) {

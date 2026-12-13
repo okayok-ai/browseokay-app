@@ -109,6 +109,7 @@ class Space {
   const std::string& temporary_agent_title() const {
     return temporary_agent_title_;
   }
+  bool user_recording() const { return user_recording_; }
   TaskStatus task_status() const { return task_status_; }
   BrowserWindowInterface* browser() const { return browser_; }
 
@@ -179,6 +180,7 @@ class Space {
   void SetUserInControl(bool in_control, std::string reason = {});
   void SetAgentTaskState(std::string state);
   void SetTemporaryAgentTitle(std::string title);
+  void SetUserRecording(bool recording);
   void SetTaskStatus(TaskStatus status);
 
   // Cached full-window PNG data URL so hidden Spaces in single-window mode
@@ -242,6 +244,7 @@ class Space {
   std::string user_in_control_reason_;
   std::string agent_task_state_;
   std::string temporary_agent_title_;
+  bool user_recording_ = false;
   std::string cached_thumbnail_;
   TaskStatus task_status_ = TaskStatus::kNone;
   SpaceDownloadBehavior download_behavior_ = SpaceDownloadBehavior::kDefault;

@@ -333,6 +333,10 @@ stage_harness_templates() {
     [[ -f "$harness_src/$f" ]] || die "missing harness template file: $harness_src/$f"
     install -m 0644 "$harness_src/$f" "$harness_dst/$f"
   done
+  if [[ -d "$harness_src/skills" ]]; then
+    rm -rf "$harness_dst/skills"
+    cp -R "$harness_src/skills" "$harness_dst/skills"
+  fi
 }
 
 write_manifest() {

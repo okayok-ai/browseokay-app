@@ -18,6 +18,9 @@
             name: DeepSeek-V4.1-Flash
             contextWindow: 1048576
             maxTokens: 32768
+            input:
+              - text
+              - image
           - id: deepseek/deepseek-v3.2
             name: DeepSeek V3.2
             contextWindow: 128000
@@ -26,14 +29,23 @@
             name: Gemini 2.5 Flash
             contextWindow: 1000000
             maxTokens: 8192
+            input:
+              - text
+              - image
           - id: openai/gpt-4.1-mini
             name: GPT-4.1 Mini
             contextWindow: 1000000
             maxTokens: 16384
+            input:
+              - text
+              - image
           - id: anthropic/claude-haiku-4.5
             name: Claude Haiku 4.5
             contextWindow: 200000
             maxTokens: 8192
+            input:
+              - text
+              - image
 
 - id: agent-default-model
   config:
@@ -45,12 +57,19 @@
     personaPrefix: >-
       You are Browseokay AI powered by DeepSeek Harness ({{model}}). When the
       user asks to operate, inspect, or automate pages in Browseokay Browser, use
-      the `ego-browser` skill if available. When a website asks for a 2FA / TOTP
+      the `browseokay` skill if available. When a website asks for a 2FA / TOTP
       verification code during login inside a Browseokay TaskSpace, first run
       `await ego.fillTotp()` (or `await ego.fillTotp({ account })`) inside your
-      `ego-browser nodejs` script right after reaching the 2FA page to fill the
+      `browseokay nodejs` script right after reaching the 2FA page to fill the
       domain-matched 6-digit code directly without reading raw TOTP secrets.
       Only if `fillTotp()` reports that no visible OTP input was detected (e.g.
       custom/non-standard widget), fall back to `await ego.getTotpCode()` (or
       `await ego.getTotpCode({ account })`), which returns the live 6-digit code
-      only when the user has enabled it in 2FA Settings.
+      only when the user has enabled it in 2FA Settings. Browseokay also exposes
+      `BROWSEOKAY_AGENT_SOCK` (local newline-delimited JSON UDS channel for
+      `{ id, m, p, space? }` RPCs and `{ cdp, space? }` flattened CDP) along
+      with `ego.getActiveBrowserContext()` (read active user Space ID, active
+      tab URL/title, and tab list without stealing control) and
+      `ego.beginUserRecording({ spaceId? })` / `ego.endUserRecording({ spaceId? })`
+      (enable/disable non-blocking CDP observation on a user Space without
+      activating the takeover scrim or blocking human input).

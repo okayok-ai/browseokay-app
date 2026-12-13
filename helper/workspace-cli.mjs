@@ -40,7 +40,7 @@ const PREFS_HELP = `Usage:
 
 const CONTROL_HELP = `Usage:
   browseokay control start [--title <text>] [--status <text>] [--space <id>] [--profile <id>] [--ttl <ms>] [--pretty]
-  browseokay control status <text> [--pretty]
+  browseokay control status <text> [--space <id>] [--pretty]
   browseokay control stop [--space <id>] [--profile <id>] [--pretty]
 `;
 
@@ -236,8 +236,8 @@ function profileOpts(flags) {
   return flags.profile ? [{ profileId: flags.profile }] : [];
 }
 
-async function callRpc(client, method, params) {
-  const res = await client.call(method, params, { spaceId: null });
+async function callRpc(client, method, params, spaceId = null) {
+  const res = await client.call(method, params, { spaceId });
   if (res && typeof res === "object" && "error" in res) {
     const err = new Error(String(res.error));
     if ("error_code" in res) {
@@ -588,7 +588,11 @@ function helpForCommand(command) {
 }
 
 async function handleControlCommand(client, positionals, flags) {
-  const sub = positionals[0] || "start";
+  const sub = positionals[0];
+  if (!sub) {
+    process.stdout.write(CONTROL_HELP);
+    return 0;
+  }
   const parseSpaceFlag = () => {
     if (flags.space === undefined) return undefined;
     const n = Number(flags.space);
@@ -620,7 +624,8 @@ async function handleControlCommand(client, positionals, flags) {
     if (!text) {
       throw new Error("control status requires <text>");
     }
-    const res = await callRpc(client, "setAgentTaskState", [text]);
+    const spaceId = parseSpaceFlag() ?? null;
+    const res = await callRpc(client, "setAgentTaskState", [text], spaceId);
     writeJson(res, flags.pretty);
     return 0;
   }
@@ -653,7 +658,7 @@ export async function runWorkspaceCommand(
     return 2;
   }
 
-  if (parsed.flags.help) {
+  if (parsed.flags.help || (command === "control" && parsed.positionals.length === 0)) {
     process.stdout.write(helpForCommand(command));
     return 0;
   }

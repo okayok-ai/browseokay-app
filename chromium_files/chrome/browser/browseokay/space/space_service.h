@@ -202,10 +202,11 @@ class SpaceService {
   Space* FindSpace(int id);
   const Space* FindSpace(int id) const;
   Space* FindSpaceByBrowser(BrowserWindowInterface* browser);
+  bool is_swapping_stage() const { return swapping_stage_; }
 
   std::vector<SpaceCardSnapshot> SpaceCardSnapshots() const;
   std::vector<SpaceCardSnapshot> SpaceCardSnapshotsForProfile(
-      const std::string& profile_id);
+      const std::string& profile_id) const;
   std::vector<OtherProfileRunningSummary> OtherProfilesRunningAgents(
       const std::string& exclude_profile_id) const;
 
@@ -337,6 +338,14 @@ class SpaceService {
                                 const base::DictValue& options);
   base::Value EndAgentControl(std::optional<int> selected_space_id,
                               const base::DictValue& options);
+  // Non-blocking user recording observer hook so CDP recording attaches
+  // without activating the takeover scrim.
+  base::Value BeginUserRecording(std::optional<int> selected_space_id,
+                                 const base::DictValue& options);
+  base::Value EndUserRecording(std::optional<int> selected_space_id,
+                               const base::DictValue& options);
+  base::Value GetActiveBrowserContext(std::optional<int> selected_space_id,
+                                      const base::DictValue& options);
   bool AcquireWorkspaceAgentControl(
       std::optional<int> selected_space_id,
       const std::optional<std::string>& profile_id,
@@ -356,6 +365,8 @@ class SpaceService {
   base::Value SuccessTask(const Space& space) const;
 
   struct TemporaryControlLease;
+
+  void MarkBrowserRetiring(BrowserWindowInterface* browser);
 
   Space* RequireSelectedSpace(std::optional<int> selected_space_id,
                               base::Value* error_out);
@@ -434,6 +445,9 @@ class SpaceService {
   int undo_token_ = 0;
   uint64_t overview_show_gen_ = 0;
   bool close_prompt_open_ = false;
+  bool swapping_stage_ = false;
+  std::map<const BrowserWindowInterface*, base::CallbackListSubscription>
+      retiring_browsers_;
   std::unordered_set<std::string> closed_loaded_profiles_;
   bool space_order_loaded_ = false;
   int prepared_new_space_id_ = 0;

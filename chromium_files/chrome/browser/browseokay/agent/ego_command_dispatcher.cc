@@ -287,6 +287,27 @@ base::Value EgoCommandDispatcher::Dispatch(const std::string& name,
     }
     return spaces->EndAgentControl(selected_space_id_, opts);
   }
+  if (name == "beginUserRecording") {
+    base::DictValue opts;
+    if (!params.empty() && params[0].is_dict()) {
+      opts = params[0].GetDict().Clone();
+    }
+    return spaces->BeginUserRecording(selected_space_id_, opts);
+  }
+  if (name == "endUserRecording") {
+    base::DictValue opts;
+    if (!params.empty() && params[0].is_dict()) {
+      opts = params[0].GetDict().Clone();
+    }
+    return spaces->EndUserRecording(selected_space_id_, opts);
+  }
+  if (name == "getActiveBrowserContext") {
+    base::DictValue opts;
+    if (!params.empty() && params[0].is_dict()) {
+      opts = params[0].GetDict().Clone();
+    }
+    return spaces->GetActiveBrowserContext(selected_space_id_, opts);
+  }
   auto acquire_workspace_control = [&](const std::string& title,
                                        const std::string& status,
                                        base::Value* error_out) {
