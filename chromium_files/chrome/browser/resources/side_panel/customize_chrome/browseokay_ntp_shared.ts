@@ -700,24 +700,6 @@ export const BRAND_PRESETS: BrandPreset[] = [
     renderSvg: () => html`<svg viewBox="0 0 24 24" fill="none"><path d="M4.2 7.2v9.6a1.2 1.2 0 0 0 1.2 1.2h2.2V11l4.4 3.3L16.4 11v7h2.2a1.2 1.2 0 0 0 1.2-1.2V7.2L16.4 9.8 12 13.1 7.6 9.8 4.2 7.2z" fill="#4285F4"/><path d="M4.2 7.2L7.6 9.8V18H5.4a1.2 1.2 0 0 1-1.2-1.2V7.2z" fill="#4285F4"/><path d="M19.8 7.2L16.4 9.8V18h2.2a1.2 1.2 0 0 0 1.2-1.2V7.2z" fill="#34A853"/><path d="M4.2 7.2a1.5 1.5 0 0 1 2.4-1.2L12 10l5.4-4a1.5 1.5 0 0 1 2.4 1.2l-3.4 2.6L12 13.1 7.6 9.8 4.2 7.2z" fill="#EA4335"/></svg>`,
   },
   {
-    key: 'yuque',
-    hosts: ['yuque.com'],
-    title: '语雀',
-    bg: '#ffffff',
-    fg: '#00b96b',
-    darkFg: '#34d399',
-    renderSvg: () => html`<svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.8 5.2c-2.6-.1-4.8 1.2-6 3.1-1.3-.4-2.8-.2-4.1.6-2 1.3-3 3.7-2.7 6.2.1 1 .5 1.9 1.1 2.7 2.8.6 5.8-.3 7.8-2.4 1.5-1.6 2.3-3.7 2.3-5.9l2.6-1.5c-.2-1.5-.6-2.7-1-2.8z"/></svg>`,
-  },
-  {
-    key: 'feishu',
-    hosts: ['feishu.cn', 'larksuite.com'],
-    title: '飞书',
-    bg: '#ffffff',
-    fg: '#3370ff',
-    darkFg: '#60a5fa',
-    renderSvg: () => html`<svg viewBox="0 0 24 24" fill="none"><path d="M4.5 7.4l7.8 4.5-3.4 5.9L4.5 7.4z" fill="#00d6b9"/><path d="M12.3 11.9l7.2-4.4-5.7 9.8-4.9.5 3.4-5.9z" fill="#3370ff"/><path d="M9 17.8l10.5-10.3-4 10.6-6.5-.3z" fill="#1456f0" fill-opacity="0.9"/></svg>`,
-  },
-  {
     key: 'youtube',
     hosts: ['youtube.com', 'youtu.be'],
     title: 'YouTube',
@@ -799,15 +781,6 @@ export const BRAND_PRESETS: BrandPreset[] = [
     renderSvg: () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5.2L6.8 14.8M12 5.2l5.2 9.6M5.2 14.8h13.6M8.5 17.6l-1 1.6M15.5 17.6l1 1.6"/></svg>`,
   },
   {
-    key: 'tencentvideo',
-    hosts: ['v.qq.com'],
-    title: '腾讯视频',
-    bg: '#ffffff',
-    fg: '#ff6a00',
-    darkFg: '#fb923c',
-    renderSvg: () => html`<svg viewBox="0 0 24 24" fill="none"><path d="M6.4 5.5l12.4 6.5-12.4 6.5V5.5z" fill="#ff5e00"/><path d="M8.6 7.7l8.2 4.3-8.2 4.3V7.7z" fill="#00b7ff"/><path d="M10.4 9.5l4.8 2.5-4.8 2.5V9.5z" fill="#73d13d"/></svg>`,
-  },
-  {
     key: 'juejin',
     hosts: ['juejin.cn'],
     title: '掘金',
@@ -860,15 +833,6 @@ export const BRAND_PRESETS: BrandPreset[] = [
     fg: '#ffffff',
     darkFg: '#fb923c',
     renderSvg: () => html`<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.3099 9.9008c.5285 0 .9584.4284.9584.9589 0 .5276-.4299.958-.9584.958-.5276 0-.9585-.4304-.9585-.958 0-.5305.4309-.959.9585-.959zm2.3899 3.0462h-10.408v-.9595h4.15V9.7591h-2.8869v-.768h2.8868v-.9234h-2.508v.2034h-1.6418V5.3733h1.6418v.3497c.4945-.0607 1.463-.1814 2.5175-.2956v-.8257h1.8522v.6408c.9249-.0807 1.753-.1312 2.211-.1112 1.489.0716 2.4449.2816 2.485 1.273.0356.989-1.4244 1.9043-1.4244 1.9043l-.4509-.4338v.1929h-2.8116v.9233h3.229v.768h-3.229v2.2285h4.3873v.9595zM21.5259 7.299l-.0115-.0115s1.3722-.7595.3427-1.272c-.8633-.43-5.5346.3056-6.9234.6257v.6578h6.5922zM1.8822 6.4166c.5515 0 .9985-.449.9985-1 0-.5531-.447-.9995-.9985-.9995a.9984.9984 0 00-1.001.9995c0 .551.4463 1 1.001 1zm3.4094-.8596c.252-.4364.3717-.7195.3717-.7195l-1.466-.4123S3.6068 6.3546 2.5527 7.253c0 0 1.0195.5897 1.0095.5732a9.6444 9.6444 0 00.782-.8793c.2345-.1017.4585-.198.6794-.2876-.2715.487-.7094 1.219-1.1478 1.6809l.6178.5385s.4198-.4033.8792-.8907h.5246v.8993H3.8557v.7204h2.0416v1.7235c-.025 0-.0521 0-.0782-.002-.224-.0106-.5751-.0476-.7124-.265-.1678-.2636-.044-.7496-.0346-1.0457H3.6608l-.0496.026s-.517 2.3142 1.489 2.2621c1.8793.0521 2.9544-.523 3.4725-.9178l.2064.7645 1.1583-.4825-.785-1.9183-.941.292.1764.6574c-.2415.1809-.518.3157-.8187.4134V9.6076h1.995v-.7204h-1.995v-.8993h2.003v-.72h-3.557c.2565-.3111.4589-.5982.5095-.78L5.9058 6.32c2.6603-.9519 4.1408-.7886 4.1278.773v4.1128s.1568 1.4124-1.461 1.3107l-.8757-.188-.207.8307s3.7822 1.0812 4.0913-1.8246c.3096-2.9058-.0767-4.7576-.0767-4.7576s-.3451-2.6824-6.213-1.02zM.0582 12.1534l1.5867.9905c1.0967-2.3813 1.0265-2.0657 1.302-2.92.2832-.8737.3453-1.54-.1362-2.023-.6172-.6197-.6844-.6773-1.6017-1.3582L.5487 7.8562l1.2164.7576s.8141.4153.4274 1.1903c-.3617.7375-2.1343 2.3493-2.1343 2.3493zm19.94 6.8484s-.0186.523-.6704.523c-.5892 0-.6363-.4113-.6363-.4113-.2485.2996-.6207.4549-1.0696.4549-.7606 0-1.2961-.5135-1.2961-1.2896 0-.786.5576-1.28 1.3983-1.28.3832 0 .725.1462.9258.4037.0066-.0706.0136-.1362.0136-.1968 0-.5622-.3092-.8127-1.01-.8127-.3382 0-.6659.0486-1.0136.1408.1107-.219.1924-.3793.2971-.4574.1202-.0972.4294-.1408.9419-.1408 1.269 0 1.742.4259 1.742 1.4279v1.2024c0 .3161.033.4359.3772.4359zm-1.3272-.745c0-.4815-.2555-.747-.6378-.747-.4043 0-.6668.2825-.6668.7595 0 .467.2775.7615.6533.7615.3882 0 .6513-.275.6513-.774zm5.2706-.501c0 1.1528-.6924 1.8271-1.7786 1.8271-1.0957 0-1.7766-.6743-1.7766-1.8271 0-1.1584.6809-1.8252 1.7766-1.8252 1.0862 0 1.7786.6719 1.7786 1.8252zm-1.0867 0c0-.8693-.237-1.2997-.692-1.2997-.4734 0-.6938.4304-.6938 1.2997 0 .8662.2204 1.299.6939 1.299.467 0 .6919-.4328.6919-1.299zm-7.1313-.0441c0 1.1703-.6534 1.8567-1.5767 1.8567-.4233 0-.8056-.1633-1.0466-.47 0 0-.1082.4264-.6618.4264-.6884 0-.6644-.523-.6644-.523.3868.0165.3758-.2145.3758-.436v-2.8862c0-.3552-.0742-.4795-.4269-.4865.0136-.1072.0777-.5376.6789-.5376.8156 0 .7615.9149.7615.9149v.786c.229-.268.5516-.3942.9905-.3942.9624 0 1.5697.6447 1.5697 1.7495zm-1.0937.0806c0-.8983-.2716-1.3557-.7616-1.3557-.4393 0-.74.3968-.74 1.1047v.3602c0 .7205.3152 1.1168.7631 1.1168.477 0 .7385-.4134.7385-1.226zm-3.2425-.0365c0 1.1528-.688 1.8271-1.7806 1.8271-1.0937 0-1.7726-.6743-1.7726-1.8271 0-1.1584.6789-1.8252 1.7726-1.8252 1.0927 0 1.7806.6719 1.7806 1.8252zm-1.0832 0c0-.8693-.236-1.2997-.6974-1.2997-.467 0-.6874.4304-.6874 1.2997 0 .8662.2205 1.299.6874 1.299.469 0 .6974-.4328.6974-1.299zm-5.9895-2.716c-.268.0782-.7901.0972-1.5516.0972-.925 0-1.5391-.039-1.8543-.039-.5195 0-.7254.1342-.9088.6592.3006-.1017.6729-.1087 1.1353-.1087.3512 0 .4108.0431.4108.2941V18.846c0 .2821.1178.6789.7255.6789.7104 0 .8346-.526.8346-.526-.3552-.007-.4248-.1313-.4248-.4865V15.952c0-.2675.1012-.2795.471-.2795.1252 0 .2094.007.2605.007.545 0 .6883-.1047.9018-.6398zm3.1303 3.962s-.018.523-.6664.523c-.556 0-.6403-.4113-.6403-.4113-.248.2996-.6207.4549-1.0656.4549-.7655 0-1.2996-.5135-1.2996-1.2896 0-.786.557-1.28 1.3993-1.28.3843 0 .7274.1462.9258.4037.0036-.0706.0106-.1362.0106-.1968 0-.5622-.3051-.8127-1.007-.8127-.3382 0-.6669.0486-1.015.1408.1131-.219.1923-.3793.2945-.4574.1293-.0972.4329-.1408.9469-.1408 1.265 0 1.746.4259 1.746 1.4279v1.2024c0 .3161.0276.4359.3708.4359zm-1.3262-.745c0-.4815-.2555-.747-.6378-.747-.4013 0-.6668.2825-.6668.7595 0 .467.279.7615.6513.7615.3893 0 .6533-.275.6533-.774z"/></svg>`,
-  },
-  {
-    key: 'jd',
-    hosts: ['jd.com'],
-    title: '京东',
-    bg: '#e1251b',
-    fg: '#ffffff',
-    darkFg: '#f87171',
-    renderSvg: () => html`<svg viewBox="0 0 24 24" fill="currentColor"><text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="800" font-family="system-ui,-apple-system,sans-serif">JD</text></svg>`,
   },
   {
     key: 'xiaohongshu',
@@ -1115,10 +1079,10 @@ export const DEFAULT_BO_SITES: BrowseokaySite[] = [
   // Row 2: Dev, Cloud & Workspace
   {title: 'GitHub', url: 'https://github.com', brandKey: 'github'},
   {title: 'Gmail', url: 'https://mail.google.com', brandKey: 'gmail'},
-  {title: '飞书', url: 'https://www.feishu.cn', brandKey: 'feishu'},
+  {title: '飞书', url: 'https://www.feishu.cn', iconMode: 'favicon'},
   {title: 'Notion', url: 'https://notion.so', brandKey: 'notion'},
   {title: 'Figma', url: 'https://figma.com', brandKey: 'figma'},
-  {title: '语雀', url: 'https://www.yuque.com', brandKey: 'yuque'},
+  {title: '语雀', url: 'https://www.yuque.com', iconMode: 'favicon'},
   {
     type: 'folder',
     id: 'folder-cloud-dev',
@@ -1159,14 +1123,14 @@ export const RECOMMENDED_SITES: BrowseokaySite[] = [
   {title: 'Perplexity', url: 'https://www.perplexity.ai', brandKey: 'perplexity'},
   {title: 'Stripe', url: 'https://dashboard.stripe.com', brandKey: 'stripe'},
   {title: 'App Store', url: 'https://appstoreconnect.apple.com', brandKey: 'appstore'},
-  {title: '腾讯视频', url: 'https://v.qq.com', brandKey: 'tencentvideo'},
+  {title: '腾讯视频', url: 'https://v.qq.com', iconMode: 'favicon'},
   {title: '掘金', url: 'https://juejin.cn', brandKey: 'juejin'},
   {title: 'QQ邮箱', url: 'https://mail.qq.com', brandKey: 'qqmail'},
   {title: 'Google 翻译', url: 'https://translate.google.com', brandKey: 'translate'},
   {title: 'Docker Hub', url: 'https://hub.docker.com', brandKey: 'docker'},
   {title: 'npm', url: 'https://www.npmjs.com', brandKey: 'npm'},
   {title: '淘宝', url: 'https://www.taobao.com', brandKey: 'taobao'},
-  {title: '京东', url: 'https://www.jd.com', brandKey: 'jd'},
+  {title: '京东', url: 'https://www.jd.com', iconMode: 'favicon'},
   {title: '小红书', url: 'https://www.xiaohongshu.com', brandKey: 'xiaohongshu'},
   {title: '百度', url: 'https://www.baidu.com', brandKey: 'baidu'},
 ];
@@ -1444,6 +1408,16 @@ export function getSiteFallbackGradient(rawUrl: string): string {
   }
   const idx = Math.abs(hash) % SITE_FALLBACK_GRADIENTS.length;
   return SITE_FALLBACK_GRADIENTS[idx]!;
+}
+
+export function getSiteSolidColor(rawUrl: string): string {
+  const key = extractSiteHostname(rawUrl) || rawUrl || 'site';
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+  }
+  const idx = Math.abs(hash) % SOLID_ICON_COLORS.length;
+  return SOLID_ICON_COLORS[idx]!;
 }
 
 export function renderSearchEngineSvg(id: SearchEngineId): TemplateResult {
@@ -1807,6 +1781,11 @@ export function clearBrowseokayPendingAction(): Promise<{ok: boolean}> {
 export function fetchBrowseokaySiteTitle(
     url: string): Promise<{ok: boolean, title?: string}> {
   return sendWithPromise('browseokayNtpFetchSiteTitle', url);
+}
+
+export function probeBrowseokaySiteFavicon(
+    url: string): Promise<{ok: boolean}> {
+  return sendWithPromise('browseokayNtpProbeSiteFavicon', url);
 }
 
 export function getBrowseokayAccountStatus(): Promise<BrowseokayAccountStatus> {

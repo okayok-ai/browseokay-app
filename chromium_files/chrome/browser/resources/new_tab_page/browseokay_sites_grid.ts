@@ -735,11 +735,6 @@ export class BrowseokaySitesGridElement extends CrLitElement {
         fg = '#18181b';
         imgUrl = lobeIcon.svgUrl;
         failKey = lobeFailKey;
-      } else if (!favFailed) {
-        bg = '#fff';
-        fg = '#18181b';
-        imgUrl = favicon2Url(site.url);
-        failKey = favFailKey;
       } else {
         bg = getSiteFallbackGradient(site.url);
         fg = '#fff';
@@ -765,12 +760,6 @@ export class BrowseokaySitesGridElement extends CrLitElement {
       fg = simpleIcon.fg;
       imgUrl = simpleIcon.svgUrl;
       failKey = simpleFailKey;
-      extraClass = 'mode-brand';
-    } else if (!favFailed) {
-      bg = '#fff';
-      fg = '#18181b';
-      imgUrl = favicon2Url(site.url);
-      failKey = favFailKey;
       extraClass = 'mode-brand';
     } else {
       bg = getSiteFallbackGradient(site.url);

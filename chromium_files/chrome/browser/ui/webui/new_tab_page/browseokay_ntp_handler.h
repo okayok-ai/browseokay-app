@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/values.h"
@@ -21,6 +22,10 @@ class Profile;
 namespace content {
 class WebUIDataSource;
 }  // namespace content
+
+namespace net {
+class HttpResponseHeaders;
+}  // namespace net
 
 namespace network {
 class SimpleURLLoader;
@@ -62,6 +67,7 @@ class BrowseokayNtpHandler
   void HandleOpenCustomize(const base::ListValue& args);
   void HandleClearPendingAction(const base::ListValue& args);
   void HandleFetchSiteTitle(const base::ListValue& args);
+  void HandleProbeSiteFavicon(const base::ListValue& args);
   void HandleGetAccountStatus(const base::ListValue& args);
   void HandleStartSignIn(const base::ListValue& args);
   void HandleCloudFetch(const base::ListValue& args);
@@ -118,6 +124,8 @@ class BrowseokayNtpHandler
 
   void OnSiteHtmlFetched(std::string callback_id,
                          std::optional<std::string> response_body);
+  void OnSiteFaviconProbed(std::string callback_id,
+                           scoped_refptr<net::HttpResponseHeaders> headers);
 
   PrefChangeRegistrar pref_registrar_;
   base::ScopedObservation<browseokay::BrowseokayAccountService,

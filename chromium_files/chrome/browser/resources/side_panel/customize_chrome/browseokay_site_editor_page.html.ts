@@ -40,6 +40,20 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
     <div class="edit-label">选择图标</div>
     <div class="choice-grid">
       <button type="button"
+          class="choice-btn ${this.iconMode_ === 'favicon' ? 'active' : ''}"
+          data-mode="favicon" @click="${this.onModeClick_}">
+        <div class="choice-box" style="${this.getPreviewSiteFaviconBoxStyle_()}">
+          ${this.getPreviewSiteFaviconUrl_() ? html`
+            <img class="choice-favicon" src="${this.getPreviewSiteFaviconUrl_()}"
+                @error="${this.onFaviconError_}">
+          ` : html`
+            <span>${this.getGlyphText_().slice(0, 1).toUpperCase()}</span>
+          `}
+        </div>
+        <span>网站 Logo</span>
+      </button>
+
+      <button type="button"
           class="choice-btn ${this.iconMode_ === 'default' ? 'active' : ''}"
           data-mode="default" @click="${this.onModeClick_}">
         <div class="choice-box" style="${this.getPreviewSimpleBoxStyle_()}">
@@ -69,20 +83,6 @@ export function getHtml(this: BrowseokaySiteEditorPageElement) {
           `}
         </div>
         <span>Lobe 图标</span>
-      </button>
-
-      <button type="button"
-          class="choice-btn ${this.iconMode_ === 'favicon' ? 'active' : ''}"
-          data-mode="favicon" @click="${this.onModeClick_}">
-        <div class="choice-box" style="${this.getPreviewSiteFaviconBoxStyle_()}">
-          ${this.getPreviewSiteFaviconUrl_() ? html`
-            <img class="choice-favicon" src="${this.getPreviewSiteFaviconUrl_()}"
-                @error="${this.onFaviconError_}">
-          ` : html`
-            <span>${this.getGlyphText_().slice(0, 1).toUpperCase()}</span>
-          `}
-        </div>
-        <span>网站 Logo</span>
       </button>
 
       <button type="button"

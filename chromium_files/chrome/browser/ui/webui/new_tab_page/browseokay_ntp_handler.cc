@@ -46,6 +46,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
 #include "net/base/net_errors.h"
+#include "net/http/http_response_headers.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
@@ -636,6 +637,10 @@ void BrowseokayNtpHandler::RegisterMessages() {
       base::BindRepeating(&BrowseokayNtpHandler::HandleFetchSiteTitle,
                           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
+      "browseokayNtpProbeSiteFavicon",
+      base::BindRepeating(&BrowseokayNtpHandler::HandleProbeSiteFavicon,
+                          base::Unretained(this)));
+  web_ui()->RegisterMessageCallback(
       "browseokayNtpGetAccountStatus",
       base::BindRepeating(&BrowseokayNtpHandler::HandleGetAccountStatus,
                           base::Unretained(this)));
@@ -907,7 +912,10 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
   PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
   if (prefs) {
     is_saving_ = true;
+    const bool has_config_patch = payload.Find("config") != nullptr;
+    bool synced_data_mutated = false;
     if (const base::Value* wallpaper = payload.Find("wallpaper")) {
+      synced_data_mutated = true;
       if (wallpaper->is_dict()) {
         base::DictValue next_wp = wallpaper->GetDict().Clone();
         const std::string* wp_url = next_wp.FindString("url");
@@ -939,6 +947,7 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
       }
     }
     if (const base::Value* sites = payload.Find("sites")) {
+      synced_data_mutated = true;
       if (sites->is_list()) {
         std::string serialized;
         if (base::JSONWriter::Write(*sites, &serialized)) {
@@ -959,22 +968,48 @@ void BrowseokayNtpHandler::HandleSaveState(const base::ListValue& args) {
       }
     }
     if (std::optional<int> dim = payload.FindInt("dim")) {
+      synced_data_mutated = true;
       prefs->SetInteger(browseokay::kNtpDimPref, std::clamp(*dim, 0, 70));
     }
     if (std::optional<int> blur = payload.FindInt("blur")) {
+      synced_data_mutated = true;
       prefs->SetInteger(browseokay::kNtpBlurPref, std::clamp(*blur, 0, 20));
     }
     if (std::optional<bool> minimal = payload.FindBool("minimalMode")) {
+      synced_data_mutated = true;
       prefs->SetBoolean(browseokay::kNtpMinimalModePref, *minimal);
     }
     if (std::optional<bool> show_clock = payload.FindBool("showClock")) {
+      synced_data_mutated = true;
       prefs->SetBoolean(browseokay::kNtpShowClockPref, *show_clock);
     }
     if (std::optional<bool> daily = payload.FindBool("dailyWallpaper")) {
+      synced_data_mutated = true;
       prefs->SetBoolean(browseokay::kNtpDailyWallpaperPref, *daily);
     }
     if (const std::string* date = payload.FindString("dailyLastDate")) {
       prefs->SetString(browseokay::kNtpDailyLastDatePref, *date);
+    }
+    if (synced_data_mutated && !has_config_patch) {
+      base::DictValue next_config;
+      const std::string& cfg_json =
+          prefs->GetString(browseokay::kNtpConfigJsonPref);
+      if (!cfg_json.empty()) {
+        if (auto parsed =
+                base::JSONReader::ReadDict(cfg_json, base::JSON_PARSE_RFC)) {
+          next_config = std::move(*parsed);
+        }
+      }
+      const double last_synced =
+          next_config.FindDouble("lastSyncedLocalModifiedAt").value_or(0.0);
+      const double now_ms = std::max(
+          static_cast<double>(base::Time::Now().InMillisecondsSinceUnixEpoch()),
+          last_synced + 1.0);
+      next_config.Set("localModifiedAt", now_ms);
+      std::string serialized;
+      if (base::JSONWriter::Write(next_config, &serialized)) {
+        prefs->SetString(browseokay::kNtpConfigJsonPref, serialized);
+      }
     }
     is_saving_ = false;
     NotifyStateChanged();
@@ -1349,6 +1384,83 @@ void BrowseokayNtpHandler::OnSiteHtmlFetched(
   if (!title.empty()) {
     res.Set("title", title);
   }
+  ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+}
+
+void BrowseokayNtpHandler::HandleProbeSiteFavicon(const base::ListValue& args) {
+  if (args.size() < 2 || !args[0].is_string() || !args[1].is_string()) {
+    return;
+  }
+  AllowJavascript();
+  const std::string callback_id = args[0].GetString();
+  const GURL target_url(args[1].GetString());
+  if (!target_url.is_valid() || !target_url.SchemeIsHTTPOrHTTPS()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  const std::string host = base::ToLowerASCII(target_url.host());
+  if (host == "localhost" || host == "127.0.0.1" || host.ends_with(".local") ||
+      target_url.HostIsIPAddress()) {
+    base::DictValue res;
+    res.Set("ok", true);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  Profile* profile = GetProfileSafely(web_ui());
+  content::StoragePartition* partition =
+      profile ? profile->GetDefaultStoragePartition() : nullptr;
+  auto factory =
+      partition ? partition->GetURLLoaderFactoryForBrowserProcess() : nullptr;
+  if (!factory) {
+    base::DictValue res;
+    res.Set("ok", false);
+    ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
+    return;
+  }
+
+  std::string origin = target_url.DeprecatedGetOriginAsURL().spec();
+  if (!origin.empty() && origin.back() == '/') {
+    origin.pop_back();
+  }
+  const std::string probe_url = base::StrCat({
+      "https://t0.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=",
+      base::EscapeQueryParamValue(origin, /*use_plus=*/false),
+      "&size=128",
+  });
+
+  auto req = std::make_unique<network::ResourceRequest>();
+  req->url = GURL(probe_url);
+  req->method = "HEAD";
+  req->credentials_mode = network::mojom::CredentialsMode::kOmit;
+
+  auto loader = network::SimpleURLLoader::Create(std::move(req),
+                                                 kSiteMetaTrafficAnnotation);
+  loader->SetAllowHttpErrorResults(true);
+  loader->SetTimeoutDuration(base::Seconds(3));
+
+  network::SimpleURLLoader* raw_loader = loader.get();
+  active_loaders_[callback_id] = std::move(loader);
+  raw_loader->DownloadHeadersOnly(
+      factory.get(),
+      base::BindOnce(&BrowseokayNtpHandler::OnSiteFaviconProbed,
+                     weak_factory_.GetWeakPtr(), callback_id));
+}
+
+void BrowseokayNtpHandler::OnSiteFaviconProbed(
+    std::string callback_id,
+    scoped_refptr<net::HttpResponseHeaders> headers) {
+  active_loaders_.erase(callback_id);
+  if (!IsJavascriptAllowed()) {
+    return;
+  }
+  const bool ok =
+      headers && headers->response_code() >= 200 && headers->response_code() < 300;
+  base::DictValue res;
+  res.Set("ok", ok);
   ResolveJavascriptCallback(base::Value(callback_id), std::move(res));
 }
 
