@@ -16,6 +16,18 @@ browseokay skill
 
 ## Quick Start
 
+### 1. Read the User's Active Tab Zero-Invasively (`browseokay read`)
+
+To read the active browser tab (text, headings, tables, links) **without** opening a new tab or showing an Agent takeover overlay:
+
+```bash
+browseokay read
+```
+
+Inside `browseokay nodejs`, `await ego.readActiveTab()` provides the same read-only snapshot object (`{ ok, url, title, headings, text, links, tables }`).
+
+### 2. Automate or Extract Across Pages (`browseokay nodejs`)
+
 Run a multi-step browser script in Node.js (top-level `await` supported, ES module runtime):
 
 ```bash
@@ -27,7 +39,11 @@ console.log(await page.snapshot());
 EOF
 ```
 
-In PowerShell / restricted shells without heredoc, write a `.mjs` file or pass `-e '...'` (with double quotes inside JS and absolute file paths for any disk I/O).
+For reusable Skill `scripts/*.mjs` files, pass the script file and parameters directly (`globalThis.params` / `globalThis.args`):
+
+```bash
+browseokay nodejs --file "/path/to/skill/scripts/run.mjs" --arg query=foo --arg limit=10
+```
 
 When a goal finishes cleanly, close out the TaskSpace in a new round:
 
@@ -52,7 +68,7 @@ Read these files (paths relative to this skill directory) only when the task nee
 
 | Topic | File |
 |---|---|
-| Workspace CLI (`ntp`, `bookmarks`, `prefs`, `control`, `record`, `import`) | `references/workspace-cli.md` |
+| Workspace CLI (`read`, `ntp`, `bookmarks`, `prefs`, `control`, `record`, `import`) | `references/workspace-cli.md` |
 | Active browser context, non-blocking recording, 2FA TOTP, `BROWSEOKAY_AGENT_SOCK` | `references/advanced-channel.md` |
-| Record manual actions & distill reusable Skill | Skill `browseokay-record-skill` (`browseokay record start\|status\|stop`) |
-| Auto-explore a site & generate reusable Skill | Skill `browseokay-explore-site` |
+| Record manual actions & distill reusable Skill | Skill `site-record` (`browseokay record start\|status\|stop`) |
+| Auto-explore a site & generate reusable Skill | Skill `site-map` |

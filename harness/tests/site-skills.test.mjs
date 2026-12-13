@@ -57,6 +57,12 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     `---\nname: github\ndescription: Local GitHub Skill\ndomains: ["github.com"]\n---\n# Local GitHub\n`,
     'utf8',
   );
+  mkdirSync(join(userSkillsDir, 'github', 'scripts'), { recursive: true });
+  writeFileSync(
+    join(userSkillsDir, 'github', 'scripts', 'trending.mjs'),
+    'console.log("trending");\n',
+    'utf8',
+  );
   writeFileSync(
     seedPath,
     JSON.stringify({
@@ -76,6 +82,9 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
           references: {
             'stories.md': '# Stories\n',
           },
+          scripts: {
+            'frontpage.mjs': 'console.log("hn");\n',
+          },
         },
       ],
     }),
@@ -93,10 +102,14 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     assert.equal(ghMatches[0].source, 'local');
     assert.equal(ghMatches[0].installed, true);
     assert.equal(ghMatches[0].description, 'Local GitHub Skill');
+    assert.equal(ghMatches[0].scripts.length, 1);
+    assert.equal(ghMatches[0].scripts[0].name, 'trending.mjs');
 
     const promptGh = registry.formatMatchedSkillsPrompt('https://github.com/trending');
     assert.match(promptGh, /<matched_site_skills domain="github\.com">/);
     assert.match(promptGh, /skill "github" \(local,/);
+    assert.match(promptGh, /trending\.mjs/);
+    assert.match(promptGh, /Fast path:/);
 
     const hnBefore = registry.matchUrl('https://news.ycombinator.com/news');
     assert.equal(hnBefore.length, 1);
@@ -109,10 +122,16 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     const installed = registry.installMarketplaceSkill('hackernews');
     assert.equal(installed.source, 'local');
     assert.equal(installed.installed, true);
+    assert.equal(installed.scripts.length, 1);
+    assert.equal(installed.scripts[0].name, 'frontpage.mjs');
     assert.ok(existsSync(join(userSkillsDir, 'hackernews', 'SKILL.md')));
     assert.equal(
       readFileSync(join(userSkillsDir, 'hackernews', 'references', 'stories.md'), 'utf8'),
       '# Stories\n',
+    );
+    assert.equal(
+      readFileSync(join(userSkillsDir, 'hackernews', 'scripts', 'frontpage.mjs'), 'utf8'),
+      'console.log("hn");\n',
     );
 
     const hnAfter = registry.matchUrl('https://news.ycombinator.com/');

@@ -29,7 +29,8 @@ const HELPER_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HELPER_VERSION = "0.1.0.9";
 
 const USAGE = `Usage:
-  browseokay nodejs [--sdk-path <index.js>] [-e <script>] < script.js
+  browseokay nodejs [--sdk-path <index.js>] [-e <script> | -f <script.mjs>] [--arg key=val ...] [--params '<json>'] [< script.js]
+  browseokay read [options]
   browseokay skill [--sdk-path <index.js>]
   browseokay ntp <get|sites|config|wallpaper> [options]
   browseokay bookmarks <list|add|update|move|remove> [options]
@@ -47,10 +48,14 @@ function printHelp() {
 
 ${USAGE}
 Commands:
-  nodejs [--sdk-path <index.js>] [-e <script>]
-        Run a browser script. The script is read from stdin when -e is not
-        given. The SDK bundle is resolved automatically (--sdk-path, then
+  nodejs [--sdk-path <index.js>] [-e <script> | -f <script.mjs>] [--arg k=v]
+        Run a browser script. The script is read from stdin when -e and -f are
+        omitted. Passes --arg / --params as frozen globalThis.params & args.
+        The SDK bundle is resolved automatically (--sdk-path, then
         BROWSEOKAY_SDK_PATH, then the bundle shipped beside this helper).
+  read [options]
+        Read the active user tab (text, headings, tables, links) read-only and
+        non-invasively without showing a takeover overlay.
   skill [--sdk-path <index.js>]
         Print the usage guide for this browser version. Resolution is the same
         as for nodejs, so the guide always matches the runtime.
@@ -72,6 +77,9 @@ Commands:
 Global Options:
   --sdk-path <path>          Explicit SDK index.js (overrides automatic lookup)
   -e, --eval <script>        Script text instead of stdin
+  -f, --file <path>          Run a script file directly (ideal for Skill scripts/)
+  --arg <key=value>          Pass a parameter into globalThis.params (repeatable)
+  --params <json>            JSON object merged into globalThis.params
   --server-name <name>       Connect to a named browser service socket
   --ego-server-name=<name>   Alias for --server-name (up to 64 [A-Za-z0-9._-])
   --help, -h                 Show help
@@ -91,8 +99,8 @@ Environment:
  */
 function parseArgs(argv) {
   const args = argv.slice(2);
-  /** @type {{ _: string[], help?: boolean, version?: boolean, sdkPath?: string, eval?: string, serverName?: string }} */
-  const out = { _: [] };
+  /** @type {{ _: string[], help?: boolean, version?: boolean, sdkPath?: string, eval?: string, file?: string, rawArgs: string[], paramsJson?: string, serverName?: string }} */
+  const out = { _: [], rawArgs: [] };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === "-h" || arg === "--help") {
@@ -125,6 +133,26 @@ function parseArgs(argv) {
       out.eval = value;
     } else if (arg.startsWith("--eval=")) {
       out.eval = arg.slice("--eval=".length);
+    } else if (arg === "-f" || arg === "--file") {
+      const value = args[++i];
+      if (value === undefined || value.startsWith("-")) {
+        throw new Error("Missing value for -f/--file");
+      }
+      out.file = value;
+    } else if (arg.startsWith("--file=")) {
+      out.file = arg.slice("--file=".length);
+    } else if (arg === "--arg") {
+      const value = args[++i];
+      if (value === undefined) throw new Error("Missing value for --arg");
+      out.rawArgs.push(value);
+    } else if (arg.startsWith("--arg=")) {
+      out.rawArgs.push(arg.slice("--arg=".length));
+    } else if (arg === "--params") {
+      const value = args[++i];
+      if (value === undefined) throw new Error("Missing value for --params");
+      out.paramsJson = value;
+    } else if (arg.startsWith("--params=")) {
+      out.paramsJson = arg.slice("--params=".length);
     } else if (arg === "--browser") {
       const value = args[++i];
       if (value === undefined || value.startsWith("-")) {
@@ -205,13 +233,73 @@ function resolveSdk(explicitPath) {
   });
 }
 
+function buildScriptParams(opts) {
+  /** @type {Record<string, unknown>} */
+  const params = {};
+  if (typeof opts.paramsJson === "string") {
+    let parsed;
+    try {
+      parsed = JSON.parse(opts.paramsJson);
+    } catch (err) {
+      throw new Error(
+        `nodejs: invalid JSON for --params: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("nodejs: --params must be a JSON object");
+    }
+    Object.assign(params, parsed);
+  }
+  for (const entry of opts.rawArgs || []) {
+    const eq = entry.indexOf("=");
+    if (eq <= 0) {
+      throw new Error(`nodejs: --arg must be key=value (got ${JSON.stringify(entry)})`);
+    }
+    const key = entry.slice(0, eq).trim();
+    if (!key) {
+      throw new Error(`nodejs: --arg key cannot be empty`);
+    }
+    params[key] = entry.slice(eq + 1);
+  }
+  return Object.freeze(params);
+}
+
 /**
  * @param {Record<string, unknown>} opts
  * @returns {Promise<number>}
  */
 async function runNodejs(opts) {
-  const source =
-    typeof opts.eval === "string" ? opts.eval : await readStdin();
+  if (typeof opts.eval === "string" && typeof opts.file === "string") {
+    process.stderr.write("nodejs: cannot combine -e/--eval with -f/--file\n");
+    process.stderr.write(USAGE);
+    return 2;
+  }
+
+  let scriptParams;
+  try {
+    scriptParams = buildScriptParams(opts);
+  } catch (err) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    return 2;
+  }
+
+  let source;
+  if (typeof opts.file === "string") {
+    const absFile = path.resolve(opts.file);
+    try {
+      source = fs.readFileSync(absFile, "utf8");
+    } catch (err) {
+      process.stderr.write(
+        `nodejs: failed to read script file ${absFile}: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      return 1;
+    }
+  } else if (typeof opts.eval === "string") {
+    source = opts.eval;
+  } else {
+    source = await readStdin();
+  }
+
   if (source.trim() === "") {
     process.stderr.write("nodejs: empty script\n");
     process.stderr.write(USAGE);
@@ -261,6 +349,12 @@ async function runNodejs(opts) {
   const installed = installEgoBindings(client, {
     currentVersion: HELPER_VERSION,
   });
+  const hasPrevParams = Object.prototype.hasOwnProperty.call(globalThis, "params");
+  const prevParams = globalThis.params;
+  const hasPrevArgs = Object.prototype.hasOwnProperty.call(globalThis, "args");
+  const prevArgs = globalThis.args;
+  globalThis.params = scriptParams;
+  globalThis.args = scriptParams;
   /** @type {Record<string, unknown> | null} */
   let sdk = null;
   let exitCode = 0;
@@ -274,6 +368,16 @@ async function runNodejs(opts) {
     writeRuntimeError(error);
     exitCode = 1;
   } finally {
+    if (hasPrevParams) {
+      globalThis.params = prevParams;
+    } else {
+      delete globalThis.params;
+    }
+    if (hasPrevArgs) {
+      globalThis.args = prevArgs;
+    } else {
+      delete globalThis.args;
+    }
     try {
       if (sdk && typeof sdk.finalizeAndFlushOutput === "function") {
         await sdk.finalizeAndFlushOutput(process.stdout, exitCode !== 0);
@@ -384,7 +488,7 @@ async function main() {
       if (a.startsWith("-")) continue;
       if (a === "ntp" || a === "bookmarks" || a === "prefs" || a === "control") {
         workspaceCmdIdx = i;
-      } else if (a === "record") {
+      } else if (a === "record" || a === "read") {
         workspaceCmdIdx = i;
       }
       break;
@@ -397,6 +501,13 @@ async function main() {
     if (cmdName === "record") {
       const { runRecordCommand } = await import("./record-cli.mjs");
       return runRecordCommand(rawArgv.slice(workspaceCmdIdx + 1), {
+        defaultSocketPath,
+        serverName: leadingServerName,
+      });
+    }
+    if (cmdName === "read") {
+      const { runReadCommand } = await import("./read-tab.mjs");
+      return runReadCommand(rawArgv.slice(workspaceCmdIdx + 1), {
         defaultSocketPath,
         serverName: leadingServerName,
       });

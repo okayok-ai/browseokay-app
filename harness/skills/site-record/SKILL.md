@@ -1,5 +1,5 @@
 ---
-name: browseokay-record-skill
+name: site-record
 description: Record a user's manual browser workflow non-blockingly via `browseokay record`, distill the captured semantic trace into a reusable progressive-disclosure Skill, and verify it in an isolated TaskSpace.
 whenToUse: Use whenever the user wants to demonstrate/record a browser workflow and turn it into a reusable Skill or automation (e.g. "录制操作", "我操作一遍你记住", "做成 Skill", "record a browser workflow").
 ---
@@ -45,12 +45,13 @@ Before writing the Skill:
 
 ### 4. Write a Progressive-Disclosure Site Skill
 
-Save the distilled Skill under `$DSH_HOME/skills/<skill-name>/` by default (so Harness discovers it globally via `/` immediately; use `<workspace>/.dsh/skills/<skill-name>/` when project-scoped):
+Name recorded workflow Skills using `<site>-<action>` kebab-case (e.g. `xiaohongshu-publish`, `zhipin-filter-jobs`, `github-triage-issue`), and save under `$DSH_HOME/skills/<skill-name>/` by default (so Harness discovers it globally via `/` immediately; use `<workspace>/.dsh/skills/<skill-name>/` when project-scoped):
 - Keep `$DSH_HOME/skills/<skill-name>/SKILL.md` concise (< 150 lines) with YAML frontmatter:
-  - `name`: kebab-case workflow name (e.g. `publish-xhs-note`)
+  - `name`: kebab-case workflow name (`<site>-<action>`, e.g. `xiaohongshu-publish`)
   - `description`: when this workflow applies and its core parameters
   - `domains`: target hostname(s) (e.g. `["creator.xiaohongshu.com"]`) so future agents can match it by URL
 - Document **Inputs**, **Prerequisites / Auth**, **Ordered Steps** (preferring `loc=role:...`, `aria-label`, or stable `selectors[0]`), and **Done Criteria**.
+- For deterministic, repeatable workflows, also extract a parameterized fast-path script under `$DSH_HOME/skills/<skill-name>/scripts/<action>.mjs` reading `globalThis.params` (runnable via `browseokay nodejs --file ... --arg k=v`) and note in `SKILL.md` to fall back to `page.snapshot()` and offer a fix if selectors drift.
 - Put large selector tables, field mappings, or branching sub-flows in `$DSH_HOME/skills/<skill-name>/references/` next to `SKILL.md`, loaded only when needed.
 
 ### 5. Verify by Replaying in an Isolated TaskSpace

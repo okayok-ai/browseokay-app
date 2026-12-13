@@ -1,6 +1,6 @@
 ---
-name: browseokay-explore-site
-description: Safely explore a website's structure, navigation, and interactive flows in an isolated Browseokay TaskSpace, verify working selectors, and save a reusable domain-matched Skill.
+name: site-map
+description: Map out a website's structure, navigation, and interactive flows in an isolated Browseokay TaskSpace, verify working selectors, and save a reusable domain-matched Skill.
 whenToUse: Use whenever the user asks to explore a website, map out what a site can do, or generate a reusable browser Skill for a site without manual recording (e.g. "探索这个网站", "帮我整理这个网站的 Skill", "explore site capabilities").
 ---
 
@@ -30,8 +30,9 @@ For each core capability you document:
 
 ### 4. Save a Progressive-Disclosure Site Skill
 
-Save the generated Skill under `$DSH_HOME/skills/<site-skill-name>/` by default (so Harness discovers it globally via `/` immediately; use `<workspace>/.dsh/skills/<site-skill-name>/` when project-scoped):
-- **`$DSH_HOME/skills/<site-skill-name>/SKILL.md`**: concise overview (< 150 lines) with YAML frontmatter (`name`, `description`, `domains: ["<host>"]`, `whenToUse`), Auth requirements, Navigation map, and Quick Workflows.
+Name full-site capability Skills after the short site brand/domain name (e.g. `github`, `zhipin`, `bilibili`), and save under `$DSH_HOME/skills/<site-skill-name>/` by default (so Harness discovers it globally via `/` immediately; use `<workspace>/.dsh/skills/<site-skill-name>/` when project-scoped):
+- **`$DSH_HOME/skills/<site-skill-name>/SKILL.md`**: concise overview (< 150 lines) with YAML frontmatter (`name`, `description`, `domains: ["<host>"]`, `whenToUse`), Auth requirements, Navigation map, and Quick Workflows (plus self-healing instruction: if a `scripts/*.mjs` fast-path script breaks due to site changes, fall back to `page.snapshot()` and offer to update the Skill).
+- **`$DSH_HOME/skills/<site-skill-name>/scripts/*.mjs`** (for deterministic high-frequency tasks): clean parameterized scripts runnable via `browseokay nodejs --file "<abs path>" --arg k=v` reading `globalThis.params` and calling `await task.finish({ keep: [] })`.
 - **`$DSH_HOME/skills/<site-skill-name>/references/`** (only if needed): split complex multi-step sub-workflows or detailed form schemas into separate files under `references/` so `SKILL.md` stays lean.
 
 Finish with `await task.finish({ keep: [] })` in a clean round and report the discovered capabilities, verified workflows, and saved Skill location.

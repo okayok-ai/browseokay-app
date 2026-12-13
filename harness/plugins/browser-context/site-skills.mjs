@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const REF_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.md$/i;
+const SCRIPT_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.(?:m?js)$/i;
 const DEFAULT_SCAN_TTL_MS = 1500;
 const MARKETPLACE_FETCH_TIMEOUT_MS = 5000;
 
@@ -176,6 +177,24 @@ function scanSkillRoot(rootDir, sourceKind) {
     const domains = Array.isArray(fm.domains) ? fm.domains.filter(Boolean) : [];
     if (domains.length === 0) continue;
 
+    const scriptsDir = join(skillDir, 'scripts');
+    const scripts = [];
+    if (existsSync(scriptsDir)) {
+      try {
+        for (const sItem of readdirSync(scriptsDir, { withFileTypes: true })) {
+          if (!sItem.isFile() && !sItem.isSymbolicLink()) continue;
+          if (!SCRIPT_FILENAME_RE.test(sItem.name)) continue;
+          scripts.push({
+            name: sItem.name,
+            path: resolve(join(scriptsDir, sItem.name)),
+          });
+        }
+        scripts.sort((a, b) => a.name.localeCompare(b.name));
+      } catch {
+        // Ignore unreadable scripts directory.
+      }
+    }
+
     entries.push({
       name: (fm.name || item.name).trim(),
       description: String(fm.description || '').trim(),
@@ -183,6 +202,7 @@ function scanSkillRoot(rootDir, sourceKind) {
       domains,
       path: resolve(skillMdPath),
       dir: resolve(skillDir),
+      scripts,
       source: sourceKind,
     });
   }
@@ -410,6 +430,7 @@ export class SiteSkillRegistry {
         source: 'local',
         installed: true,
         path: skill.path,
+        scripts: skill.scripts || [],
         score,
       });
     }
@@ -479,6 +500,26 @@ export class SiteSkillRegistry {
       }
     }
 
+    const installedScripts = [];
+    if (entry.scripts && typeof entry.scripts === 'object') {
+      const scripts = Object.entries(entry.scripts);
+      if (scripts.length > 0) {
+        const scriptsDir = join(targetDir, 'scripts');
+        mkdirSync(scriptsDir, { recursive: true });
+        for (const [scriptName, content] of scripts) {
+          if (!SCRIPT_FILENAME_RE.test(scriptName) || scriptName.includes('..')) {
+            const err = new Error(`invalid script filename: ${scriptName}`);
+            err.statusCode = 400;
+            throw err;
+          }
+          const scriptPath = join(scriptsDir, scriptName);
+          writeFileSync(scriptPath, String(content ?? ''), 'utf8');
+          installedScripts.push({ name: scriptName, path: resolve(scriptPath) });
+        }
+        installedScripts.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    }
+
     this.invalidate();
     this.#emitChange({ type: 'skill-installed', name: cleanName });
 
@@ -489,6 +530,7 @@ export class SiteSkillRegistry {
       source: 'local',
       installed: true,
       path: resolve(skillMdPath),
+      scripts: installedScripts,
     };
   }
 
@@ -501,8 +543,11 @@ export class SiteSkillRegistry {
     const lines = [`<matched_site_skills domain="${host}">`];
     for (const s of matches) {
       if (s.source === 'local') {
+        const scriptList = Array.isArray(s.scripts) && s.scripts.length > 0
+          ? `, scripts=[${s.scripts.map((sc) => JSON.stringify(sc.path)).join(', ')}]`
+          : '';
         lines.push(
-          `- skill "${s.name}" (local, path=${JSON.stringify(s.path)}): ${s.description}`,
+          `- skill "${s.name}" (local, path=${JSON.stringify(s.path)}${scriptList}): ${s.description}`,
         );
       } else {
         lines.push(
@@ -511,8 +556,14 @@ export class SiteSkillRegistry {
       }
     }
     const hasLocal = matches.some((m) => m.source === 'local');
+    const hasScripts = matches.some((m) => m.source === 'local' && Array.isArray(m.scripts) && m.scripts.length > 0);
     const hasMarket = matches.some((m) => m.source === 'marketplace');
     const guidance = [];
+    if (hasScripts) {
+      guidance.push(
+        'Fast path: run matching scripts via `browseokay nodejs --file "<path>" --arg key=value`; if a script fails due to site changes, fall back to SKILL.md / `page.snapshot()` and offer to update the skill.',
+      );
+    }
     if (hasLocal) {
       guidance.push(
         'Before automating or inspecting this website, read the matched local skill SKILL.md (and only needed files under its references/ directory) and follow its verified selectors and safety rules. If it already includes a runnable browseokay nodejs recipe, run it directly instead of re-reading browseokay skill or hand-rolling raw beginUserRecording/sendCDPMessage.',

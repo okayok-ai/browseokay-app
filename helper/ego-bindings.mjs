@@ -234,6 +234,22 @@ export function installEgoBindings(client, options = {}) {
       return callWithOptionsObject("getActiveBrowserContext", arguments);
     },
 
+    readActiveTab() {
+      if (arguments.length > 1) {
+        throw invalidArgument(
+          `readActiveTab: expected 0-1 arguments, got ${arguments.length}`,
+        );
+      }
+      let opts = {};
+      if (arguments.length === 1 && arguments[0] !== undefined) {
+        if (typeof arguments[0] !== "object" || arguments[0] === null || Array.isArray(arguments[0])) {
+          throw invalidArgument("readActiveTab: expected options object");
+        }
+        opts = arguments[0];
+      }
+      return import("./read-tab.mjs").then(({ readActiveTab: read }) => read(client, opts));
+    },
+
     subscribeBrowserEvents() {
       return callWithOptionsObject("subscribeBrowserEvents", arguments);
     },

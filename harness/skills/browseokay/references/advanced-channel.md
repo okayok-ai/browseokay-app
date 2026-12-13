@@ -2,9 +2,18 @@
 
 Inside `browseokay nodejs` scripts, global `ego` exposes low-level browser channel methods alongside TaskSpace/Page helpers.
 
-## 1. Read Active Browser Context (Non-Invasive)
+## 1. Read Active Browser Context & Tab Content (Non-Invasive)
 
-Inspect the currently active Space, active tab, and open tabs list without claiming/creating a TaskSpace or stealing user control:
+Read the user's current active tab text, headings, links, and tables **without** showing the takeover scrim or interrupting the user:
+
+```js
+const pageData = await ego.readActiveTab({ maxChars: 12000 });
+console.log(pageData);
+```
+
+Or via CLI directly: `browseokay read [--selector <css>] [--json]`.
+
+To inspect only the currently active Space metadata, active tab URL/title, and open tabs list:
 
 ```js
 const ctx = await ego.getActiveBrowserContext();
