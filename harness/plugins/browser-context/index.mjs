@@ -20,6 +20,16 @@ const SKILLS_REFRESH_PATH = '/browseokay/browser-context/skills/refresh';
 const SKILL_HEALTH_PATH = '/browseokay/browser-context/skills/health';
 const MAX_BODY_BYTES = 16 * 1024;
 const SSE_KEEPALIVE_MS = 25_000;
+const DEFAULT_SKILL_MARKETPLACE_URL = 'https://assets.atlas.okayok.ai/skills/browseokay/index.v1.json';
+
+function resolveMarketplaceUrl() {
+  if (process.env.BROWSEOKAY_SKILL_MARKETPLACE_URL === undefined) {
+    return DEFAULT_SKILL_MARKETPLACE_URL;
+  }
+  const raw = String(process.env.BROWSEOKAY_SKILL_MARKETPLACE_URL || '').trim();
+  if (!raw || raw === 'off' || raw === 'none') return '';
+  return raw;
+}
 
 function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.statusCode = statusCode;
@@ -95,7 +105,7 @@ export function apply(ctx) {
     marketplaceSeedPath: new URL('./marketplace-seed.json', import.meta.url).pathname,
     marketplaceCachePath: dshHome ? join(dshHome, 'skill-marketplace-cache.json') : '',
     healthFilePath: dshHome ? join(dshHome, 'skill-health.json') : '',
-    marketplaceUrl: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_URL || '').trim(),
+    marketplaceUrl: resolveMarketplaceUrl(),
     marketplaceBasePackageUrl: (process.env.BROWSEOKAY_SKILL_BASE_URL || '').trim(),
     marketplaceFile: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_FILE || '').trim(),
     logger: ctx.logger,

@@ -225,7 +225,16 @@ function sha256Hex(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-async function r2PutObject({ accountId, accessKeyId, secretAccessKey, bucket, key, body, cacheControl }) {
+async function r2PutObject({
+  accountId,
+  accessKeyId,
+  secretAccessKey,
+  sessionToken = '',
+  bucket,
+  key,
+  body,
+  cacheControl,
+}) {
   const endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
   const host = `${accountId}.r2.cloudflarestorage.com`;
   const encodedKey = key.split('/').map(encodeURIComponent).join('/');
@@ -239,8 +248,11 @@ async function r2PutObject({ accountId, accessKeyId, secretAccessKey, bucket, ke
     `content-type:application/json; charset=utf-8\n` +
     `host:${host}\n` +
     `x-amz-content-sha256:${payloadHash}\n` +
-    `x-amz-date:${amzDate}\n`;
-  const signedHeaders = 'cache-control;content-type;host;x-amz-content-sha256;x-amz-date';
+    `x-amz-date:${amzDate}\n` +
+    (sessionToken ? `x-amz-security-token:${sessionToken}\n` : '');
+  const signedHeaders = sessionToken
+    ? 'cache-control;content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token'
+    : 'cache-control;content-type;host;x-amz-content-sha256;x-amz-date';
   const canonicalRequest = [
     'PUT',
     canonicalUri,
@@ -265,15 +277,20 @@ async function r2PutObject({ accountId, accessKeyId, secretAccessKey, bucket, ke
     `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, ` +
     `SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
+  const reqHeaders = {
+    'Cache-Control': cacheControl,
+    'Content-Type': 'application/json; charset=utf-8',
+    'x-amz-content-sha256': payloadHash,
+    'x-amz-date': amzDate,
+    Authorization: authorization,
+  };
+  if (sessionToken) {
+    reqHeaders['x-amz-security-token'] = sessionToken;
+  }
+
   const res = await fetch(`${endpoint}${canonicalUri}`, {
     method: 'PUT',
-    headers: {
-      'Cache-Control': cacheControl,
-      'Content-Type': 'application/json; charset=utf-8',
-      'x-amz-content-sha256': payloadHash,
-      'x-amz-date': amzDate,
-      Authorization: authorization,
-    },
+    headers: reqHeaders,
     body,
   });
   if (!res.ok) {
@@ -286,6 +303,7 @@ async function uploadArtifactsToR2(outDir) {
   const accountId = (process.env.R2_ACCOUNT_ID || '').trim();
   const accessKeyId = (process.env.R2_ACCESS_KEY_ID || '').trim();
   const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || '').trim();
+  const sessionToken = (process.env.R2_SESSION_TOKEN || '').trim();
   const bucket = (process.env.R2_BUCKET || '').trim();
   const prefix = (process.env.R2_UPLOAD_PREFIX || 'skills/browseokay')
     .trim()
@@ -303,6 +321,7 @@ async function uploadArtifactsToR2(outDir) {
       accountId,
       accessKeyId,
       secretAccessKey,
+      sessionToken,
       bucket,
       key: `${prefix}/packages/${s.packagePath}`,
       body: pkgBytes,
@@ -313,6 +332,7 @@ async function uploadArtifactsToR2(outDir) {
     accountId,
     accessKeyId,
     secretAccessKey,
+    sessionToken,
     bucket,
     key: `${prefix}/index.v1.json`,
     body: readFileSync(join(outDir, 'index.v1.json')),
