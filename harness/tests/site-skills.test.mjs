@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +59,7 @@ test('normalizeHost and matchDomainPattern handle exact, www, wildcard, and reje
   assert.equal(matchDomainPattern('chrome://browseokay-spaces/', 'browseokay-spaces'), 0);
 });
 
-test('SiteSkillRegistry prioritizes local over marketplace and installs marketplace skills safely', () => {
+test('SiteSkillRegistry prioritizes local over marketplace and installs marketplace skills safely', async () => {
   const root = mkdtempSync(join(tmpdir(), 'bok-site-skills-'));
   const userSkillsDir = join(root, 'user-skills');
   const seedPath = join(root, 'seed.json');
@@ -133,10 +135,10 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     assert.equal(hnBefore[0].source, 'marketplace');
     assert.equal(hnBefore[0].installed, false);
 
-    assert.throws(() => registry.installMarketplaceSkill('../escape'), /invalid skill name/);
-    assert.throws(() => registry.installMarketplaceSkill('unknown-skill'), /not found/);
+    await assert.rejects(() => registry.installMarketplaceSkill('../escape'), /invalid skill name/);
+    await assert.rejects(() => registry.installMarketplaceSkill('unknown-skill'), /not found/);
 
-    const installed = registry.installMarketplaceSkill('hackernews');
+    const installed = await registry.installMarketplaceSkill('hackernews');
     assert.equal(installed.source, 'local');
     assert.equal(installed.installed, true);
     assert.equal(installed.scripts.length, 1);
@@ -177,6 +179,151 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     assert.equal(computeSkillHealth(null, {}).status, 'unknown');
   } finally {
     registry.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('SiteSkillRegistry supports cloud R2 index refresh, ETag 304, verified SHA-256 on-demand pull, update detection, and uninstall', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'bok-r2-skills-'));
+  const userSkillsDir = join(root, 'user-skills');
+  const cachePath = join(root, 'marketplace-cache.json');
+
+  const pkgObjV1 = {
+    schemaVersion: 1,
+    slug: 'demo-site',
+    version: '1.0.0',
+    trustTier: 'official',
+    domains: ['demo.example.com'],
+    permissions: ['read'],
+    auth: 'none',
+    antiBot: 'none',
+    lastVerifiedAt: '2026-12-14',
+    files: {
+      'SKILL.md': '---\nname: demo-site\ndescription: Demo\ndomains: ["demo.example.com"]\n---\n# Demo\n',
+      'scripts/extract.mjs': 'console.log("ok");\n',
+    },
+  };
+  const pkgBytesV1 = JSON.stringify(pkgObjV1);
+  const shaV1 = createHash('sha256').update(pkgBytesV1, 'utf8').digest('hex');
+
+  const pkgTampered = JSON.stringify({ ...pkgObjV1, files: { 'SKILL.md': 'tampered' } });
+  const badHash = '0'.repeat(64);
+
+  let mode = 'v1';
+  let sawIfNoneMatch = '';
+  const server = createServer((req, res) => {
+    const reqUrl = String(req.url || '/');
+    if (reqUrl === '/skills/index.v1.json') {
+      sawIfNoneMatch = String(req.headers['if-none-match'] || '');
+      if (mode === 'v1' && sawIfNoneMatch === '"etag-v1"') {
+        res.statusCode = 304;
+        res.end();
+        return;
+      }
+      const version = mode === 'v2' ? '1.0.1' : '1.0.0';
+      const etag = mode === 'v2' ? '"etag-v2"' : '"etag-v1"';
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('etag', etag);
+      res.end(
+        JSON.stringify({
+          schemaVersion: 1,
+          basePackageUrl: `${baseUrl}/skills/packages`,
+          skills: [
+            {
+              slug: 'demo-site',
+              name: 'Demo Site',
+              description: 'Demo site skill',
+              domains: ['demo.example.com'],
+              permissions: ['read'],
+              auth: 'none',
+              antiBot: 'none',
+              trustTier: 'official',
+              hasScripts: true,
+              version,
+              sha256: shaV1,
+              lastVerifiedAt: '2026-12-14',
+              packagePath: 'demo-site/1.0.0.json',
+            },
+            {
+              slug: 'tampered-site',
+              name: 'Tampered',
+              description: 'Hash mismatch test',
+              domains: ['bad.example.com'],
+              trustTier: 'official',
+              version: '1.0.0',
+              sha256: badHash,
+              packagePath: 'tampered-site/1.0.0.json',
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (reqUrl === '/skills/packages/demo-site/1.0.0.json') {
+      res.setHeader('content-type', 'application/json');
+      res.end(pkgBytesV1);
+      return;
+    }
+    if (reqUrl === '/skills/packages/tampered-site/1.0.0.json') {
+      res.setHeader('content-type', 'application/json');
+      res.end(pkgTampered);
+      return;
+    }
+    res.statusCode = 404;
+    res.end('not found');
+  });
+
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const registry = new SiteSkillRegistry({
+    userSkillsDir,
+    marketplaceCachePath: cachePath,
+    marketplaceUrl: `${baseUrl}/skills/index.v1.json`,
+  });
+
+  try {
+    const okRefresh1 = await registry.refreshMarketplace();
+    assert.equal(okRefresh1, true);
+    assert.ok(existsSync(cachePath));
+
+    const okRefresh304 = await registry.refreshMarketplace();
+    assert.equal(okRefresh304, true);
+    assert.equal(sawIfNoneMatch, '"etag-v1"');
+
+    // Tampered package fails integrity check and leaves nothing on disk
+    await assert.rejects(
+      () => registry.installMarketplaceSkill('tampered-site'),
+      /integrity mismatch/,
+    );
+    assert.equal(existsSync(join(userSkillsDir, 'tampered-site')), false);
+
+    // Valid remote package downloads, verifies sha256, writes .installed.json
+    const installed = await registry.installMarketplaceSkill('demo-site');
+    assert.equal(installed.installed, true);
+    assert.equal(installed.installedVersion, '1.0.0');
+    assert.equal(installed.updateAvailable, false);
+    assert.ok(existsSync(join(userSkillsDir, 'demo-site', '.installed.json')));
+
+    // Simulate upstream bump -> updateAvailable flips true
+    mode = 'v2';
+    const okRefreshV2 = await registry.refreshMarketplace();
+    assert.equal(okRefreshV2, true);
+    const listed = registry.listInstalledSkills();
+    const demoItem = listed.find((x) => x.name === 'demo-site');
+    assert.ok(demoItem);
+    assert.equal(demoItem.installedVersion, '1.0.0');
+    assert.equal(demoItem.latestVersion, '1.0.1');
+    assert.equal(demoItem.updateAvailable, true);
+
+    // Uninstall removes cleanly
+    const removed = registry.uninstallSkill('demo-site');
+    assert.deepEqual(removed, { name: 'demo-site', removed: true });
+    assert.equal(existsSync(join(userSkillsDir, 'demo-site')), false);
+  } finally {
+    registry.dispose();
+    await new Promise((resolveClose) => server.close(resolveClose));
     rmSync(root, { recursive: true, force: true });
   }
 });

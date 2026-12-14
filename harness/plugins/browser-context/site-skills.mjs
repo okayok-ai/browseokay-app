@@ -1,12 +1,26 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const REF_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.md$/i;
 const SCRIPT_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.(?:m?js)$/i;
+const PACKAGE_PATH_RE = /^[a-z0-9][a-z0-9-]{0,63}\/[a-z0-9][a-z0-9._-]{0,31}\.json$/i;
+const SHA256_RE = /^[a-f0-9]{64}$/i;
+const ALLOWED_TRUST_TIERS = new Set(['official', 'verified']);
 const DEFAULT_SCAN_TTL_MS = 1500;
 const DEFAULT_STALE_DAYS = 45;
 const MARKETPLACE_FETCH_TIMEOUT_MS = 5000;
+const PACKAGE_FETCH_TIMEOUT_MS = 15000;
 
 function normalizePermissions(rawPerms) {
   const arr = Array.isArray(rawPerms)
@@ -270,6 +284,15 @@ function scanSkillRoot(rootDir, sourceKind) {
     const auth = normalizeAuth(fm.auth);
     const antiBot = normalizeAntiBot(fm.antiBot);
     const lastVerifiedAt = String(fm.lastVerifiedAt || '').trim();
+    let installedMeta = null;
+    const installedMetaPath = join(skillDir, '.installed.json');
+    if (existsSync(installedMetaPath)) {
+      try {
+        installedMeta = JSON.parse(readFileSync(installedMetaPath, 'utf8'));
+      } catch {
+        installedMeta = null;
+      }
+    }
 
     entries.push({
       name: (fm.name || item.name).trim(),
@@ -281,6 +304,12 @@ function scanSkillRoot(rootDir, sourceKind) {
       auth,
       antiBot,
       lastVerifiedAt,
+      installedVersion:
+        typeof installedMeta?.version === 'string' ? installedMeta.version : null,
+      installedSha256:
+        typeof installedMeta?.sha256 === 'string' ? installedMeta.sha256 : null,
+      trustTier:
+        typeof installedMeta?.trustTier === 'string' ? installedMeta.trustTier : 'local',
       path: resolve(skillMdPath),
       dir: resolve(skillDir),
       scripts,
@@ -303,6 +332,9 @@ export class SiteSkillRegistry {
       ? resolve(options.marketplaceCachePath)
       : '';
     this.marketplaceUrl = String(options.marketplaceUrl || '').trim();
+    this.marketplaceBasePackageUrl = String(options.marketplaceBasePackageUrl || '')
+      .trim()
+      .replace(/\/+$/, '');
     this.marketplaceFile = options.marketplaceFile ? resolve(options.marketplaceFile) : '';
     this.healthFilePath = options.healthFilePath
       ? resolve(options.healthFilePath)
@@ -322,6 +354,7 @@ export class SiteSkillRegistry {
     this.cachedLocal = null;
     this.cachedAt = 0;
     this.marketplaceCatalog = [];
+    this.marketplaceEtag = '';
     this.healthMap = {};
     this.listeners = new Set();
     this.watcher = null;
@@ -384,22 +417,50 @@ export class SiteSkillRegistry {
     }
   }
 
+  #parseCatalogPayload(parsed) {
+    const rawSkills = Array.isArray(parsed) ? parsed : parsed?.skills;
+    if (!Array.isArray(rawSkills)) return null;
+    const basePackageUrl =
+      typeof parsed?.basePackageUrl === 'string'
+        ? parsed.basePackageUrl.trim().replace(/\/+$/, '')
+        : '';
+    const etag = typeof parsed?.etag === 'string' ? parsed.etag.trim() : '';
+
+    const skills = [];
+    for (const raw of rawSkills) {
+      if (!raw || typeof raw !== 'object') continue;
+      const skillName = String(raw.name || raw.slug || '').trim();
+      const slug = String(raw.slug || raw.name || '').trim();
+      if (!SKILL_NAME_RE.test(slug)) continue;
+      if (!Array.isArray(raw.domains) || raw.domains.length === 0) continue;
+
+      const hasInline = typeof raw.skillMd === 'string';
+      const hasRemote =
+        typeof raw.packagePath === 'string' &&
+        PACKAGE_PATH_RE.test(raw.packagePath) &&
+        typeof raw.sha256 === 'string' &&
+        SHA256_RE.test(raw.sha256);
+      if (!hasInline && !hasRemote) continue;
+
+      skills.push({
+        ...raw,
+        name: slug,
+        displayName: skillName,
+        slug,
+        trustTier: String(raw.trustTier || (hasInline ? 'official' : 'community')).toLowerCase(),
+        version: typeof raw.version === 'string' ? raw.version : null,
+        sha256: typeof raw.sha256 === 'string' ? raw.sha256.toLowerCase() : null,
+        packagePath: typeof raw.packagePath === 'string' ? raw.packagePath : null,
+      });
+    }
+    return { skills, basePackageUrl, etag };
+  }
+
   #readCatalogFile(filePath) {
     if (!filePath || !existsSync(filePath)) return null;
     try {
       const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-      const skills = Array.isArray(parsed) ? parsed : parsed?.skills;
-      if (!Array.isArray(skills)) return null;
-      return skills.filter(
-        (s) =>
-          s &&
-          typeof s === 'object' &&
-          typeof s.name === 'string' &&
-          SKILL_NAME_RE.test(s.name) &&
-          Array.isArray(s.domains) &&
-          s.domains.length > 0 &&
-          typeof s.skillMd === 'string',
-      );
+      return this.#parseCatalogPayload(parsed);
     } catch {
       return null;
     }
@@ -413,9 +474,15 @@ export class SiteSkillRegistry {
     ].filter(Boolean);
 
     for (const candidate of candidates) {
-      const list = this.#readCatalogFile(candidate);
-      if (list) {
-        this.marketplaceCatalog = list;
+      const catalog = this.#readCatalogFile(candidate);
+      if (catalog) {
+        this.marketplaceCatalog = catalog.skills;
+        if (catalog.basePackageUrl) {
+          this.marketplaceBasePackageUrl = catalog.basePackageUrl;
+        }
+        if (catalog.etag) {
+          this.marketplaceEtag = catalog.etag;
+        }
         return;
       }
     }
@@ -428,27 +495,39 @@ export class SiteSkillRegistry {
     const timer = setTimeout(() => ctrl.abort(), MARKETPLACE_FETCH_TIMEOUT_MS);
     timer.unref?.();
     try {
-      const res = await fetch(this.marketplaceUrl, { signal: ctrl.signal });
+      const headers = this.marketplaceEtag
+        ? { 'If-None-Match': this.marketplaceEtag }
+        : undefined;
+      const res = await fetch(this.marketplaceUrl, { headers, signal: ctrl.signal });
+      if (res.status === 304) return true;
       if (!res.ok) return false;
       const parsed = await res.json();
-      const skills = Array.isArray(parsed) ? parsed : parsed?.skills;
-      if (!Array.isArray(skills)) return false;
-      const valid = skills.filter(
-        (s) =>
-          s &&
-          typeof s === 'object' &&
-          typeof s.name === 'string' &&
-          SKILL_NAME_RE.test(s.name) &&
-          Array.isArray(s.domains) &&
-          s.domains.length > 0 &&
-          typeof s.skillMd === 'string',
-      );
-      this.marketplaceCatalog = valid;
+      const catalog = this.#parseCatalogPayload(parsed);
+      if (!catalog) return false;
+
+      const etag = String(res.headers.get('etag') || '').trim();
+      this.marketplaceCatalog = catalog.skills;
+      if (catalog.basePackageUrl) {
+        this.marketplaceBasePackageUrl = catalog.basePackageUrl;
+      }
+      if (etag) {
+        this.marketplaceEtag = etag;
+      }
       if (this.marketplaceCachePath) {
         try {
+          mkdirSync(dirname(this.marketplaceCachePath), { recursive: true });
           writeFileSync(
             this.marketplaceCachePath,
-            JSON.stringify({ version: 1, skills: valid }, null, 2),
+            JSON.stringify(
+              {
+                version: 1,
+                etag: this.marketplaceEtag,
+                basePackageUrl: this.marketplaceBasePackageUrl,
+                skills: catalog.skills,
+              },
+              null,
+              2,
+            ),
             'utf8',
           );
         } catch {
@@ -557,12 +636,65 @@ export class SiteSkillRegistry {
     return list;
   }
 
+  #catalogMap() {
+    const map = new Map();
+    for (const s of this.marketplaceCatalog) {
+      map.set(s.name, s);
+    }
+    return map;
+  }
+
+  #buildLocalSkillView(skill, marketEntry, score = 0) {
+    const permissions = normalizePermissions(skill.permissions);
+    const auth = normalizeAuth(skill.auth);
+    const antiBot = normalizeAntiBot(skill.antiBot);
+    const health = computeSkillHealth(this.healthMap[skill.name], {
+      lastVerifiedAt: skill.lastVerifiedAt || '',
+      staleDays: this.staleDays,
+    });
+    const latestVersion = marketEntry?.version || null;
+    const latestSha256 = marketEntry?.sha256 || null;
+    const updateAvailable = Boolean(
+      skill.installedVersion &&
+        ((latestVersion && latestVersion !== skill.installedVersion) ||
+          (latestSha256 && skill.installedSha256 && latestSha256 !== skill.installedSha256)),
+    );
+    return {
+      name: skill.name,
+      description: skill.description,
+      domains: skill.domains,
+      permissions,
+      hasWritePermission: permissions.includes('write'),
+      auth,
+      antiBot,
+      lastVerifiedAt: skill.lastVerifiedAt || health.lastVerifiedAt || '',
+      installedVersion: skill.installedVersion || null,
+      latestVersion,
+      updateAvailable,
+      trustTier: skill.trustTier || 'local',
+      health,
+      source: 'local',
+      installed: true,
+      path: skill.path,
+      scripts: skill.scripts || [],
+      ...(score > 0 ? { score } : {}),
+    };
+  }
+
+  listInstalledSkills() {
+    const marketMap = this.#catalogMap();
+    return this.getLocalSkills().map((skill) =>
+      this.#buildLocalSkillView(skill, marketMap.get(skill.name)),
+    );
+  }
+
   matchUrl(url) {
     const host = normalizeHost(url);
     if (!host) return [];
 
     const matched = [];
     const seenNames = new Set();
+    const marketMap = this.#catalogMap();
 
     const bestScore = (domains) => {
       let top = 0;
@@ -577,29 +709,7 @@ export class SiteSkillRegistry {
       const score = bestScore(skill.domains);
       if (score <= 0 || seenNames.has(skill.name)) continue;
       seenNames.add(skill.name);
-      const permissions = normalizePermissions(skill.permissions);
-      const auth = normalizeAuth(skill.auth);
-      const antiBot = normalizeAntiBot(skill.antiBot);
-      const health = computeSkillHealth(this.healthMap[skill.name], {
-        lastVerifiedAt: skill.lastVerifiedAt || '',
-        staleDays: this.staleDays,
-      });
-      matched.push({
-        name: skill.name,
-        description: skill.description,
-        domains: skill.domains,
-        permissions,
-        hasWritePermission: permissions.includes('write'),
-        auth,
-        antiBot,
-        lastVerifiedAt: skill.lastVerifiedAt || health.lastVerifiedAt || '',
-        health,
-        source: 'local',
-        installed: true,
-        path: skill.path,
-        scripts: skill.scripts || [],
-        score,
-      });
+      matched.push(this.#buildLocalSkillView(skill, marketMap.get(skill.name), score));
     }
 
     for (const skill of this.marketplaceCatalog) {
@@ -607,7 +717,7 @@ export class SiteSkillRegistry {
       const score = bestScore(skill.domains);
       if (score <= 0) continue;
       seenNames.add(skill.name);
-      const fm = parseSkillFrontmatter(skill.skillMd);
+      const fm = skill.skillMd ? parseSkillFrontmatter(skill.skillMd) : {};
       const permissions = normalizePermissions(skill.permissions || fm.permissions);
       const auth = normalizeAuth(skill.auth || fm.auth);
       const antiBot = normalizeAntiBot(skill.antiBot || fm.antiBot);
@@ -625,6 +735,10 @@ export class SiteSkillRegistry {
         auth,
         antiBot,
         lastVerifiedAt,
+        installedVersion: null,
+        latestVersion: skill.version || null,
+        updateAvailable: false,
+        trustTier: skill.trustTier || 'official',
         health,
         source: 'marketplace',
         installed: false,
@@ -641,7 +755,108 @@ export class SiteSkillRegistry {
     return matched;
   }
 
-  installMarketplaceSkill(skillName) {
+  async #resolveEntryFiles(cleanName, entry) {
+    if (typeof entry.skillMd === 'string') {
+      return {
+        skillMd: entry.skillMd,
+        references: entry.references && typeof entry.references === 'object' ? entry.references : {},
+        scripts: entry.scripts && typeof entry.scripts === 'object' ? entry.scripts : {},
+        sha256: entry.sha256 || '',
+      };
+    }
+
+    if (!ALLOWED_TRUST_TIERS.has(String(entry.trustTier || '').toLowerCase())) {
+      const err = new Error(`untrusted marketplace skill: ${cleanName}`);
+      err.statusCode = 403;
+      throw err;
+    }
+    if (!this.marketplaceBasePackageUrl || !entry.packagePath || !PACKAGE_PATH_RE.test(entry.packagePath)) {
+      const err = new Error(`invalid remote package metadata for ${cleanName}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const downloadUrl = `${this.marketplaceBasePackageUrl}/${entry.packagePath}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PACKAGE_FETCH_TIMEOUT_MS);
+    timer.unref?.();
+    let rawText;
+    try {
+      const res = await fetch(downloadUrl, { signal: ctrl.signal });
+      if (!res.ok) {
+        const err = new Error(`failed to fetch skill package (${res.status})`);
+        err.statusCode = 502;
+        throw err;
+      }
+      rawText = await res.text();
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const actualSha = createHash('sha256').update(rawText, 'utf8').digest('hex').toLowerCase();
+    if (!entry.sha256 || actualSha !== entry.sha256.toLowerCase()) {
+      const err = new Error(`integrity mismatch for ${cleanName}`);
+      err.statusCode = 422;
+      throw err;
+    }
+
+    let pkg;
+    try {
+      pkg = JSON.parse(rawText);
+    } catch {
+      const err = new Error(`invalid JSON package for ${cleanName}`);
+      err.statusCode = 422;
+      throw err;
+    }
+
+    const rawFiles = pkg?.files;
+    if (!rawFiles || typeof rawFiles !== 'object' || typeof rawFiles['SKILL.md'] !== 'string') {
+      const err = new Error(`package missing SKILL.md for ${cleanName}`);
+      err.statusCode = 422;
+      throw err;
+    }
+
+    const references = {};
+    const scripts = {};
+    for (const [relPath, content] of Object.entries(rawFiles)) {
+      if (relPath === 'SKILL.md') continue;
+      if (relPath.includes('..')) {
+        const err = new Error(`unsafe file path in package: ${relPath}`);
+        err.statusCode = 422;
+        throw err;
+      }
+      if (relPath.startsWith('references/')) {
+        const refName = relPath.slice('references/'.length);
+        if (!REF_FILENAME_RE.test(refName)) {
+          const err = new Error(`invalid reference filename: ${refName}`);
+          err.statusCode = 422;
+          throw err;
+        }
+        references[refName] = String(content ?? '');
+      } else if (relPath.startsWith('scripts/')) {
+        const scriptName = relPath.slice('scripts/'.length);
+        if (!SCRIPT_FILENAME_RE.test(scriptName)) {
+          const err = new Error(`invalid script filename: ${scriptName}`);
+          err.statusCode = 422;
+          throw err;
+        }
+        scripts[scriptName] = String(content ?? '');
+      } else {
+        const err = new Error(`disallowed file path in package: ${relPath}`);
+        err.statusCode = 422;
+        throw err;
+      }
+    }
+
+    return {
+      skillMd: rawFiles['SKILL.md'],
+      references,
+      scripts,
+      sha256: actualSha,
+    };
+  }
+
+  async installMarketplaceSkill(skillName) {
     const cleanName = String(skillName || '').trim();
     if (!SKILL_NAME_RE.test(cleanName)) {
       const err = new Error('invalid skill name');
@@ -661,15 +876,27 @@ export class SiteSkillRegistry {
       throw err;
     }
 
-    const targetDir = join(this.userSkillsDir, cleanName);
-    mkdirSync(targetDir, { recursive: true });
-    const skillMdPath = join(targetDir, 'SKILL.md');
-    writeFileSync(skillMdPath, entry.skillMd, 'utf8');
+    const resolvedFiles = await this.#resolveEntryFiles(cleanName, entry);
 
-    if (entry.references && typeof entry.references === 'object') {
-      const refs = Object.entries(entry.references);
+    mkdirSync(this.userSkillsDir, { recursive: true });
+    const stageDir = join(
+      this.userSkillsDir,
+      `.tmp-${cleanName}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+    );
+    const targetDir = join(this.userSkillsDir, cleanName);
+    const backupDir = join(
+      this.userSkillsDir,
+      `.bak-${cleanName}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+    );
+
+    const installedScripts = [];
+    try {
+      mkdirSync(stageDir, { recursive: true });
+      writeFileSync(join(stageDir, 'SKILL.md'), resolvedFiles.skillMd, 'utf8');
+
+      const refs = Object.entries(resolvedFiles.references || {});
       if (refs.length > 0) {
-        const refsDir = join(targetDir, 'references');
+        const refsDir = join(stageDir, 'references');
         mkdirSync(refsDir, { recursive: true });
         for (const [refName, content] of refs) {
           if (!REF_FILENAME_RE.test(refName) || refName.includes('..')) {
@@ -680,13 +907,10 @@ export class SiteSkillRegistry {
           writeFileSync(join(refsDir, refName), String(content ?? ''), 'utf8');
         }
       }
-    }
 
-    const installedScripts = [];
-    if (entry.scripts && typeof entry.scripts === 'object') {
-      const scripts = Object.entries(entry.scripts);
+      const scripts = Object.entries(resolvedFiles.scripts || {});
       if (scripts.length > 0) {
-        const scriptsDir = join(targetDir, 'scripts');
+        const scriptsDir = join(stageDir, 'scripts');
         mkdirSync(scriptsDir, { recursive: true });
         for (const [scriptName, content] of scripts) {
           if (!SCRIPT_FILENAME_RE.test(scriptName) || scriptName.includes('..')) {
@@ -694,15 +918,45 @@ export class SiteSkillRegistry {
             err.statusCode = 400;
             throw err;
           }
-          const scriptPath = join(scriptsDir, scriptName);
-          writeFileSync(scriptPath, String(content ?? ''), 'utf8');
-          installedScripts.push({ name: scriptName, path: resolve(scriptPath) });
+          writeFileSync(join(scriptsDir, scriptName), String(content ?? ''), 'utf8');
+          installedScripts.push({
+            name: scriptName,
+            path: resolve(join(targetDir, 'scripts', scriptName)),
+          });
         }
         installedScripts.sort((a, b) => a.name.localeCompare(b.name));
       }
+
+      const installedMeta = {
+        slug: cleanName,
+        version: entry.version || '1.0.0',
+        sha256: resolvedFiles.sha256 || '',
+        trustTier: entry.trustTier || 'official',
+        installedAt: new Date().toISOString(),
+      };
+      writeFileSync(join(stageDir, '.installed.json'), JSON.stringify(installedMeta, null, 2), 'utf8');
+
+      const hadExisting = existsSync(targetDir);
+      if (hadExisting) {
+        renameSync(targetDir, backupDir);
+      }
+      try {
+        renameSync(stageDir, targetDir);
+        if (hadExisting) {
+          rmSync(backupDir, { recursive: true, force: true });
+        }
+      } catch (swapErr) {
+        if (hadExisting && existsSync(backupDir) && !existsSync(targetDir)) {
+          renameSync(backupDir, targetDir);
+        }
+        throw swapErr;
+      }
+    } catch (err) {
+      rmSync(stageDir, { recursive: true, force: true });
+      throw err;
     }
 
-    const fm = parseSkillFrontmatter(entry.skillMd);
+    const fm = parseSkillFrontmatter(resolvedFiles.skillMd);
     const permissions = normalizePermissions(entry.permissions || fm.permissions);
     const auth = normalizeAuth(entry.auth || fm.auth);
     const antiBot = normalizeAntiBot(entry.antiBot || fm.antiBot);
@@ -720,15 +974,43 @@ export class SiteSkillRegistry {
       auth,
       antiBot,
       lastVerifiedAt,
+      installedVersion: entry.version || '1.0.0',
+      latestVersion: entry.version || '1.0.0',
+      updateAvailable: false,
+      trustTier: entry.trustTier || 'official',
       health: computeSkillHealth(this.healthMap[cleanName], {
         lastVerifiedAt,
         staleDays: this.staleDays,
       }),
       source: 'local',
       installed: true,
-      path: resolve(skillMdPath),
+      path: resolve(join(targetDir, 'SKILL.md')),
       scripts: installedScripts,
     };
+  }
+
+  uninstallSkill(skillName) {
+    const cleanName = String(skillName || '').trim();
+    if (!SKILL_NAME_RE.test(cleanName)) {
+      const err = new Error('invalid skill name');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!this.userSkillsDir) {
+      const err = new Error('userSkillsDir is not configured');
+      err.statusCode = 500;
+      throw err;
+    }
+    const targetDir = join(this.userSkillsDir, cleanName);
+    if (!existsSync(targetDir)) {
+      const err = new Error(`installed skill not found: ${cleanName}`);
+      err.statusCode = 404;
+      throw err;
+    }
+    rmSync(targetDir, { recursive: true, force: true });
+    this.invalidate();
+    this.#emitChange({ type: 'skill-uninstalled', name: cleanName });
+    return { name: cleanName, removed: true };
   }
 
   formatMatchedSkillsPrompt(url, options = {}) {

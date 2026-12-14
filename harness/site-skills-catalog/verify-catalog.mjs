@@ -101,7 +101,7 @@ function runLayer1() {
   };
 }
 
-function runLayer2() {
+async function runLayer2() {
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
   const root = mkdtempSync(join(tmpdir(), 'bok-verify-l2-'));
   const userSkillsDir = join(root, 'skills');
@@ -130,7 +130,7 @@ function runLayer2() {
         matchFailures.push({ name: entry.name, domains: entry.domains, testUrls });
       }
       try {
-        const installed = registry.installMarketplaceSkill(entry.name);
+        const installed = await registry.installMarketplaceSkill(entry.name);
         if (!installed?.path || !existsSync(installed.path)) {
           installFailures.push({ name: entry.name, error: 'SKILL.md missing after install' });
         } else if (entry.hasScript) {
@@ -290,7 +290,7 @@ if (wantL1) {
   if (!report.layer1.ok) ok = false;
 }
 if (wantL2) {
-  report.layer2 = runLayer2();
+  report.layer2 = await runLayer2();
   if (!report.layer2.ok) ok = false;
 }
 if (wantL3) {

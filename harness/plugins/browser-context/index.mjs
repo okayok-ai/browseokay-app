@@ -13,7 +13,10 @@ const CONTEXT_PATH = '/browseokay/browser-context';
 const EVENTS_PATH = '/browseokay/browser-context/events';
 const SELECTION_PATH = '/browseokay/browser-context/selection';
 const SKILLS_PATH = '/browseokay/browser-context/skills';
+const SKILLS_INSTALLED_PATH = '/browseokay/browser-context/skills/installed';
 const SKILL_INSTALL_PATH = '/browseokay/browser-context/skills/install';
+const SKILL_UNINSTALL_PATH = '/browseokay/browser-context/skills/uninstall';
+const SKILLS_REFRESH_PATH = '/browseokay/browser-context/skills/refresh';
 const SKILL_HEALTH_PATH = '/browseokay/browser-context/skills/health';
 const MAX_BODY_BYTES = 16 * 1024;
 const SSE_KEEPALIVE_MS = 25_000;
@@ -93,9 +96,17 @@ export function apply(ctx) {
     marketplaceCachePath: dshHome ? join(dshHome, 'skill-marketplace-cache.json') : '',
     healthFilePath: dshHome ? join(dshHome, 'skill-health.json') : '',
     marketplaceUrl: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_URL || '').trim(),
+    marketplaceBasePackageUrl: (process.env.BROWSEOKAY_SKILL_BASE_URL || '').trim(),
     marketplaceFile: (process.env.BROWSEOKAY_SKILL_MARKETPLACE_FILE || '').trim(),
     logger: ctx.logger,
   });
+
+  const refreshTimer = siteSkills.marketplaceUrl
+    ? setTimeout(() => {
+        void siteSkills.refreshMarketplace();
+      }, 2000)
+    : null;
+  refreshTimer?.unref?.();
 
   const buildSnapshot = (sessionId = '') => {
     const snap = bridge.getSnapshot(sessionId);
@@ -108,6 +119,7 @@ export function apply(ctx) {
   };
 
   ctx.effect(() => () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
     siteSkills.dispose();
     bridge.dispose();
   }, 'browseokay-browser-context: bridge & site-skills');
@@ -335,7 +347,7 @@ export function apply(ctx) {
               return;
             }
             try {
-              const skill = siteSkills.installMarketplaceSkill(skillName);
+              const skill = await siteSkills.installMarketplaceSkill(skillName);
               sendJson(res, 200, { ok: true, skill });
             } catch (err) {
               sendJson(res, err?.statusCode || 400, {
@@ -346,6 +358,84 @@ export function apply(ctx) {
           },
         }),
       'browseokay-browser-context: POST skills/install',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: SKILLS_INSTALLED_PATH,
+          handler: (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'GET') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'GET' });
+              return;
+            }
+            sendJson(res, 200, {
+              ok: true,
+              skills: siteSkills.listInstalledSkills(),
+            });
+          },
+        }),
+      'browseokay-browser-context: GET skills/installed',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: SKILL_UNINSTALL_PATH,
+          handler: async (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'POST') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'POST' });
+              return;
+            }
+            let body;
+            try {
+              body = await readJsonBody(req);
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'invalid_request',
+              });
+              return;
+            }
+            const skillName = typeof body?.name === 'string' ? body.name.trim() : '';
+            if (!skillName) {
+              sendJson(res, 400, { ok: false, error: 'missing_skill_name' });
+              return;
+            }
+            try {
+              const result = siteSkills.uninstallSkill(skillName);
+              sendJson(res, 200, { ok: true, ...result });
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'uninstall_failed',
+              });
+            }
+          },
+        }),
+      'browseokay-browser-context: POST skills/uninstall',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: SKILLS_REFRESH_PATH,
+          handler: async (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'POST') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'POST' });
+              return;
+            }
+            const refreshed = await siteSkills.refreshMarketplace();
+            sendJson(res, 200, { ok: true, refreshed });
+          },
+        }),
+      'browseokay-browser-context: POST skills/refresh',
     );
 
     webCtx.effect(

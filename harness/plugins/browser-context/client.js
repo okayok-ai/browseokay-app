@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     const EVENTS_URL = '/browseokay/browser-context/events';
     const SELECTION_URL = '/browseokay/browser-context/selection';
     const SKILL_INSTALL_URL = '/browseokay/browser-context/skills/install';
+    const SKILL_REFRESH_URL = '/browseokay/browser-context/skills/refresh';
+    const SKILL_MARKETPLACE_WEB_URL = 'https://atlas.okayok.ai/skills?runtime=browseokay';
 
     const zh = {
       'trigger.follow': '当前标签页',
@@ -41,6 +43,11 @@ window.__ModuleLoader__.load({
       'skill.autoBadge': '已自动生效',
       'skill.installBadge': '安装',
       'skill.installingBadge': '安装中…',
+      'skill.updateBadge': '更新',
+      'skill.updatingBadge': '更新中…',
+      'skill.refreshCatalog': '刷新云端 Skill 目录',
+      'skill.refreshingCatalog': '刷新中…',
+      'skill.openMarket': '浏览 120+ Skill 市场 ↗',
       'skill.degradedBadge': '待修复',
       'skill.staleBadge': '需复验',
       'skill.readOnly': '只读',
@@ -75,6 +82,11 @@ window.__ModuleLoader__.load({
       'skill.autoBadge': 'Auto',
       'skill.installBadge': 'Install',
       'skill.installingBadge': 'Installing…',
+      'skill.updateBadge': 'Update',
+      'skill.updatingBadge': 'Updating…',
+      'skill.refreshCatalog': 'Refresh Skill Catalog',
+      'skill.refreshingCatalog': 'Refreshing…',
+      'skill.openMarket': 'Browse 120+ Skill Market ↗',
       'skill.degradedBadge': 'Needs fix',
       'skill.staleBadge': 'Stale',
       'skill.readOnly': 'Read',
@@ -213,6 +225,7 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-state-business-primary, #2563eb);
 }
 .bokbc_skillBadge[data-kind="marketplace"],
+.bokbc_skillBadge[data-kind="update"],
 .bokbc_skillBadge[data-kind="degraded"],
 .bokbc_skillBadge[data-kind="stale"] {
   background: rgba(217, 119, 6, 0.12);
@@ -306,6 +319,7 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const [open, setOpen] = React.useState(false);
       const [installingSkill, setInstallingSkill] = React.useState('');
+      const [refreshingCatalog, setRefreshingCatalog] = React.useState(false);
 
       React.useEffect(
         function () {
@@ -401,10 +415,17 @@ window.__ModuleLoader__.load({
           const skill = matchedSkills[i];
           const isLocal = skill.source === 'local';
           const isInstalling = installingSkill === skill.name;
+          const canUpdate = isLocal && Boolean(skill.updateAvailable);
           const healthStatus = skill.health?.status || 'unknown';
           let badgeText = t('skill.installBadge');
           let badgeKind = 'marketplace';
-          if (isLocal) {
+          if (isInstalling) {
+            badgeText = canUpdate ? t('skill.updatingBadge') : t('skill.installingBadge');
+            badgeKind = canUpdate ? 'update' : 'marketplace';
+          } else if (canUpdate) {
+            badgeText = t('skill.updateBadge');
+            badgeKind = 'update';
+          } else if (isLocal) {
             if (healthStatus === 'degraded') {
               badgeText = t('skill.degradedBadge');
               badgeKind = 'degraded';
@@ -415,8 +436,6 @@ window.__ModuleLoader__.load({
               badgeText = t('skill.autoBadge');
               badgeKind = 'local';
             }
-          } else if (isInstalling) {
-            badgeText = t('skill.installingBadge');
           }
           const permLabel = skill.hasWritePermission ? t('skill.readWrite') : t('skill.readOnly');
           const skillMetaParts = [permLabel];
@@ -428,8 +447,11 @@ window.__ModuleLoader__.load({
           if (healthStatus === 'degraded' && skill.health?.lastError) {
             tooltipParts.push('Error: ' + skill.health.lastError);
           }
+          const itemId = canUpdate
+            ? 'skill-update:' + skill.name
+            : (isLocal ? 'skill-local:' : 'skill-install:') + skill.name;
           items.push({
-            id: (isLocal ? 'skill-local:' : 'skill-install:') + skill.name,
+            id: itemId,
             label: React.createElement(
               'span',
               { className: 'bokbc_row', title: tooltipParts.join(' · ') },
@@ -448,6 +470,30 @@ window.__ModuleLoader__.load({
         }
       }
 
+      if (mode !== 'off') {
+        items.push({ type: 'separator', id: 'sep-skill-tools' });
+        items.push({
+          id: 'skill-catalog:refresh',
+          label: React.createElement(
+            'span',
+            { className: 'bokbc_row' },
+            React.createElement(
+              'span',
+              { className: 'bokbc_rowMeta' },
+              refreshingCatalog ? t('skill.refreshingCatalog') : t('skill.refreshCatalog'),
+            ),
+          ),
+        });
+        items.push({
+          id: 'skill-market:open',
+          label: React.createElement(
+            'span',
+            { className: 'bokbc_row' },
+            React.createElement('span', { className: 'bokbc_rowMeta' }, t('skill.openMarket')),
+          ),
+        });
+      }
+
       items.push({ type: 'separator', id: 'sep-off' });
       items.push({
         id: 'off',
@@ -460,12 +506,28 @@ window.__ModuleLoader__.load({
           setOpen(false);
           return;
         }
-        if (typeof id === 'string' && id.startsWith('skill-install:')) {
-          const skillName = id.slice('skill-install:'.length);
+        if (typeof id === 'string' && (id.startsWith('skill-install:') || id.startsWith('skill-update:'))) {
+          const prefixLen = id.startsWith('skill-update:') ? 'skill-update:'.length : 'skill-install:'.length;
+          const skillName = id.slice(prefixLen);
           setInstallingSkill(skillName);
           void props.installSkill(skillName, sessionId).finally(function () {
             setInstallingSkill('');
           });
+          return;
+        }
+        if (id === 'skill-catalog:refresh') {
+          if (refreshingCatalog || !props.refreshCatalog) return;
+          setRefreshingCatalog(true);
+          void props.refreshCatalog(sessionId).finally(function () {
+            setRefreshingCatalog(false);
+          });
+          return;
+        }
+        if (id === 'skill-market:open') {
+          setOpen(false);
+          if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open(SKILL_MARKETPLACE_WEB_URL, '_blank', 'noopener,noreferrer');
+          }
           return;
         }
         setOpen(false);
@@ -655,6 +717,22 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function refreshCatalog(sessionId) {
+        if (disposed) return;
+        try {
+          const res = await fetch(SKILL_REFRESH_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          });
+          if (!res.ok || disposed) return;
+          await fetchSnapshot(sessionId || '');
+        } catch {
+          // Ignore transient host errors.
+        }
+      }
+
       function openEvents() {
         if (disposed || typeof EventSource === 'undefined') {
           void fetchSnapshot('');
@@ -731,6 +809,7 @@ window.__ModuleLoader__.load({
                 ensureSessionLoaded: ensureSessionLoaded,
                 setSelection: setSelection,
                 installSkill: installSkill,
+                refreshCatalog: refreshCatalog,
               };
             },
           },
