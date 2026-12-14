@@ -132,6 +132,10 @@ test('BrowserContextBridge receives initial snapshot, live updates, selections, 
     await waitFor(() => bridge.context?.url === 'https://github.com');
     const ctxUpdated = bridge.formatPromptContext('s1');
     assert.match(ctxUpdated, /Active Tab: "GitHub" \(https:\/\/github\.com\) \[targetId=t2\]/);
+    assert.match(ctxUpdated, /browseokay read/);
+    assert.match(ctxUpdated, /ask_user_question/);
+    assert.match(ctxUpdated, /claimTaskSpace\(8\)/);
+    assert.equal(bridge.getEffectiveTab('s1')?.spaceId, 8);
 
     // Pinned tab selection
     const pinned = bridge.setSessionSelection('s1', { mode: 'pinned', targetId: 't1' });

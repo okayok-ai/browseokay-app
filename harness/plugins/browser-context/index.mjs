@@ -122,7 +122,9 @@ export function apply(ctx) {
       if (!browserPrompt) return '';
       const effectiveTab = bridge.getEffectiveTab(sessionId);
       const skillPrompt = effectiveTab?.url
-        ? siteSkills.formatMatchedSkillsPrompt(effectiveTab.url)
+        ? siteSkills.formatMatchedSkillsPrompt(effectiveTab.url, {
+            spaceId: effectiveTab?.spaceId ?? null,
+          })
         : '';
       return skillPrompt ? `${browserPrompt}\n\n${skillPrompt}` : browserPrompt;
     },

@@ -45,6 +45,8 @@ window.__ModuleLoader__.load({
       'skill.staleBadge': '需复验',
       'skill.readOnly': '只读',
       'skill.readWrite': '含写操作',
+      'skill.authRequired': '需登录',
+      'skill.antiBotStrict': '强风控',
       'command.label': '网页标签',
       'command.description': '选择或切换当前对话附带的浏览器标签页',
       'popup.search': '搜索已打开的标签页…',
@@ -77,6 +79,8 @@ window.__ModuleLoader__.load({
       'skill.staleBadge': 'Stale',
       'skill.readOnly': 'Read',
       'skill.readWrite': 'Read/Write',
+      'skill.authRequired': 'Login',
+      'skill.antiBotStrict': 'Anti-bot',
       'command.label': 'Browser Tab',
       'command.description': 'Choose which Browseokay browser tab to attach',
       'popup.search': 'Search open tabs…',
@@ -415,6 +419,10 @@ window.__ModuleLoader__.load({
             badgeText = t('skill.installingBadge');
           }
           const permLabel = skill.hasWritePermission ? t('skill.readWrite') : t('skill.readOnly');
+          const skillMetaParts = [permLabel];
+          if (skill.auth === 'required') skillMetaParts.push(t('skill.authRequired'));
+          if (skill.antiBot === 'strict') skillMetaParts.push(t('skill.antiBotStrict'));
+          const skillMetaText = skillMetaParts.join(' · ');
           const tooltipParts = [];
           if (skill.description) tooltipParts.push(skill.description);
           if (healthStatus === 'degraded' && skill.health?.lastError) {
@@ -426,7 +434,7 @@ window.__ModuleLoader__.load({
               'span',
               { className: 'bokbc_row', title: tooltipParts.join(' · ') },
               React.createElement('span', { className: 'bokbc_rowTitle' }, skill.name),
-              React.createElement('span', { className: 'bokbc_rowMeta' }, permLabel),
+              React.createElement('span', { className: 'bokbc_rowMeta' }, skillMetaText),
               React.createElement(
                 'span',
                 {

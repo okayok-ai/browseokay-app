@@ -30,6 +30,19 @@ function normalizePermissions(rawPerms) {
   return ['read', ...(norm.has('write') ? ['write'] : [])];
 }
 
+function normalizeAuth(rawAuth) {
+  const clean = String(rawAuth || '').trim().toLowerCase();
+  if (clean === 'required' || clean === 'optional' || clean === 'none') {
+    return clean;
+  }
+  return 'none';
+}
+
+function normalizeAntiBot(rawAntiBot) {
+  const clean = String(rawAntiBot || '').trim().toLowerCase();
+  return clean === 'strict' ? 'strict' : 'none';
+}
+
 export function computeSkillHealth(record, { lastVerifiedAt = '', nowMs = Date.now(), staleDays = DEFAULT_STALE_DAYS } = {}) {
   const rec = record && typeof record === 'object' ? record : {};
   const successCount = Number.isFinite(Number(rec.successCount)) ? Math.max(0, Math.trunc(Number(rec.successCount))) : 0;
@@ -254,6 +267,8 @@ function scanSkillRoot(rootDir, sourceKind) {
     }
 
     const permissions = normalizePermissions(fm.permissions);
+    const auth = normalizeAuth(fm.auth);
+    const antiBot = normalizeAntiBot(fm.antiBot);
     const lastVerifiedAt = String(fm.lastVerifiedAt || '').trim();
 
     entries.push({
@@ -263,6 +278,8 @@ function scanSkillRoot(rootDir, sourceKind) {
       domains,
       permissions,
       hasWritePermission: permissions.includes('write'),
+      auth,
+      antiBot,
       lastVerifiedAt,
       path: resolve(skillMdPath),
       dir: resolve(skillDir),
@@ -561,6 +578,8 @@ export class SiteSkillRegistry {
       if (score <= 0 || seenNames.has(skill.name)) continue;
       seenNames.add(skill.name);
       const permissions = normalizePermissions(skill.permissions);
+      const auth = normalizeAuth(skill.auth);
+      const antiBot = normalizeAntiBot(skill.antiBot);
       const health = computeSkillHealth(this.healthMap[skill.name], {
         lastVerifiedAt: skill.lastVerifiedAt || '',
         staleDays: this.staleDays,
@@ -571,6 +590,8 @@ export class SiteSkillRegistry {
         domains: skill.domains,
         permissions,
         hasWritePermission: permissions.includes('write'),
+        auth,
+        antiBot,
         lastVerifiedAt: skill.lastVerifiedAt || health.lastVerifiedAt || '',
         health,
         source: 'local',
@@ -588,6 +609,8 @@ export class SiteSkillRegistry {
       seenNames.add(skill.name);
       const fm = parseSkillFrontmatter(skill.skillMd);
       const permissions = normalizePermissions(skill.permissions || fm.permissions);
+      const auth = normalizeAuth(skill.auth || fm.auth);
+      const antiBot = normalizeAntiBot(skill.antiBot || fm.antiBot);
       const lastVerifiedAt = String(skill.lastVerifiedAt || fm.lastVerifiedAt || '').trim();
       const health = computeSkillHealth(null, {
         lastVerifiedAt,
@@ -599,6 +622,8 @@ export class SiteSkillRegistry {
         domains: skill.domains,
         permissions,
         hasWritePermission: permissions.includes('write'),
+        auth,
+        antiBot,
         lastVerifiedAt,
         health,
         source: 'marketplace',
@@ -679,6 +704,8 @@ export class SiteSkillRegistry {
 
     const fm = parseSkillFrontmatter(entry.skillMd);
     const permissions = normalizePermissions(entry.permissions || fm.permissions);
+    const auth = normalizeAuth(entry.auth || fm.auth);
+    const antiBot = normalizeAntiBot(entry.antiBot || fm.antiBot);
     const lastVerifiedAt = String(entry.lastVerifiedAt || fm.lastVerifiedAt || '').trim();
 
     this.invalidate();
@@ -690,6 +717,8 @@ export class SiteSkillRegistry {
       domains: entry.domains,
       permissions,
       hasWritePermission: permissions.includes('write'),
+      auth,
+      antiBot,
       lastVerifiedAt,
       health: computeSkillHealth(this.healthMap[cleanName], {
         lastVerifiedAt,
@@ -702,35 +731,45 @@ export class SiteSkillRegistry {
     };
   }
 
-  formatMatchedSkillsPrompt(url) {
+  formatMatchedSkillsPrompt(url, options = {}) {
     const host = normalizeHost(url);
     if (!host) return '';
     const matches = this.matchUrl(url);
     if (matches.length === 0) return '';
+    const spaceId = Number.isInteger(options?.spaceId) ? options.spaceId : null;
 
     const lines = [`<matched_site_skills domain="${host}">`];
     for (const s of matches) {
       const perms = Array.isArray(s.permissions) ? s.permissions.join(',') : 'read';
+      const authMode = normalizeAuth(s.auth);
+      const antiBotMode = normalizeAntiBot(s.antiBot);
       const healthStatus = s.health?.status || 'unknown';
       if (s.source === 'local') {
         const scriptList = Array.isArray(s.scripts) && s.scripts.length > 0
           ? `, scripts=[${s.scripts.map((sc) => JSON.stringify(sc.path)).join(', ')}]`
           : '';
         lines.push(
-          `- skill "${s.name}" (local, permissions=[${perms}], health=${healthStatus}, path=${JSON.stringify(s.path)}${scriptList}): ${s.description}`,
+          `- skill "${s.name}" (local, permissions=[${perms}], auth=${authMode}, antiBot=${antiBotMode}, health=${healthStatus}, path=${JSON.stringify(s.path)}${scriptList}): ${s.description}`,
         );
       } else {
         lines.push(
-          `- skill "${s.name}" (marketplace, permissions=[${perms}], not yet installed): ${s.description}`,
+          `- skill "${s.name}" (marketplace, permissions=[${perms}], auth=${authMode}, antiBot=${antiBotMode}, not yet installed): ${s.description}`,
         );
       }
     }
     const hasLocal = matches.some((m) => m.source === 'local');
     const hasScripts = matches.some((m) => m.source === 'local' && Array.isArray(m.scripts) && m.scripts.length > 0);
     const hasWrite = matches.some((m) => m.source === 'local' && m.hasWritePermission);
+    const hasAuthRequired = matches.some((m) => m.source === 'local' && m.auth === 'required');
+    const hasStrictAntiBot = matches.some((m) => m.source === 'local' && m.antiBot === 'strict');
     const needsHeal = matches.some((m) => m.source === 'local' && (m.health?.status === 'degraded' || m.health?.status === 'stale'));
     const hasMarket = matches.some((m) => m.source === 'marketplace');
     const guidance = [];
+    if (spaceId !== null) {
+      guidance.push(
+        `In-place vs new-space choice: the user is ALREADY viewing this site in Space ${spaceId}. For pure read-only summary, run \`browseokay read\` silently without asking. For interactive actions/tests, if the user did not explicitly choose current page vs new space, call \`ask_user_question\` to let them pick "直接在当前页面操作 (Space ${spaceId})" vs "新开独立空间操作"; if current page is chosen, pass \`--arg spaceId=${spaceId}\` (if supported) or run \`const task = await claimTaskSpace(${spaceId}); const page = task.userPage();\` in ONE round, calling \`await task.handOff()\` in the SAME round if login/CAPTCHA appears.`,
+      );
+    }
     if (hasScripts) {
       guidance.push(
         'Fast path: run matching scripts via `browseokay nodejs --file "<path>" --arg key=value`; if a script fails due to site changes, fall back to SKILL.md / `page.snapshot()` and offer to update the skill.',
@@ -738,7 +777,17 @@ export class SiteSkillRegistry {
     }
     if (hasLocal) {
       guidance.push(
-        'Before automating or inspecting this website, read the matched local skill SKILL.md (and only needed files under its references/ directory) and follow its verified selectors and safety rules. If it already includes a runnable browseokay nodejs recipe, run it directly instead of re-reading browseokay skill or hand-rolling raw beginUserRecording/sendCDPMessage.',
+        'Before automating or inspecting this website, read the matched local skill SKILL.md (load files under references/ only when that specific sub-flow is actually reached, e.g. do not pre-load post-login references before login succeeds) and execute in ONE round. `browseokay` is already on PATH — NEVER run `which browseokay`, `browseokay --help`, `browseokay skill`, or `ls` on the skill directory.',
+      );
+    }
+    if (hasAuthRequired) {
+      guidance.push(
+        'Auth guardrail: one or more matched skills declare auth=required — check login state immediately in the same round and call `await task.handOff()` if signed out; never run blind unauthenticated searches.',
+      );
+    }
+    if (hasStrictAntiBot) {
+      guidance.push(
+        'Anti-bot guardrail: one or more matched skills declare antiBot=strict — keep single-tab gentle pacing, use real UI interactions (never `page.fetch` signed endpoints), and never bypass CAPTCHAs or security checks.',
       );
     }
     if (hasWrite) {

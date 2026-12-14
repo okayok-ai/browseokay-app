@@ -178,6 +178,7 @@ export class BrowserContextBridge {
         title: clipText(liveMatch?.title || selection.title, MAX_TITLE_LEN) || '(untitled)',
         url: clipText(liveMatch?.url || selection.url, MAX_URL_LEN) || 'about:blank',
         targetId: liveMatch?.targetId || selection.targetId || '',
+        spaceId: liveMatch ? ctx.spaceId : (selection.spaceId ?? ctx.spaceId),
         pinned: true,
         otherSpace: !liveMatch && selection.spaceId !== undefined && selection.spaceId !== ctx.spaceId
           ? selection.spaceId
@@ -189,6 +190,7 @@ export class BrowserContextBridge {
       title: clipText(activeTab?.title || ctx.title, MAX_TITLE_LEN) || '(untitled)',
       url: clipText(activeTab?.url || ctx.url, MAX_URL_LEN) || 'about:blank',
       targetId: activeTab?.targetId || '',
+      spaceId: ctx.spaceId,
       pinned: false,
       otherSpace: null,
     };
@@ -258,8 +260,17 @@ export class BrowserContextBridge {
       lines.push(`- ... (${tabs.length - listedTabs.length} more tabs)`);
     }
 
+    const targetSpaceId =
+      selection.mode === 'pinned' && selection.spaceId !== undefined && selection.spaceId !== null
+        ? selection.spaceId
+        : ctx.spaceId;
+    const spaceRef = targetSpaceId !== null ? String(targetSpaceId) : '<spaceId>';
     lines.push(
-      'Guidance: When the user refers to "this page", "current tab", or "当前网页/页面", refer to the Pinned Target Tab (if present) or Active Tab above. Use the `browseokay` skill (`claimTaskSpace(<spaceId>)` or `taskSpace(...)`) when you need to read page DOM/snapshots or perform browser actions.',
+      `Guidance: When the user refers to "this page", "current tab", or "当前网页/页面", refer to the Pinned Target Tab (if present) or Active Tab above. ` +
+        `1) For pure reading/summarizing the currently visible tab, run \`browseokay read\` (or \`ego.readActiveTab()\`) silently without asking or opening a new Space. ` +
+        `2) When the Active/Pinned Tab is ALREADY on the target website and interactive actions/tests are needed, if the user did not specify "当前页" vs "新开空间", use \`ask_user_question\` to ask whether to operate in the current tab (Space ${spaceRef} via \`claimTaskSpace(${spaceRef})\` + \`task.userPage()\`) or open a new independent \`taskSpace(...)\`; call \`await task.handOff()\` in the SAME round if login/CAPTCHA appears, or \`await task.finish({ keep: [] })\` when done. ` +
+        `3) Only open a new \`taskSpace(...)\` directly without asking when targeting another website not open in the current tab. ` +
+        `\`browseokay\` is already on PATH; do not waste calls on \`which browseokay\`, \`browseokay --help\`, \`browseokay skill\`, or \`ls\` on skill folders.`,
     );
     lines.push('</browser_context>');
     return lines.join('\n');

@@ -230,6 +230,13 @@ class SpacesMessageHandler : public content::WebUIMessageHandler,
   }
 
   void OnJavascriptDisallowed() override {
+    if (BrowserWindowInterface* browser = GetBrowser()) {
+      if (SpaceService* service = SpaceService::GetInstance()) {
+        if (SpaceOverlayView* overlay = service->FindOverlayForBrowser(browser)) {
+          overlay->OnSpacesWebUIDisallowed();
+        }
+      }
+    }
     Observe(nullptr);
     spaces_subscription_ = {};
     thumb_timer_.Stop();
@@ -402,13 +409,15 @@ class SpacesMessageHandler : public content::WebUIMessageHandler,
     SendState();
     if (BrowserWindowInterface* browser = GetBrowser()) {
       if (SpaceOverlayView* overlay =
-              SpaceService::GetInstance()->FindOverlayForBrowser(browser);
-          overlay && overlay->spaces_manager_visible()) {
-        RequestThumbnails();
-        thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
-                           &SpacesMessageHandler::RequestThumbnails);
-        overlay->FocusSpacesWebContents();
-        overlay->NotifyOverviewShown();
+              SpaceService::GetInstance()->FindOverlayForBrowser(browser)) {
+        overlay->OnSpacesWebUIReady();
+        if (overlay->spaces_manager_visible()) {
+          RequestThumbnails();
+          thumb_timer_.Start(FROM_HERE, kThumbRefreshInterval, this,
+                             &SpacesMessageHandler::RequestThumbnails);
+          overlay->FocusSpacesWebContents();
+          overlay->NotifyOverviewShown();
+        }
       }
     }
   }

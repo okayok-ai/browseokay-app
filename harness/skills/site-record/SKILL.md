@@ -54,9 +54,11 @@ Name recorded workflow Skills using `<site>-<action>` kebab-case (e.g. `xiaohong
   - `description`: when this workflow applies and its core parameters
   - `domains`: target hostname(s) (e.g. `["creator.xiaohongshu.com"]`) so future agents can match it by URL
   - `permissions`: `["read"]` or `["read", "write"]`
+  - `auth`: `"none"` | `"optional"` | `"required"`
+  - `antiBot`: `"none"` | `"strict"`
   - `lastVerifiedAt`: `"YYYY-MM-DD"` verification date
 - Document **Inputs**, **Prerequisites / Auth**, **Ordered Steps** (preferring `loc=role:...`, `aria-label`, or stable `selectors[0]`), and **Done Criteria**.
-- For deterministic, repeatable workflows, also extract a parameterized fast-path script under `$DSH_HOME/skills/<skill-name>/scripts/<action>.mjs` reading `globalThis.params` (runnable via `browseokay nodejs --file ... --arg k=v`) and note in `SKILL.md` to fall back to `page.snapshot()` and offer a fix if selectors drift.
+- For deterministic, repeatable workflows, also extract a parameterized fast-path script under `$DSH_HOME/skills/<skill-name>/scripts/<action>.mjs` reading `globalThis.params` (supporting optional `--arg spaceId=<id>` for in-place execution via `claimTaskSpace(spaceId)` + `task.userPage()`, and returning `{ ok, gated, selectorMiss }` so future agents fall back to `page.snapshot()` and offer a fix if selectors drift).
 - Put large selector tables, field mappings, or branching sub-flows in `$DSH_HOME/skills/<skill-name>/references/` next to `SKILL.md`, loaded only when needed.
 
 ### 5. Verify by Replaying in an Isolated TaskSpace

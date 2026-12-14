@@ -90,6 +90,8 @@ class SpaceOverlayView : public views::View,
   void FocusSpacesWebContents();
   void NotifyOverviewShown();
   void DispatchOverviewCommand(const std::string& command, int arg);
+  void OnSpacesWebUIReady();
+  void OnSpacesWebUIDisallowed();
 
   // 顶栏交互区命中。仅放行顶栏按钮及右侧面板，其余均走系统原生窗口拖拽。
   std::optional<bool> HeaderDragAtScreenPoint(
@@ -129,6 +131,9 @@ class SpaceOverlayView : public views::View,
   class SpinningStarView;
 
   void EnsureAgentStageAttached();
+  bool EnsureSpacesManagerCreated(bool initially_hidden);
+  void ScheduleSpacesPrewarm();
+  void RevealSpacesManager(bool animate, bool was_open);
   void OnTakeOverPressed();
   void OnStopPressed();
   void TriggerLockNudge();
@@ -160,6 +165,9 @@ class SpaceOverlayView : public views::View,
   raw_ptr<views::View> global_spaces_button_ = nullptr;
   raw_ptr<GlobalAgentPanelView> global_agent_panel_ = nullptr;
   bool show_spaces_manager_ = false;
+  bool spaces_webui_ready_ = false;
+  bool spaces_revealed_ = false;
+  bool spaces_prewarm_scheduled_ = false;
   bool show_global_agent_panel_ = false;
   int last_notified_docked_w_ = -1;
   int global_agent_panel_width_ = 420;

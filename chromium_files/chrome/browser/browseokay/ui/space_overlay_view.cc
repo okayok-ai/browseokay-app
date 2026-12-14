@@ -2455,6 +2455,7 @@ void SpaceOverlayView::EnsureAgentStageAttached() {
     }
   }
   SyncFullWindowLayers();
+  ScheduleSpacesPrewarm();
 }
 
 void SpaceOverlayView::RefreshFromSpace(const Space& space) {
@@ -2467,52 +2468,103 @@ void SpaceOverlayView::RefreshFromSpace(const Space& space) {
   SyncKeyboardLock();
 }
 
-void SpaceOverlayView::ShowSpacesManager() {
+bool SpaceOverlayView::EnsureSpacesManagerCreated(bool initially_hidden) {
+  if (spaces_card_) {
+    return true;
+  }
+  BrowserWindowInterface* browser = ResolveBrowser();
+  if (!browser) {
+    return false;
+  }
+  Profile* profile = browser->GetProfile();
+  if (!profile) {
+    return false;
+  }
+  views::View* host =
+      window_host_
+          ? window_host_.get()
+          : (GetWidget()
+                 ? (GetWidget()->client_view()
+                        ? static_cast<views::View*>(
+                              GetWidget()->client_view())
+                        : GetWidget()->GetContentsView())
+                 : nullptr);
+  if (!host) {
+    return false;
+  }
+  if (window_host_ != host) {
+    window_host_observation_.Reset();
+    window_host_ = host;
+    window_host_observation_.Observe(host);
+  }
+  content::WebContents::CreateParams params(profile);
+  params.initially_hidden = initially_hidden;
+  spaces_page_delegate_ = std::make_unique<SpacesPageDelegate>(this);
+  spaces_contents_ = content::WebContents::Create(params);
+  spaces_contents_->SetDelegate(spaces_page_delegate_.get());
+  webui::SetBrowserWindowInterface(spaces_contents_.get(), browser);
+  auto web_view = std::make_unique<views::WebView>(profile);
+  web_view->SetWebContents(spaces_contents_.get());
+  spaces_card_ =
+      host->AddChildView(std::make_unique<SpacesStageCardView>(std::move(web_view)));
+  spaces_view_ = spaces_card_->web_view();
+  spaces_webui_ready_ = false;
+  spaces_contents_->GetController().LoadURL(
+      GURL("chrome://browseokay-spaces/"), content::Referrer(),
+      ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+  SyncFullWindowLayers();
+  return true;
+}
+
+void SpaceOverlayView::ScheduleSpacesPrewarm() {
+  if (spaces_prewarm_scheduled_ || spaces_card_ || !window_host_) {
+    return;
+  }
+  spaces_prewarm_scheduled_ = true;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<SpaceOverlayView> self) {
+            if (self && !self->spaces_card_) {
+              self->EnsureSpacesManagerCreated(/*initially_hidden=*/true);
+            }
+          },
+          weak_factory_.GetWeakPtr()),
+      base::Milliseconds(600));
+}
+
+void SpaceOverlayView::OnSpacesWebUIDisallowed() {
+  spaces_webui_ready_ = false;
+}
+
+void SpaceOverlayView::OnSpacesWebUIReady() {
+  spaces_webui_ready_ = true;
+  if (!show_spaces_manager_ || spaces_revealed_) {
+    return;
+  }
+  const uint64_t gen = spaces_anim_gen_;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<SpaceOverlayView> self, uint64_t expected_gen) {
+            if (self && self->show_spaces_manager_ && !self->spaces_revealed_ &&
+                self->spaces_anim_gen_ == expected_gen) {
+              self->RevealSpacesManager(/*animate=*/true, /*was_open=*/false);
+            }
+          },
+          weak_factory_.GetWeakPtr(), gen),
+      base::Milliseconds(32));
+}
+
+void SpaceOverlayView::RevealSpacesManager(bool animate, bool was_open) {
+  if (!show_spaces_manager_ || !spaces_card_) {
+    return;
+  }
   BrowserWindowInterface* browser = ResolveBrowser();
   if (!browser) {
     return;
   }
-  EnsureAgentStageAttached();
-  if (!spaces_card_) {
-    Profile* profile = browser->GetProfile();
-    if (!profile) {
-      return;
-    }
-    views::View* host =
-        window_host_
-            ? window_host_.get()
-            : (GetWidget()
-                   ? (GetWidget()->client_view()
-                          ? static_cast<views::View*>(
-                                GetWidget()->client_view())
-                          : GetWidget()->GetContentsView())
-                   : nullptr);
-    if (!host) {
-      return;
-    }
-    if (window_host_ != host) {
-      window_host_observation_.Reset();
-      window_host_ = host;
-      window_host_observation_.Observe(host);
-    }
-    content::WebContents::CreateParams params(profile);
-    params.initially_hidden = false;
-    spaces_page_delegate_ = std::make_unique<SpacesPageDelegate>(this);
-    spaces_contents_ = content::WebContents::Create(params);
-    spaces_contents_->SetDelegate(spaces_page_delegate_.get());
-    webui::SetBrowserWindowInterface(spaces_contents_.get(), browser);
-    auto web_view = std::make_unique<views::WebView>(profile);
-    web_view->SetWebContents(spaces_contents_.get());
-    spaces_card_ =
-        host->AddChildView(std::make_unique<SpacesStageCardView>(std::move(web_view)));
-    spaces_view_ = spaces_card_->web_view();
-    spaces_contents_->GetController().LoadURL(
-        GURL("chrome://browseokay-spaces/"), content::Referrer(),
-        ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
-  }
-  const bool was_open = show_spaces_manager_;
-  show_spaces_manager_ = true;
-  ++spaces_anim_gen_;
+  spaces_revealed_ = true;
   NotifySpacesOverviewModeChanged(browser, true);
   if (spaces_header_) {
     spaces_header_->SyncFromSpaces();
@@ -2522,7 +2574,7 @@ void SpaceOverlayView::ShowSpacesManager() {
   SyncFullWindowLayers();
   if (spaces_card_->layer()) {
     spaces_card_->layer()->GetAnimator()->AbortAllAnimations();
-    if (!was_open) {
+    if (animate && !was_open) {
       spaces_card_->layer()->SetOpacity(0.f);
       if (spaces_view_ && spaces_view_->layer()) {
         spaces_view_->layer()->GetAnimator()->AbortAllAnimations();
@@ -2549,7 +2601,7 @@ void SpaceOverlayView::ShowSpacesManager() {
   }
   if (spaces_header_ && spaces_header_->layer()) {
     spaces_header_->layer()->GetAnimator()->AbortAllAnimations();
-    if (!was_open) {
+    if (animate && !was_open) {
       spaces_header_->layer()->SetOpacity(0.f);
       ui::ScopedLayerAnimationSettings anim(
           spaces_header_->layer()->GetAnimator());
@@ -2575,6 +2627,51 @@ void SpaceOverlayView::ShowSpacesManager() {
           },
           weak_factory_.GetWeakPtr()),
       base::Milliseconds(50));
+}
+
+void SpaceOverlayView::ShowSpacesManager() {
+  BrowserWindowInterface* browser = ResolveBrowser();
+  if (!browser) {
+    return;
+  }
+  EnsureAgentStageAttached();
+  if (!EnsureSpacesManagerCreated(/*initially_hidden=*/false)) {
+    return;
+  }
+  const bool was_open = show_spaces_manager_ && spaces_revealed_;
+  show_spaces_manager_ = true;
+  ++spaces_anim_gen_;
+  const bool ready =
+      spaces_webui_ready_ && spaces_contents_ &&
+      spaces_contents_->GetLastCommittedURL().host() == "browseokay-spaces";
+  if (ready) {
+    RevealSpacesManager(/*animate=*/true, was_open);
+    return;
+  }
+
+  // First open raced ahead of prewarm completion: make WebView visible at 0
+  // opacity so Chromium prioritizes first-frame rendering without flashing a
+  // blank white card, then fade in once OnSpacesWebUIReady fires (or fallback).
+  spaces_revealed_ = false;
+  if (spaces_card_->layer()) {
+    spaces_card_->layer()->GetAnimator()->AbortAllAnimations();
+    spaces_card_->layer()->SetOpacity(0.f);
+  }
+  spaces_card_->SetVisible(true);
+  SyncFullWindowLayers();
+
+  const uint64_t gen = spaces_anim_gen_;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<SpaceOverlayView> self, uint64_t expected_gen) {
+            if (self && self->show_spaces_manager_ && !self->spaces_revealed_ &&
+                self->spaces_anim_gen_ == expected_gen) {
+              self->RevealSpacesManager(/*animate=*/true, /*was_open=*/false);
+            }
+          },
+          weak_factory_.GetWeakPtr(), gen),
+      base::Milliseconds(1200));
 }
 
 void SpaceOverlayView::FocusSpacesWebContents() {
@@ -2619,6 +2716,7 @@ void SpaceOverlayView::DispatchOverviewCommand(const std::string& command,
 void SpaceOverlayView::HideSpacesManager(bool animate) {
   const bool was_open = show_spaces_manager_;
   show_spaces_manager_ = false;
+  spaces_revealed_ = false;
   const uint64_t gen = ++spaces_anim_gen_;
   NotifySpacesOverviewModeChanged(ResolveBrowser(), false);
   if (spaces_card_) {
@@ -2827,6 +2925,7 @@ void SpaceOverlayView::AnimationProgressed(const gfx::Animation* animation) {
     window_host_->InvalidateLayout();
   }
   SyncFullWindowLayers();
+  ScheduleSpacesPrewarm();
 }
 
 void SpaceOverlayView::AnimationEnded(const gfx::Animation* animation) {

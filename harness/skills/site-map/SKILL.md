@@ -10,29 +10,31 @@ Map out a website's real capabilities in an isolated Browseokay TaskSpace and pa
 
 ## Workflow
 
-### 1. Identify Target Site & Scope
+### 1. Identify Target Site, Subdomain & Auth Reality
 
-- Check `<browser_context>` for the active tab URL/domain (or use the URL requested by the user).
-- Confirm whether the site requires login; if so, note auth needs (use `task.handOff()` if the user must sign in during an interactive run).
+- Check `<browser_context>` for the active tab URL/domain (or use the URL requested by the user). Distinguish marketing roots (`www.`), web apps (`chat.`, `app.`), and creator/admin consoles (`creator.`, `dash.`)—bind exact subdomains or route explicitly.
+- **Inspect auth & anti-bot carefully**: shared browser cookies can mask guest login walls during exploration. Probe a visible login signal (`a[href*="login"]`, `meta[name="user-login"]`, avatar, `/login` redirect), distinguish **dismissible soft popups** (closable `×` banners) from **hard login walls / WAF**, and classify both:
+  - `auth`: `"none"` (all core flows guest-friendly) | `"optional"` (public read works; personalize/write needs login) | `"required"` (core search/workspace requires login; call `task.handOff()` during exploration if blocked by guest wall).
+  - `antiBot`: `"none"` | `"strict"` (Turnstile, CAPTCHAs, sliders, signed APIs — single-tab gentle pacing, UI-only interaction, immediate `handOff()`).
 
-### 2. Explore Safely in an Isolated TaskSpace
+### 2. Explore Safely & Audit DOM Architecture
 
-Use `browseokay nodejs` with a dedicated space such as `taskSpace("explore-<domain>")`:
-1. Navigate to the site's entry URL and capture `await page.snapshot()`.
-2. Map top-level navigation, search bars, filters, tabs, primary forms, and read-only views by inspecting snapshots and probing safe read-only transitions (`search`, tab switches, pagination, opening panels).
-3. **Safety boundary**: Never trigger destructive or external side-effect actions during exploration (no posting, deleting, purchasing, sending messages, or modifying production settings).
+Use `browseokay nodejs` with `taskSpace("explore-<domain>")` (pre-denying `notifications`/`geolocation` via CDP `Browser.setPermission` so browser prompts do not steal focus):
+1. Navigate (`{ timeout: 22000 }`, inspecting DOM even when `readyState="interactive"` on slow media sites) and capture `await page.snapshot()`.
+2. **Audit DOM specifics**: check whether core content sits inside an `iframe` (use `snapshot({ scope: "subtree", root: "@ref" })`), Shadow DOM, or `<canvas>` / `[contenteditable]` editors (use click + `keyboard.paste()` rather than `fill()`).
+3. Map navigation, search inputs, filters, tabs, and read-only views; separate safe `read`/search actions from **high-risk side effects** (posting, messaging, deleting, paying — require explicit confirmation / `handOff()`).
 
 ### 3. Verify Key Selectors & State Transitions
 
 For each core capability you document:
-- Confirm its semantic selector (`loc=role:...`, CSS `#id` / `[data-testid=...]`, etc.) actually resolves uniquely in a live `page.snapshot()` or `page.waitForSelector()`.
-- Test at least one primary read-only workflow end-to-end across rounds so selectors and waiting conditions are proven, not guessed.
+- Confirm its semantic selector (`loc=role:...`, CSS `#id` / `[data-testid=...]`, etc.) resolves uniquely in `page.snapshot()` or `page.waitForSelector()`.
+- Test at least one primary read-only workflow end-to-end so selectors and waiting conditions are proven, not guessed.
 
 ### 4. Save a Progressive-Disclosure Site Skill
 
-Name full-site capability Skills after the short site brand/domain name (e.g. `github`, `zhipin`, `bilibili`), and save under `$DSH_HOME/skills/<site-skill-name>/` by default (so Harness discovers it globally via `/` immediately; use `<workspace>/.dsh/skills/<site-skill-name>/` when project-scoped):
-- **`$DSH_HOME/skills/<site-skill-name>/SKILL.md`**: concise overview (< 150 lines) with YAML frontmatter (`name`, `description`, `domains: ["<host>"]`, `permissions: ["read"]` or `["read", "write"]`, `lastVerifiedAt: "YYYY-MM-DD"`, `whenToUse`), Auth requirements, Navigation map, and Quick Workflows (plus self-healing instruction: if a `scripts/*.mjs` fast-path script breaks due to site changes, fall back to `page.snapshot()` and offer to update the Skill).
-- **`$DSH_HOME/skills/<site-skill-name>/scripts/*.mjs`** (for deterministic high-frequency tasks): clean parameterized scripts runnable via `browseokay nodejs --file "<abs path>" --arg k=v` reading `globalThis.params` and calling `await task.finish({ keep: [] })`.
-- **`$DSH_HOME/skills/<site-skill-name>/references/`** (only if needed): split complex multi-step sub-workflows or detailed form schemas into separate files under `references/` so `SKILL.md` stays lean.
+Name full-site Skills after the short brand/domain (e.g. `github`, `zhipin`) under `$DSH_HOME/skills/<site-skill-name>/` by default (or `<workspace>/.dsh/skills/<site-skill-name>/`):
+- **`SKILL.md`** (< 150 lines): YAML frontmatter with `name`, `description`, `domains: [...]`, `permissions: ["read"] | ["read", "write"]`, `auth: "none" | "optional" | "required"`, `antiBot: "none" | "strict"`, `lastVerifiedAt: "YYYY-MM-DD"`, `whenToUse`; document Auth check, `[免登]`/`[需登]` capability table, interactive Space choice (current tab vs new space), and high-risk confirmation rules.
+- **`scripts/*.mjs`**: support optional `--arg spaceId=<id>` (use `claimTaskSpace(spaceId)` + `task.userPage()` when passed, else `taskSpace(...)`), return structured JSON with `{ ok, gated, selectorMiss }` (self-healing contract: when `selectorMiss: true`, fall back to `page.snapshot()` and offer to update the Skill), and finish via `task.finish({ keep: [] })`.
+- **`references/`**: split large sub-workflows/forms into separate files loaded only after reaching that step (e.g. post-login workflows).
 
-Finish with `await task.finish({ keep: [] })` in a clean round and report the discovered capabilities, verified workflows, and saved Skill location.
+Finish with `await task.finish({ keep: [] })` cleanly and report the discovered capabilities and saved Skill path.
