@@ -21,9 +21,9 @@ window.__ModuleLoader__.load({
     const CONTEXT_URL = '/browseokay/browser-context';
     const EVENTS_URL = '/browseokay/browser-context/events';
     const SELECTION_URL = '/browseokay/browser-context/selection';
+    const OPEN_URL_ENDPOINT = '/browseokay/browser-context/open-url';
     const SKILL_INSTALL_URL = '/browseokay/browser-context/skills/install';
     const SKILL_REFRESH_URL = '/browseokay/browser-context/skills/refresh';
-    const SKILL_MARKETPLACE_WEB_URL = 'https://atlas.okayok.ai/skills?runtime=browseokay';
 
     const zh = {
       'trigger.follow': '当前标签页',
@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       'skill.refreshCatalog': '刷新云端 Skill 目录',
       'skill.refreshingCatalog': '刷新中…',
       'skill.openMarket': '浏览 120+ Skill 市场 ↗',
+      'skill.marketUrl': 'https://atlas.okayok.ai/zh/skills?runtime=browseokay',
       'skill.degradedBadge': '待修复',
       'skill.staleBadge': '需复验',
       'skill.readOnly': '只读',
@@ -87,6 +88,7 @@ window.__ModuleLoader__.load({
       'skill.refreshCatalog': 'Refresh Skill Catalog',
       'skill.refreshingCatalog': 'Refreshing…',
       'skill.openMarket': 'Browse 120+ Skill Market ↗',
+      'skill.marketUrl': 'https://atlas.okayok.ai/skills?runtime=browseokay',
       'skill.degradedBadge': 'Needs fix',
       'skill.staleBadge': 'Stale',
       'skill.readOnly': 'Read',
@@ -479,17 +481,18 @@ window.__ModuleLoader__.load({
             { className: 'bokbc_row' },
             React.createElement(
               'span',
-              { className: 'bokbc_rowMeta' },
+              { className: 'bokbc_rowTitle' },
               refreshingCatalog ? t('skill.refreshingCatalog') : t('skill.refreshCatalog'),
             ),
           ),
         });
         items.push({
           id: 'skill-market:open',
+          icon: React.createElement(IconBrowseOutlineRegular),
           label: React.createElement(
             'span',
             { className: 'bokbc_row' },
-            React.createElement('span', { className: 'bokbc_rowMeta' }, t('skill.openMarket')),
+            React.createElement('span', { className: 'bokbc_rowTitle' }, t('skill.openMarket')),
           ),
         });
       }
@@ -525,8 +528,8 @@ window.__ModuleLoader__.load({
         }
         if (id === 'skill-market:open') {
           setOpen(false);
-          if (typeof window !== 'undefined' && typeof window.open === 'function') {
-            window.open(SKILL_MARKETPLACE_WEB_URL, '_blank', 'noopener,noreferrer');
+          if (props.openUrl) {
+            void props.openUrl(t('skill.marketUrl'));
           }
           return;
         }
@@ -733,6 +736,24 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function openUrl(url) {
+        if (!url || disposed) return;
+        try {
+          const res = await fetch(OPEN_URL_ENDPOINT, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ url: url }),
+          });
+          if (res.ok) return;
+        } catch {
+          // Fall through to window.open best-effort fallback.
+        }
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      }
+
       function openEvents() {
         if (disposed || typeof EventSource === 'undefined') {
           void fetchSnapshot('');
@@ -810,6 +831,7 @@ window.__ModuleLoader__.load({
                 setSelection: setSelection,
                 installSkill: installSkill,
                 refreshCatalog: refreshCatalog,
+                openUrl: openUrl,
               };
             },
           },

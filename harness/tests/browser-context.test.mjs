@@ -218,3 +218,83 @@ test('launch.mjs --dump-config includes browseokay-browser-context and browseoka
     rmSync(tmpDataDir, { recursive: true, force: true });
   }
 });
+
+test('BrowserContextBridge.openUrlInActiveSpace opens a foreground tab via beginUserRecording + Target.createTarget', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'bok-ctx-openurl-'));
+  const sockPath = join(tmpDir, 'agent.sock');
+  const seenFrames = [];
+
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8');
+    let buf = '';
+    socket.on('data', (chunk) => {
+      buf += chunk;
+      let nl = buf.indexOf('\n');
+      while (nl !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf('\n');
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        seenFrames.push(msg);
+        if (msg.m === 'subscribeBrowserEvents') {
+          socket.write(
+            `${JSON.stringify({
+              id: msg.id,
+              ok: true,
+              result: {
+                subscribed: true,
+                snapshot: {
+                  connected: true,
+                  spaceId: 57,
+                  spaceName: 'Main',
+                  ownership: 'user',
+                  url: 'chrome://newtab',
+                  title: 'New Tab',
+                  tabs: [{ index: 1, url: 'chrome://newtab', title: 'New Tab', targetId: 't1', active: true }],
+                },
+              },
+            })}\n`,
+          );
+        } else if (msg.m === 'beginUserRecording') {
+          socket.write(
+            `${JSON.stringify({ id: msg.id, ok: true, r: { ok: true, spaceId: 57, recording: true } })}\n`,
+          );
+        } else if (typeof msg.cdp === 'string') {
+          const cdp = JSON.parse(msg.cdp);
+          assert.equal(cdp.method, 'Target.createTarget');
+          assert.equal(cdp.params?.url, 'https://atlas.okayok.ai/zh/skills?runtime=browseokay');
+          socket.write(
+            `${JSON.stringify({ cdp: JSON.stringify({ id: cdp.id, result: { targetId: 'tab-market-1' } }) })}\n`,
+          );
+        }
+      }
+    });
+  });
+
+  await new Promise((res, rej) => {
+    server.on('error', rej);
+    server.listen(sockPath, res);
+  });
+
+  const bridge = new BrowserContextBridge({ sockPath, reconnectBaseMs: 50, reconnectMaxMs: 100 });
+  bridge.start();
+
+  try {
+    await waitFor(() => bridge.connected && bridge.context?.spaceId === 57);
+    const out = await bridge.openUrlInActiveSpace('https://atlas.okayok.ai/zh/skills?runtime=browseokay');
+    assert.deepEqual(out, {
+      ok: true,
+      spaceId: 57,
+      targetId: 'tab-market-1',
+      url: 'https://atlas.okayok.ai/zh/skills?runtime=browseokay',
+    });
+    assert.ok(seenFrames.some((f) => f.m === 'beginUserRecording'));
+    assert.ok(seenFrames.some((f) => typeof f.cdp === 'string'));
+    await waitFor(() => seenFrames.some((f) => f.m === 'endUserRecording'));
+  } finally {
+    bridge.dispose();
+    await new Promise((res) => server.close(() => res()));
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -12,6 +12,7 @@ export const inject = ['systemPrompt'];
 const CONTEXT_PATH = '/browseokay/browser-context';
 const EVENTS_PATH = '/browseokay/browser-context/events';
 const SELECTION_PATH = '/browseokay/browser-context/selection';
+const OPEN_URL_PATH = '/browseokay/browser-context/open-url';
 const SKILLS_PATH = '/browseokay/browser-context/skills';
 const SKILLS_INSTALLED_PATH = '/browseokay/browser-context/skills/installed';
 const SKILL_INSTALL_PATH = '/browseokay/browser-context/skills/install';
@@ -296,6 +297,57 @@ export function apply(ctx) {
           },
         }),
       'browseokay-browser-context: POST selection',
+    );
+
+    webCtx.effect(
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: OPEN_URL_PATH,
+          handler: async (req, res) => {
+            if (rejected(req, res)) return;
+            if (req.method !== 'POST') {
+              sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { allow: 'POST' });
+              return;
+            }
+            let body;
+            try {
+              body = await readJsonBody(req);
+            } catch (err) {
+              sendJson(res, err?.statusCode || 400, {
+                ok: false,
+                error: err?.message || 'invalid_request',
+              });
+              return;
+            }
+            const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+            let parsed;
+            try {
+              parsed = new URL(rawUrl);
+            } catch {
+              sendJson(res, 400, { ok: false, error: 'invalid_url' });
+              return;
+            }
+            const host = parsed.hostname.toLowerCase();
+            const isAllowedFirstParty =
+              parsed.protocol === 'https:' &&
+              (host === 'okayok.ai' || host.endsWith('.okayok.ai'));
+            if (!isAllowedFirstParty) {
+              sendJson(res, 400, { ok: false, error: 'disallowed_url' });
+              return;
+            }
+            try {
+              const result = await bridge.openUrlInActiveSpace(parsed.toString());
+              sendJson(res, 200, result);
+            } catch (err) {
+              sendJson(res, err?.statusCode || 502, {
+                ok: false,
+                error: err?.message || 'open_url_failed',
+              });
+            }
+          },
+        }),
+      'browseokay-browser-context: POST open-url',
     );
 
     webCtx.effect(

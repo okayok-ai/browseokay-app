@@ -391,4 +391,166 @@ export class BrowserContextBridge {
       }
     }
   }
+
+  async openUrlInActiveSpace(rawUrl, options = {}) {
+    let parsed;
+    try {
+      parsed = new URL(String(rawUrl || '').trim());
+    } catch {
+      throw Object.assign(new Error('invalid URL'), { statusCode: 400 });
+    }
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalDev =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalDev) {
+      throw Object.assign(new Error('disallowed URL protocol'), { statusCode: 400 });
+    }
+    if (!this.sockPath) {
+      throw Object.assign(new Error('browser agent socket unavailable'), { statusCode: 503 });
+    }
+
+    const timeoutMs = Number.isFinite(options.timeoutMs) ? Number(options.timeoutMs) : 5000;
+    const initialSpaceId = Number.isFinite(options.spaceId)
+      ? Number(options.spaceId)
+      : (Number.isFinite(this.context?.spaceId) ? Number(this.context.spaceId) : null);
+
+    return new Promise((resolveOpen, rejectOpen) => {
+      const sock = net.createConnection(this.sockPath);
+      sock.setEncoding('utf8');
+      let buf = '';
+      let settled = false;
+      let resolvedSpaceId = initialSpaceId;
+      let step = 'connect';
+      let timer = null;
+
+      const finish = (err, payload) => {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        const cleanupSocket = () => {
+          try {
+            sock.destroy();
+          } catch {
+            // Ignore destroy errors.
+          }
+        };
+        try {
+          if (resolvedSpaceId !== null && resolvedSpaceId !== undefined && sock.writable && step !== 'connect') {
+            sock.write(
+              `${JSON.stringify({ id: 2, m: 'endUserRecording', p: [{ spaceId: resolvedSpaceId }] })}\n`,
+              cleanupSocket,
+            );
+            sock.end();
+          } else {
+            cleanupSocket();
+          }
+        } catch {
+          cleanupSocket();
+        }
+        if (err) rejectOpen(err);
+        else resolveOpen(payload);
+      };
+
+      timer = setTimeout(() => {
+        finish(Object.assign(new Error('openUrlInActiveSpace timed out'), { statusCode: 504 }));
+      }, timeoutMs);
+      timer.unref?.();
+
+      sock.on('error', (err) => {
+        finish(Object.assign(new Error(err?.message || 'agent socket error'), { statusCode: 502 }));
+      });
+
+      sock.on('close', () => {
+        if (!settled) {
+          finish(Object.assign(new Error('agent socket closed unexpectedly'), { statusCode: 502 }));
+        }
+      });
+
+      sock.on('connect', () => {
+        step = 'begin';
+        const beginOpts = resolvedSpaceId !== null && resolvedSpaceId !== undefined
+          ? { spaceId: resolvedSpaceId }
+          : {};
+        sock.write(`${JSON.stringify({ id: 1, m: 'beginUserRecording', p: [beginOpts] })}\n`);
+      });
+
+      sock.on('data', (chunk) => {
+        if (settled) return;
+        buf += chunk;
+        let nl = buf.indexOf('\n');
+        while (nl !== -1) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          nl = buf.indexOf('\n');
+          if (!line) continue;
+
+          let msg;
+          try {
+            msg = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (!msg || typeof msg !== 'object') continue;
+
+          if (step === 'begin' && msg.id === 1) {
+            if (msg.e) {
+              finish(Object.assign(new Error(msg.e.message || 'beginUserRecording failed'), { statusCode: 502 }));
+              return;
+            }
+            const resObj = msg.r !== undefined ? msg.r : (msg.ok ? msg.result : null);
+            if (resObj && Number.isFinite(resObj.spaceId)) {
+              resolvedSpaceId = Number(resObj.spaceId);
+            }
+            if (resolvedSpaceId === null || resolvedSpaceId === undefined) {
+              finish(Object.assign(new Error('no active browser space'), { statusCode: 404 }));
+              return;
+            }
+            step = 'create';
+            sock.write(
+              `${JSON.stringify({
+                space: resolvedSpaceId,
+                cdp: JSON.stringify({
+                  id: 1,
+                  method: 'Target.createTarget',
+                  params: { url: parsed.toString() },
+                }),
+              })}\n`,
+            );
+            continue;
+          }
+
+          if (step === 'create' && Array.isArray(msg.cdpErr)) {
+            finish(Object.assign(new Error(String(msg.cdpErr[0] || 'Target.createTarget failed')), { statusCode: 502 }));
+            return;
+          }
+
+          if (step === 'create' && typeof msg.cdp === 'string') {
+            let cdpReply;
+            try {
+              cdpReply = JSON.parse(msg.cdp);
+            } catch {
+              continue;
+            }
+            if (cdpReply?.id === 1) {
+              if (cdpReply.error) {
+                finish(Object.assign(new Error(cdpReply.error.message || 'Target.createTarget error'), { statusCode: 502 }));
+                return;
+              }
+              finish(null, {
+                ok: true,
+                spaceId: resolvedSpaceId,
+                targetId: String(cdpReply.result?.targetId || ''),
+                url: parsed.toString(),
+              });
+              return;
+            }
+          }
+        }
+      });
+    });
+  }
 }
