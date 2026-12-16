@@ -190,7 +190,9 @@ is_debug = false
 is_component_build = true
 symbol_level = 0
 blink_symbol_level = 0
+dcheck_is_configurable = true
 ```
+> 说明：全新配置或大版本全量重编开发包时建议加上 `dcheck_is_configurable = true`——所有 `DCHECK` 依然完整执行并打印完整调用栈，但默认仅记日志不强杀标签页（避免 `@container` 等上游 Blink 无害断言打断真实网页测试）；需要严格按崩溃捕获 C++ Bug 时，无需重新编译，启动加 `--enable-features=DcheckIsFatal` 即可。已有增量缓存的环境不要随意改动 `args.gn`，否则会触发全量重编。
 ```bash
 cd /Volumes/ZT2T/chromium/src
 DEVELOPER_DIR=/Volumes/ZT2T/Xcode-27A9275.app/Contents/Developer gn gen out/Release

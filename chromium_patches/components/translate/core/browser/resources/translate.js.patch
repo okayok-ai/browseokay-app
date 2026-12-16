@@ -1,8 +1,8 @@
 diff --git a/components/translate/core/browser/resources/translate.js b/components/translate/core/browser/resources/translate.js
-index 71381eaec140b..6ce3e88e61b48 100644
+index 71381eaec140b..0c7214a08dd8f 100644
 --- a/components/translate/core/browser/resources/translate.js
 +++ b/components/translate/core/browser/resources/translate.js
-@@ -1,438 +1,2137 @@
+@@ -1,438 +1,2192 @@
 -// Copyright 2014 The Chromium Authors
 -// Use of this source code is governed by a BSD-style license that can be
 -// found in the LICENSE file.
@@ -69,6 +69,8 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +  const SCROLL_THROTTLE_MS = 100;
 +  const LAZY_DEBOUNCE_MS = 100;
 +  const MAX_KEY_RETRIES = 2;
++  const SCAN_FIRST_SLICE_MS = 12;
++  const SCAN_CHUNK_MS = 8;
 +
 +  const injectedTime = performance.now();
 +  const loadedTime = injectedTime;
@@ -129,7 +131,26 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +  let initialResolve = null;
 +  const keyRetries = new Map();
 +  const retryTimers = new Set();
++  const scanTimers = new Set();
++  let activeScanCount = 0;
 +  let lastPruneTime = 0;
++
++  function getCachedComputedStyle(el, styleCache) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++      return null;
++    }
++    if (styleCache && styleCache.has(el)) {
++      return styleCache.get(el);
++    }
++    let cs = null;
++    try {
++      cs = window.getComputedStyle(el);
++    } catch (_) {}
++    if (styleCache) {
++      styleCache.set(el, cs);
++    }
++    return cs;
++  }
 +
 +  function getAuthToken() {
 +    return (typeof __browseokayAuthToken === 'string') ? __browseokayAuthToken : '';
@@ -155,7 +176,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    'flow-root', 'inline-grid', 'inline-table',
 +  ]);
 +
-+  function isElementHidden(el) {
++  function isElementHidden(el, styleCache) {
 +    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
 +      return false;
 +    }
@@ -165,21 +186,19 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    if (el.tagName === 'OPTION' || el.tagName === 'OPTGROUP') {
 +      return el.style?.display === 'none';
 +    }
-+    try {
-+      const cs = window.getComputedStyle(el);
-+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse')) {
-+        return true;
-+      }
-+    } catch (_) {}
++    const cs = getCachedComputedStyle(el, styleCache);
++    if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse')) {
++      return true;
++    }
 +    return false;
 +  }
 +
-+  function isCssBlockLike(el) {
++  function isCssBlockLike(el, styleCache) {
 +    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
 +      return false;
 +    }
 +    try {
-+      const cs = window.getComputedStyle(el);
++      const cs = getCachedComputedStyle(el, styleCache);
 +      if (!cs) {
 +        return false;
 +      }
@@ -193,7 +212,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +        }
 +        let textChildren = 0;
 +        for (let k = el.firstElementChild; k; k = k.nextElementSibling) {
-+          if (!isElementHidden(k) && (k.textContent || '').trim()) {
++          if (!isElementHidden(k, styleCache) && (k.textContent || '').trim()) {
 +            textChildren++;
 +            if (textChildren >= 2) {
 +              return true;
@@ -205,16 +224,13 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return false;
 +  }
 +
-+  function isInlineRenderable(el) {
++  function isInlineRenderable(el, styleCache) {
 +    if (INLINE_TAGS.has(el.tagName)) {
 +      return true;
 +    }
-+    try {
-+      const d = window.getComputedStyle(el)?.display;
-+      return d === 'inline' || d === 'contents' || d === 'inline-block';
-+    } catch (_) {
-+      return false;
-+    }
++    const cs = getCachedComputedStyle(el, styleCache);
++    const d = cs?.display;
++    return d === 'inline' || d === 'contents' || d === 'inline-block';
 +  }
 +
 +  function isNonTranslatableInlineSubtree(el) {
@@ -250,7 +266,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return false;
 +  }
 +
-+  function isSkippedElement(el) {
++  function isSkippedElement(el, styleCache) {
 +    let cur = el;
 +    while (cur && cur.nodeType === Node.ELEMENT_NODE) {
 +      if (cur.tagName && SKIP_TAGS.has(cur.tagName)) {
@@ -259,7 +275,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      if (cur.isContentEditable ||
 +          cur.getAttribute('translate') === 'no' ||
 +          cur.classList?.contains('notranslate') ||
-+          isElementHidden(cur) ||
++          isElementHidden(cur, styleCache) ||
 +          isNonTranslatableInlineSubtree(cur)) {
 +        return true;
 +      }
@@ -268,7 +284,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return false;
 +  }
 +
-+  function isSelfSkipped(el) {
++  function isSelfSkipped(el, styleCache) {
 +    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
 +      return false;
 +    }
@@ -276,7 +292,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      el.isContentEditable ||
 +      el.getAttribute('translate') === 'no' ||
 +      el.classList?.contains('notranslate') ||
-+      isElementHidden(el) ||
++      isElementHidden(el, styleCache) ||
 +      isNonTranslatableInlineSubtree(el);
 +  }
 +
@@ -375,14 +391,14 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      .replace(/&amp;/g, '&');
 +  }
 +
-+  function hasTranslatableDescendantText(el) {
++  function hasTranslatableDescendantText(el, styleCache) {
 +    for (let c = el.firstChild; c; c = c.nextSibling) {
 +      if (c.nodeType === Node.TEXT_NODE) {
 +        if (!isNonTranslatableText(c.nodeValue)) {
 +          return true;
 +        }
-+      } else if (c.nodeType === Node.ELEMENT_NODE && !isSelfSkipped(c)) {
-+        if (hasTranslatableDescendantText(c)) {
++      } else if (c.nodeType === Node.ELEMENT_NODE && !isSelfSkipped(c, styleCache)) {
++        if (hasTranslatableDescendantText(c, styleCache)) {
 +          return true;
 +        }
 +      }
@@ -390,9 +406,12 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return false;
 +  }
 +
-+  function hasOnlyInlineDescendants(el) {
++  function hasOnlyInlineDescendants(el, styleCache) {
 +    if (!el || el.tagName === 'SELECT') {
 +      return false;
++    }
++    if (el.childElementCount === 0) {
++      return true;
 +    }
 +    for (let c = el.firstChild; c; c = c.nextSibling) {
 +      if (c.nodeType !== Node.ELEMENT_NODE) {
@@ -401,30 +420,30 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      if (c.shadowRoot) {
 +        return false;
 +      }
-+      if (isSelfSkipped(c) || BREAK_INLINE_TAGS.has(c.tagName) || OPAQUE_INLINE_TAGS.has(c.tagName)) {
++      if (isSelfSkipped(c, styleCache) || BREAK_INLINE_TAGS.has(c.tagName) || OPAQUE_INLINE_TAGS.has(c.tagName)) {
 +        // Skipped/void inline children are allowed as <xN/> or <bN/> placeholders.
 +        continue;
 +      }
-+      if (isCssBlockLike(c)) {
++      if (isCssBlockLike(c, styleCache)) {
 +        return false;
 +      }
-+      if (!isInlineRenderable(c)) {
++      if (!isInlineRenderable(c, styleCache)) {
 +        return false;
 +      }
-+      if (!hasOnlyInlineDescendants(c)) {
++      if (!hasOnlyInlineDescendants(c, styleCache)) {
 +        return false;
 +      }
 +    }
 +    return true;
 +  }
 +
-+  function isOpaqueInlineElement(el) {
-+    return isSelfSkipped(el) ||
++  function isOpaqueInlineElement(el, styleCache) {
++    return isSelfSkipped(el, styleCache) ||
 +      OPAQUE_INLINE_TAGS.has(el.tagName) ||
-+      !hasTranslatableDescendantText(el);
++      !hasTranslatableDescendantText(el, styleCache);
 +  }
 +
-+  function unwrapSingleInlineChain(el) {
++  function unwrapSingleInlineChain(el, styleCache) {
 +    let cur = el;
 +    while (cur && cur.childNodes.length === 1) {
 +      const only = cur.firstChild;
@@ -433,9 +452,9 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      }
 +      if (only.shadowRoot ||
 +          BREAK_INLINE_TAGS.has(only.tagName) ||
-+          isCssBlockLike(only) ||
-+          !isInlineRenderable(only) ||
-+          isOpaqueInlineElement(only)) {
++          isCssBlockLike(only, styleCache) ||
++          !isInlineRenderable(only, styleCache) ||
++          isOpaqueInlineElement(only, styleCache)) {
 +        break;
 +      }
 +      cur = only;
@@ -457,7 +476,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return false;
 +  }
 +
-+  function trySerializeInlineBlock(el) {
++  function trySerializeInlineBlock(el, styleCache) {
 +    const inlineNodes = [];
 +    const placeholders = [];
 +    const breaks = [];
@@ -488,14 +507,14 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +            const bIdx = breaks.length;
 +            breaks.push(c);
 +            out += '<b' + bIdx + '/>';
-+          } else if (isOpaqueInlineElement(c)) {
++          } else if (isOpaqueInlineElement(c, styleCache)) {
 +            if (!opaqueGroup) {
 +              opaqueGroup = [];
 +            }
 +            opaqueGroup.push(c);
 +          } else {
 +            flushOpaqueGroup();
-+            const entry = unwrapSingleInlineChain(c);
++            const entry = unwrapSingleInlineChain(c, styleCache);
 +            const idx = inlineNodes.length;
 +            inlineNodes.push(entry);
 +            const inner = walk(entry.inner);
@@ -528,11 +547,10 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    };
 +  }
 +
-+  function snapshotInlineBlock(blockEl, inlineNodes) {
++  function snapshotInlineBlock(blockEl) {
 +    if (blockSnapshots.has(blockEl)) {
-+      return;
++      return blockSnapshots.get(blockEl);
 +    }
-+    const inlineChildren = new Map();
 +    const texts = new Map();
 +    function saveTexts(root) {
 +      for (let c = root.firstChild; c; c = c.nextSibling) {
@@ -544,32 +562,12 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      }
 +    }
 +    saveTexts(blockEl);
-+    for (const entry of inlineNodes) {
-+      inlineChildren.set(entry.inner, Array.from(entry.inner.childNodes));
-+    }
-+    blockSnapshots.set(blockEl, {
-+      children: Array.from(blockEl.childNodes),
-+      inlineChildren,
++    const snap = {
 +      texts,
-+    });
-+  }
-+
-+  function buildPlannedNodesList(tokens) {
-+    const out = [];
-+    for (const tok of tokens) {
-+      if (tok.kind === 'text') {
-+        if (tok.value) {
-+          out.push(document.createTextNode(tok.value));
-+        }
-+      } else if (tok.kind === 'inline') {
-+        out.push(tok.entry.outer);
-+      } else if (tok.kind === 'placeholder') {
-+        out.push(...tok.nodes);
-+      } else if (tok.kind === 'break') {
-+        out.push(tok.el);
-+      }
-+    }
-+    return out;
++      insertedTexts: new Set(),
++    };
++    blockSnapshots.set(blockEl, snap);
++    return snap;
 +  }
 +
 +  function expectedElementsMatchContainer(containerEl, tokens) {
@@ -600,7 +598,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return true;
 +  }
 +
-+  function applyContainerInPlace(containerEl, tokens) {
++  function applyContainerInPlace(containerEl, tokens, snap) {
 +    // Partition existing childNodes around non-text elements into N+1 slots,
 +    // and collect desired slot strings across those same N+1 slots.
 +    const elementAnchors = [];
@@ -633,12 +631,19 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      const desired = desiredSlotTexts[i];
 +      if (existing.length > 0) {
 +        existing[0].nodeValue = desired;
++        appliedText.set(existing[0], desired);
 +        for (let j = 1; j < existing.length; j++) {
 +          existing[j].nodeValue = '';
++          appliedText.set(existing[j], '');
 +        }
 +      } else if (desired !== '') {
 +        const anchor = i < elementAnchors.length ? elementAnchors[i] : null;
-+        containerEl.insertBefore(document.createTextNode(desired), anchor);
++        const synthetic = document.createTextNode(desired);
++        containerEl.insertBefore(synthetic, anchor);
++        appliedText.set(synthetic, desired);
++        if (snap && snap.insertedTexts) {
++          snap.insertedTexts.add(synthetic);
++        }
 +      }
 +    }
 +  }
@@ -763,37 +768,21 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      }
 +    }
 +
-+    snapshotInlineBlock(blockEl, inlineNodes);
-+
 +    const containers = [blockEl, ...inlineNodes.map((e) => e.inner)];
 +    const canInPlace = containers.every((el) => expectedElementsMatchContainer(el, tokenMap.get(el)));
++    if (!canInPlace) {
++      return false;
++    }
 +
++    const snap = snapshotInlineBlock(blockEl);
 +    let ok = true;
 +    withApplyingDom(() => {
-+      if (canInPlace) {
-+        for (const el of containers) {
-+          applyContainerInPlace(el, tokenMap.get(el));
-+        }
-+        appliedBlockText.set(blockEl, blockEl.textContent || '');
-+        return;
-+      }
 +      try {
-+        for (const entry of inlineNodes) {
-+          entry.inner.replaceChildren(...buildPlannedNodesList(tokenMap.get(entry.inner)));
++        for (const el of containers) {
++          applyContainerInPlace(el, tokenMap.get(el), snap);
 +        }
-+        blockEl.replaceChildren(...buildPlannedNodesList(topTokens));
 +        appliedBlockText.set(blockEl, blockEl.textContent || '');
 +      } catch (_) {
-+        const snap = blockSnapshots.get(blockEl);
-+        if (snap) {
-+          for (const [textNode, origVal] of snap.texts.entries()) {
-+            textNode.nodeValue = origVal;
-+          }
-+          for (const [inlineEl, origKids] of snap.inlineChildren.entries()) {
-+            inlineEl.replaceChildren(...origKids);
-+          }
-+          blockEl.replaceChildren(...snap.children);
-+        }
 +        ok = false;
 +      }
 +    });
@@ -819,7 +808,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    }
 +  }
 +
-+  function isBlockedForAttrs(el) {
++  function isBlockedForAttrs(el, styleCache) {
 +    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
 +      return true;
 +    }
@@ -830,14 +819,14 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    if (el.isContentEditable ||
 +        el.getAttribute('translate') === 'no' ||
 +        el.classList?.contains('notranslate') ||
-+        isElementHidden(el)) {
++        isElementHidden(el, styleCache)) {
 +      return true;
 +    }
-+    return el.parentElement ? isSkippedElement(el.parentElement) : false;
++    return el.parentElement ? isSkippedElement(el.parentElement, styleCache) : false;
 +  }
 +
-+  function collectElementAttrs(el, units) {
-+    if (isBlockedForAttrs(el)) {
++  function collectElementAttrs(el, units, styleCache) {
++    if (isBlockedForAttrs(el, styleCache)) {
 +      return;
 +    }
 +    for (const attrName of TRANSLATABLE_ATTRS) {
@@ -888,7 +877,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +  }
 +
 +  function isLinkListContainer(el) {
-+    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
++    if (!el || el.nodeType !== Node.ELEMENT_NODE || el.childElementCount < 3) {
 +      return false;
 +    }
 +    const links = el.querySelectorAll ? el.querySelectorAll('a') : null;
@@ -914,11 +903,12 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    if (!rootEl) {
 +      return leaves;
 +    }
++    const styleCache = new WeakMap();
 +    const w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
 +    let n;
 +    while ((n = w.nextNode())) {
 +      const parentEl = n.parentElement;
-+      if (!parentEl || isSkippedElement(parentEl) || isNonTranslatableText(n.nodeValue)) {
++      if (!parentEl || isSkippedElement(parentEl, styleCache) || isNonTranslatableText(n.nodeValue)) {
 +        continue;
 +      }
 +      if (appliedText.get(n) === n.nodeValue) {
@@ -939,27 +929,18 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    return leaves;
 +  }
 +
-+  function collectUnitsFromRoot(root, units) {
-+    if (!root) {
-+      return;
-+    }
-+    const queue = [root];
-+    while (queue.length > 0) {
-+      const node = queue.shift();
-+      if (!node) {
-+        continue;
-+      }
-+
++  function processScanNode(node, queue, units, styleCache) {
++    try {
 +      if (node.nodeType === Node.ELEMENT_NODE) {
 +        if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA') {
-+          collectElementAttrs(node, units);
-+          continue;
++          collectElementAttrs(node, units, styleCache);
++          return;
 +        }
-+        if (isSelfSkipped(node)) {
-+          continue;
++        if (isSelfSkipped(node, styleCache)) {
++          return;
 +        }
 +
-+        collectElementAttrs(node, units);
++        collectElementAttrs(node, units, styleCache);
 +
 +        // Handle open shadow roots discovered on any element.
 +        if (node.shadowRoot && node.shadowRoot.mode === 'open') {
@@ -970,32 +951,32 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +        // Check if this element is an atomic inline-only block.
 +        if (node !== document.body &&
 +            node.parentNode &&
-+            hasOnlyInlineDescendants(node) &&
++            hasOnlyInlineDescendants(node, styleCache) &&
 +            !isLinkListContainer(node)) {
 +          // Skip if it already contains our translated block snapshot unchanged.
 +          const lastApplied = appliedBlockText.get(node);
 +          if (typeof lastApplied === 'string' && lastApplied === (node.textContent || '')) {
-+            continue;
++            return;
 +          }
-+          const ser = trySerializeInlineBlock(node);
++          const ser = trySerializeInlineBlock(node, styleCache);
 +          if (ser) {
 +            for (const entry of ser.inlineNodes) {
 +              let cur = entry.outer;
 +              while (cur) {
-+                collectElementAttrs(cur, units);
++                collectElementAttrs(cur, units, styleCache);
 +                if (cur === entry.inner) break;
 +                cur = cur.firstElementChild;
 +              }
 +            }
 +            for (const group of ser.placeholders) {
 +              for (const phEl of group) {
-+                collectElementAttrs(phEl, units);
++                collectElementAttrs(phEl, units, styleCache);
 +              }
 +            }
 +            if (!ser.hasElementTag && ser.textNodes.length === 1) {
 +              const tNode = ser.textNodes[0];
 +              if (appliedText.get(tNode) === tNode.nodeValue) {
-+                continue;
++                return;
 +              }
 +              if (!textOriginals.has(tNode)) {
 +                textOriginals.set(tNode, tNode.nodeValue);
@@ -1008,7 +989,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +                original: orig,
 +                trimmed: orig.trim(),
 +              });
-+              continue;
++              return;
 +            }
 +            if (!pendingBlockKeys.has(node) ||
 +                (pendingBlockKeys.get(node) !== ser.trimmed) ||
@@ -1025,7 +1006,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +                breaks: ser.breaks,
 +              });
 +            }
-+            continue;
++            return;
 +          }
 +        }
 +      }
@@ -1037,7 +1018,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +            continue;
 +          }
 +          const parentEl = c.parentElement;
-+          if (!parentEl || isSkippedElement(parentEl)) {
++          if (!parentEl || isSkippedElement(parentEl, styleCache)) {
 +            continue;
 +          }
 +          if (appliedText.get(c) === c.nodeValue) {
@@ -1058,7 +1039,94 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +          queue.push(c);
 +        }
 +      }
++    } catch (_) {}
++  }
++
++  function dispatchScannedUnits(units, gen, opts) {
++    if (!units || units.length === 0) {
++      return 0;
 +    }
++    const immediate = [];
++    let addedOffscreen = false;
++    const topMargin = opts.topMargin;
++    const bottomMargin = opts.bottomMargin;
++    for (const unit of units) {
++      if (unit.kind === 'title') {
++        immediate.push(unit);
++        continue;
++      }
++      const anchor = unit.anchorEl || unit.el;
++      if (isNearViewport(anchor, topMargin, bottomMargin)) {
++        immediate.push(unit);
++      } else if (!observeOffscreenUnit(unit, gen)) {
++        immediate.push(unit);
++      } else {
++        addedOffscreen = true;
++      }
++    }
++    if (immediate.length > 0) {
++      enqueueUnits(immediate, 'high', gen);
++    }
++    if (addedOffscreen && (initialBatchDone || hasDispatchedFirstBatch)) {
++      scheduleBackgroundPrefetch(gen, 80);
++    }
++    return immediate.length;
++  }
++
++  function scanRootTimeSliced(root, gen, opts) {
++    if (!root || gen !== generation || billingStopReason) {
++      if (opts.onDone) opts.onDone(0);
++      return;
++    }
++    const queue = [root];
++    let head = 0;
++    let firstSlice = true;
++    let totalImmediate = 0;
++    activeScanCount++;
++
++    function runSlice() {
++      if (gen !== generation || billingStopReason) {
++        return;
++      }
++      const styleCache = new WeakMap();
++      const units = [];
++      const budgetMs = firstSlice ? SCAN_FIRST_SLICE_MS : SCAN_CHUNK_MS;
++      firstSlice = false;
++      const sliceStart = performance.now();
++      let processed = 0;
++
++      while (head < queue.length) {
++        const node = queue[head++];
++        if (node) {
++          processScanNode(node, queue, units, styleCache);
++          processed++;
++        }
++        if ((processed & 31) === 0 && head < queue.length && (performance.now() - sliceStart) >= budgetMs) {
++          break;
++        }
++      }
++
++      if (units.length > 0) {
++        totalImmediate += dispatchScannedUnits(units, gen, opts);
++      }
++
++      if (head < queue.length) {
++        const timer = setTimeout(() => {
++          scanTimers.delete(timer);
++          runSlice();
++        }, 0);
++        scanTimers.add(timer);
++        return;
++      }
++
++      activeScanCount = Math.max(0, activeScanCount - 1);
++      if (opts.onDone) {
++        opts.onDone(totalImmediate);
++      }
++      maybeFinishInitial();
++    }
++
++    runSlice();
 +  }
 +
 +  function preserveWhitespace(original, translated) {
@@ -1214,6 +1282,11 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +      clearTimeout(timer);
 +    }
 +    retryTimers.clear();
++    for (const timer of scanTimers) {
++      clearTimeout(timer);
++    }
++    scanTimers.clear();
++    activeScanCount = 0;
 +    activeHighWorkers = 0;
 +    activeBgWorkers = 0;
 +    pendingHighRetries = 0;
@@ -1520,41 +1593,13 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +  }
 +
 +  let initialSuccessCount = 0;
- 
--  /**
--   * Callback invoked when Translate Element's ready state is known.
--   * Will only be invoked once to indicate successful or failed initialization.
--   * In the failure case, errorCode() and error() will indicate the reason.
--   * Only used on iOS.
--   * @type {function}
--   */
--  let readyCallback;
--
--  /**
--   * Callback invoked when Translate Element's translation result is known.
--   * Will only be invoked once to indicate successful or failed translation.
--   * In the failure case, errorCode() and error() will indicate the reason.
--   * Only used on iOS.
--   * @type {function}
--   */
--  let resultCallback;
--
--  /**
--   * A custom javascript loader to use native side network request.
--   * @type {function(url: string): void}
--   */
--  let customJavaScriptLoader;
--
--  function checkLibReady() {
--    if (lib.isAvailable()) {
--      readyTime = performance.now();
--      libReady = true;
--      invokeReadyCallback();
++
 +  function maybeFinishInitial() {
 +    if (!initialBatchDone &&
 +        highKeyQueue.length === 0 &&
 +        activeHighWorkers === 0 &&
-+        pendingHighRetries === 0) {
++        pendingHighRetries === 0 &&
++        (hasDispatchedFirstBatch || activeScanCount === 0)) {
 +      initialBatchDone = true;
 +      if (initialResolve) {
 +        const res = initialResolve;
@@ -1593,7 +1638,36 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    }, delay);
 +    retryTimers.add(timer);
 +  }
-+
+ 
+-  /**
+-   * Callback invoked when Translate Element's ready state is known.
+-   * Will only be invoked once to indicate successful or failed initialization.
+-   * In the failure case, errorCode() and error() will indicate the reason.
+-   * Only used on iOS.
+-   * @type {function}
+-   */
+-  let readyCallback;
+-
+-  /**
+-   * Callback invoked when Translate Element's translation result is known.
+-   * Will only be invoked once to indicate successful or failed translation.
+-   * In the failure case, errorCode() and error() will indicate the reason.
+-   * Only used on iOS.
+-   * @type {function}
+-   */
+-  let resultCallback;
+-
+-  /**
+-   * A custom javascript loader to use native side network request.
+-   * @type {function(url: string): void}
+-   */
+-  let customJavaScriptLoader;
+-
+-  function checkLibReady() {
+-    if (lib.isAvailable()) {
+-      readyTime = performance.now();
+-      libReady = true;
+-      invokeReadyCallback();
 +  function pumpScheduler(gen) {
 +    if (gen !== generation || billingStopReason) {
        return;
@@ -2054,34 +2128,15 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +    pruneDisconnectedOriginals();
 +    const roots = Array.from(pendingMutationRoots);
 +    pendingMutationRoots.clear();
-+    const collected = [];
++    const bottomMargin = getViewportBottomMarginPx();
 +    for (const root of roots) {
 +      if (root.isConnected || root === document.body) {
-+        collectUnitsFromRoot(root, collected);
++        scanRootTimeSliced(root, gen, {
++          topMargin: VIEWPORT_TOP_MARGIN_PX,
++          bottomMargin,
++        });
        }
 -    },
-+    }
-+    if (collected.length === 0) {
-+      return;
-+    }
-+    const bottomMargin = getViewportBottomMarginPx();
-+    const immediate = [];
-+    let addedOffscreen = false;
-+    for (const unit of collected) {
-+      const anchor = unit.anchorEl || unit.el;
-+      if (isNearViewport(anchor, VIEWPORT_TOP_MARGIN_PX, bottomMargin)) {
-+        immediate.push(unit);
-+      } else if (!observeOffscreenUnit(unit, gen)) {
-+        immediate.push(unit);
-+      } else {
-+        addedOffscreen = true;
-+      }
-+    }
-+    if (immediate.length > 0) {
-+      enqueueUnits(immediate, 'high', gen);
-+    }
-+    if (addedOffscreen && initialBatchDone) {
-+      scheduleBackgroundPrefetch(gen, 80);
 +    }
 +  }
  
@@ -2103,35 +2158,37 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +        return;
        }
 -    },
-+      for (const m of mutations) {
-+        if (m.type === 'characterData') {
-+          const t = m.target;
-+          if (appliedText.get(t) === t.nodeValue) {
-+            continue;
-+          }
-+          if (t.parentElement) {
-+            pendingMutationRoots.add(t.parentElement);
-+          }
-+        } else if (m.type === 'childList') {
-+          for (const added of m.addedNodes) {
-+            if (added.nodeType === Node.ELEMENT_NODE) {
-+              if (!isSelfSkipped(added)) {
-+                pendingMutationRoots.add(added);
-+              }
-+            } else if (added.nodeType === Node.TEXT_NODE && added.parentElement) {
-+              if (appliedText.get(added) !== added.nodeValue) {
-+                pendingMutationRoots.add(added.parentElement);
++      try {
++        for (const m of mutations) {
++          if (m.type === 'characterData') {
++            const t = m.target;
++            if (appliedText.get(t) === t.nodeValue) {
++              continue;
++            }
++            if (t.parentElement) {
++              pendingMutationRoots.add(t.parentElement);
++            }
++          } else if (m.type === 'childList') {
++            for (const added of m.addedNodes) {
++              if (added.nodeType === Node.ELEMENT_NODE) {
++                if (!isSelfSkipped(added)) {
++                  pendingMutationRoots.add(added);
++                }
++              } else if (added.nodeType === Node.TEXT_NODE && added.parentElement) {
++                if (appliedText.get(added) !== added.nodeValue) {
++                  pendingMutationRoots.add(added.parentElement);
++                }
 +              }
 +            }
 +          }
 +        }
-+      }
-+      if (pendingMutationRoots.size > 0 && mutationTimer === null) {
-+        mutationTimer = setTimeout(() => {
-+          mutationTimer = null;
-+          flushMutationQueue(gen);
-+        }, 150);
-+      }
++        if (pendingMutationRoots.size > 0 && mutationTimer === null) {
++          mutationTimer = setTimeout(() => {
++            mutationTimer = null;
++            flushMutationQueue(gen);
++          }, 150);
++        }
++      } catch (_) {}
 +    });
 +    obs.observe(root, { childList: true, subtree: true, characterData: true });
 +    observers.push(obs);
@@ -2264,7 +2321,10 @@ index 71381eaec140b..6ce3e88e61b48 100644
 -      }
 -      return true;
 -    },
--
++      initialSuccessCount = 0;
++      initialBatchDone = false;
++      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
+ 
 -    /**
 -     * Reverts the page contents to its original value, effectively reverting
 -     * any performed translation.  Does nothing if the page was not translated.
@@ -2272,10 +2332,7 @@ index 71381eaec140b..6ce3e88e61b48 100644
 -    revert() {
 -      lib.restore();
 -    },
-+      initialSuccessCount = 0;
-+      initialBatchDone = false;
-+      detectedSourceLang = (sourceLang && sourceLang !== 'auto') ? sourceLang : 'und';
- 
+-
 -    /**
 -     * Called when an error is caught while executing script fetched in
 -     * translate_script.cc.
@@ -2301,9 +2358,9 @@ index 71381eaec140b..6ce3e88e61b48 100644
 -          'serverParams': serverParams,
 -          'timeInfo': gtTimeInfo,
 -          'useSecureConnection': true,
-+      const allUnits = [];
++      const titleUnits = [];
 +      if (titleTarget && titleTarget.trim()) {
-+        allUnits.push({
++        titleUnits.push({
 +          kind: 'title',
 +          original: titleTarget,
 +          trimmed: titleTarget.trim(),
@@ -2323,10 +2380,6 @@ index 71381eaec140b..6ce3e88e61b48 100644
 -      // Flash.  Let's wait until it is ready.
 -      checkLibReady();
 -    },
-+      if (document.body) {
-+        collectUnitsFromRoot(document.body, allUnits);
-+        ensureMutationObserver(document.body);
-+      }
  
 -    /**
 -     * Entry point called by the Translate Element when it want to load an
@@ -2340,13 +2393,59 @@ index 71381eaec140b..6ce3e88e61b48 100644
 -      element.charset = 'UTF-8';
 -      element.href = url;
 -      document.head.appendChild(element);
--    },
-+      if (allUnits.length === 0) {
++      ensureScrollListener(gen);
++
++      new Promise((resolve) => {
++        initialResolve = resolve;
++        if (titleUnits.length > 0) {
++          enqueueUnits(titleUnits, 'high', gen);
++        }
++        if (document.body) {
++          ensureMutationObserver(document.body);
++          scanRootTimeSliced(document.body, gen, {
++            topMargin: SCREEN1_TOP_MARGIN_PX,
++            bottomMargin: SCREEN1_BOTTOM_MARGIN_PX,
++            onDone: () => {
++              // If everything was offscreen (e.g. headless tiny viewport), translate top slice anyway.
++              if (!hasDispatchedFirstBatch && offscreenUnits.size > 0 && gen === generation && !billingStopReason) {
++                const picked = [];
++                for (const u of offscreenUnits) {
++                  picked.push(u);
++                  if (picked.length >= MAX_BATCH_ITEMS) break;
++                }
++                for (const u of picked) {
++                  offscreenUnits.delete(u);
++                  const anchor = u.anchorEl || u.el;
++                  if (anchor) {
++                    intersectionObserver?.unobserve(anchor);
++                  }
++                }
++                if (picked.length > 0) {
++                  enqueueUnits(picked, 'high', gen);
++                }
++              }
++            },
++          });
++        } else {
++          maybeFinishInitial();
++        }
++        scheduleBackgroundPrefetch(gen, 150);
++      }).then((successCount) => {
++        if (gen !== generation) {
++          return;
++        }
 +        endTime = performance.now();
-+        initialBatchDone = true;
++        if (errorCode === ERROR['NONE'] &&
++            successCount === 0 &&
++            hasDispatchedFirstBatch &&
++            highKeyQueue.length === 0) {
++          errorCode = ERROR['TRANSLATION_ERROR'];
++        }
 +        finished = true;
-+        return true;
-+      }
++        scheduleBackgroundPrefetch(gen, 20);
++      });
++      return true;
+     },
  
 -    /**
 -     * Entry point called by the Translate Element when it want to load and run
@@ -2359,101 +2458,53 @@ index 71381eaec140b..6ce3e88e61b48 100644
 -        console.error('Translate: ' + url + ' is not allowed to load.');
 -        errorCode = ERROR['BAD_ORIGIN'];
 -        return;
-+      const immediateUnits = [];
-+      for (const unit of allUnits) {
-+        if (unit.kind === 'title') {
-+          immediateUnits.push(unit);
-+          continue;
-+        }
-+        const anchor = unit.anchorEl || unit.el;
-+        if (isNearViewport(anchor, SCREEN1_TOP_MARGIN_PX, SCREEN1_BOTTOM_MARGIN_PX)) {
-+          immediateUnits.push(unit);
-+        } else if (!observeOffscreenUnit(unit, gen)) {
-+          immediateUnits.push(unit);
-+        }
-       }
+-      }
++    revert() {
++      generation++;
++      billingStopReason = null;
++      abortInflight();
  
 -      // Use `customJavaScriptLoader` if set instead of `XMLHttpRequest` below.
 -      if (customJavaScriptLoader) {
 -        customJavaScriptLoader(url);
 -        return;
-+      // If everything is offscreen (e.g. headless tiny viewport), translate top slice anyway.
-+      const toTranslateNow = immediateUnits.length > 0
-+        ? immediateUnits
-+        : allUnits.slice(0, MAX_BATCH_ITEMS);
-+      for (const u of toTranslateNow) {
-+        offscreenUnits.delete(u);
-       }
+-      }
++      withApplyingDom(() => {
++        for (const [blockEl, snap] of blockSnapshots.entries()) {
++          if (snap.insertedTexts) {
++            for (const t of snap.insertedTexts) {
++              try {
++                if (t.parentNode) {
++                  t.parentNode.removeChild(t);
++                }
++                appliedText.delete(t);
++              } catch (_) {}
++            }
++          }
++          for (const [textNode, origVal] of snap.texts.entries()) {
++            try {
++              textNode.nodeValue = origVal;
++              appliedText.delete(textNode);
++            } catch (_) {}
++          }
++          appliedBlockText.delete(blockEl);
++        }
++        blockSnapshots.clear();
  
 -      const xhr = new XMLHttpRequest();
 -      xhr.open('GET', url, true);
 -      xhr.onreadystatechange = function() {
 -        if (this.readyState !== this.DONE) {
-+      ensureScrollListener(gen);
-+
-+      new Promise((resolve) => {
-+        initialResolve = resolve;
-+        enqueueUnits(toTranslateNow, 'high', gen);
-+        scheduleBackgroundPrefetch(gen, 150);
-+      }).then((successCount) => {
-+        if (gen !== generation) {
-           return;
-         }
--        if (this.status !== 200) {
--          errorCode = ERROR['SCRIPT_LOAD_ERROR'];
 -          return;
-+        endTime = performance.now();
-+        if (errorCode === ERROR['NONE'] &&
-+            successCount === 0 &&
-+            toTranslateNow.length > 0 &&
-+            highKeyQueue.length === 0) {
-+          errorCode = ERROR['TRANSLATION_ERROR'];
-         }
--        // Execute translate script using an anonymous function on the window,
--        // this prevents issues with the code being inside of the scope of the
--        // XHR request.
--        new Function(this.responseText).call(window);
--      };
--      xhr.send();
-+        finished = true;
-+        scheduleBackgroundPrefetch(gen, 20);
-+      });
-+      return true;
-+    },
-+
-+    revert() {
-+      generation++;
-+      billingStopReason = null;
-+      abortInflight();
-+
-+      withApplyingDom(() => {
-+        for (const [blockEl, snap] of blockSnapshots.entries()) {
-+          try {
-+            for (const [textNode, origVal] of snap.texts.entries()) {
-+              if (textNode.isConnected) {
-+                textNode.nodeValue = origVal;
-+              }
-+              appliedText.delete(textNode);
-+            }
-+            for (const [inlineEl, origKids] of snap.inlineChildren.entries()) {
-+              if (inlineEl.isConnected) {
-+                inlineEl.replaceChildren(...origKids);
-+              }
-+            }
-+            if (blockEl.isConnected) {
-+              blockEl.replaceChildren(...snap.children);
-+            }
-+          } catch (_) {}
-+          appliedBlockText.delete(blockEl);
-+        }
-+        blockSnapshots.clear();
-+
 +        for (const [node, orig] of textOriginals.entries()) {
 +          if (node.isConnected) {
 +            node.nodeValue = orig;
 +          }
 +          appliedText.delete(node);
-+        }
+         }
+-        if (this.status !== 200) {
+-          errorCode = ERROR['SCRIPT_LOAD_ERROR'];
+-          return;
 +        textOriginals.clear();
 +
 +        for (const [el, attrMap] of attrOriginals.entries()) {
@@ -2467,7 +2518,13 @@ index 71381eaec140b..6ce3e88e61b48 100644
 +            }
 +          }
 +          appliedAttr.delete(el);
-+        }
+         }
+-        // Execute translate script using an anonymous function on the window,
+-        // this prevents issues with the code being inside of the scope of the
+-        // XHR request.
+-        new Function(this.responseText).call(window);
+-      };
+-      xhr.send();
 +        attrOriginals.clear();
 +
 +        if (titleTarget !== null) {
