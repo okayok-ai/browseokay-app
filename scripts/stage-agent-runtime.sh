@@ -263,7 +263,7 @@ run_helper_tests() {
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/browseokay-helper-test.XXXXXX")"
   cp -R "$HELPER_DIR/." "$tmp/"
   log "running helper tests with $("$node" --version) (node --test)"
-  if ! "$node" --test "$tmp"/tests/*.mjs >"$tmp/test.log" 2>&1; then
+  if ! BROWSEOKAY_SDK_PATH="$SDK_DIST/index.js" "$node" --test "$tmp"/tests/*.mjs >"$tmp/test.log" 2>&1; then
     failed=1
   fi
   if [[ "$failed" == "1" ]]; then
