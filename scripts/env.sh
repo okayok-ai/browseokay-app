@@ -6,10 +6,10 @@
 # 所有变量都可以用环境变量覆盖，方便 CI 或多机。
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# 源码树所在盘：默认 ZT2T；没挂载时回落到 Data1 上现成的树。
-DISK="${CHROMIUM_DISK:-/Volumes/ZT2T}"
-if [ ! -d "$DISK/chromium/src" ] && [ -d /Volumes/Data1/workspace/okayok/chromium/src ]; then
-  DISK="/Volumes/Data1/workspace/okayok"
+# 源码树所在盘：默认本机 Data1；可用 CHROMIUM_DISK 覆盖。
+DISK="${CHROMIUM_DISK:-/Volumes/Data1/workspace/okayok}"
+if [ ! -d "$DISK/chromium/src" ] && [ -d /Volumes/ZT2T/chromium/src ]; then
+  DISK="/Volumes/ZT2T"
 fi
 
 CHROMIUM_SRC="${CHROMIUM_SRC:-$DISK/chromium/src}"

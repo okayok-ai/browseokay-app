@@ -8,8 +8,8 @@ test "$(xcodebuild -version | awk '/Build version/{print $3}')" = "$(cat "$ROOT/
   echo "Xcode 构建号不匹配：$(xcodebuild -version | awk '/Build version/{print $3}')（锁定 $(cat "$ROOT/XCODE_VERSION")）" >&2
   exit 1
 }
-test "$(xcrun --show-sdk-build-version)" = "$(cat "$ROOT/MAC_SDK_VERSION")" || {
-  echo "macOS SDK 不匹配：$(xcrun --show-sdk-build-version)（锁定 $(cat "$ROOT/MAC_SDK_VERSION")）" >&2
+test "$(xcrun --sdk macosx --show-sdk-build-version)" = "$(cat "$ROOT/MAC_SDK_VERSION")" || {
+  echo "macOS SDK 不匹配：$(xcrun --sdk macosx --show-sdk-build-version)（锁定 $(cat "$ROOT/MAC_SDK_VERSION")）" >&2
   exit 1
 }
 METAL_ID="$(xcodebuild -showComponent MetalToolchain | awk '/Toolchain Identifier/{print $3}')"
