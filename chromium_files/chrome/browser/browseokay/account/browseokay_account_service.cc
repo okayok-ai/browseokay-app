@@ -21,6 +21,7 @@
 #include "chrome/browser/browseokay/sync/browseokay_sync_auth_provider.h"
 #include "chrome/browser/browseokay/sync/browseokay_sync_service.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -59,17 +60,17 @@ constexpr char kSignInUrlEn[] =
 constexpr char kSignInUrlZh[] =
     "https://browseokay.okayok.ai/zh/auth-callback?redirect=browseokay%3A%2F%2Fauth%2Fcallback";
 constexpr char kAccountPageUrlEn[] =
-    "https://okayok.ai/settings/profile?from=app";
+    "https://browseokay.okayok.ai/settings/profile?from=app";
 constexpr char kAccountPageUrlZh[] =
-    "https://okayok.ai/zh/settings/profile?from=app";
+    "https://browseokay.okayok.ai/zh/settings/profile?from=app";
 constexpr char kSyncDashboardUrlEn[] =
     "https://browseokay.okayok.ai/settings/sync?from=app";
 constexpr char kSyncDashboardUrlZh[] =
     "https://browseokay.okayok.ai/zh/settings/sync?from=app";
 constexpr char kCreditsDashboardUrlEn[] =
-    "https://okayok.ai/settings/usage?from=app";
+    "https://browseokay.okayok.ai/settings/credits?from=app";
 constexpr char kCreditsDashboardUrlZh[] =
-    "https://okayok.ai/zh/settings/usage?from=app";
+    "https://browseokay.okayok.ai/zh/settings/credits?from=app";
 constexpr char kHandoffApiUrl[] =
     "https://browseokay.okayok.ai/api/auth/desktop-handoff";
 constexpr char kGetSessionUrl[] =
@@ -729,7 +730,9 @@ void BrowseokayAccountService::PersistTokenAndFinishSignIn(
     const std::string display =
         !name.empty() ? name : (!email.empty() ? email : "Account");
     ProfileManager::CreateMultiProfileAsync(
-        base::UTF8ToUTF16(display), /*icon_index=*/0, /*is_hidden=*/false,
+        base::UTF8ToUTF16(display),
+        /*icon_index=*/profiles::GetPlaceholderAvatarIndex(),
+        /*is_hidden=*/false,
         base::BindOnce(&BrowseokayAccountService::OnIsolationProfileCreated,
                        weak_factory_.GetWeakPtr(), std::move(token),
                        std::move(user_id), std::move(name), std::move(email),

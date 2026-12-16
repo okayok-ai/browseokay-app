@@ -39,6 +39,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
@@ -2130,7 +2131,9 @@ void SpaceService::CreateAccountAndApply(BrowserWindowInterface* host_browser,
       host_browser ? host_browser->GetWeakPtr()
                    : base::WeakPtr<BrowserWindowInterface>();
   ProfileManager::CreateMultiProfileAsync(
-      base::UTF8ToUTF16(trimmed), /*icon_index=*/0, /*is_hidden=*/false,
+      base::UTF8ToUTF16(trimmed),
+      /*icon_index=*/profiles::GetPlaceholderAvatarIndex(),
+      /*is_hidden=*/false,
       base::BindOnce(
           [](base::WeakPtr<SpaceService> self,
              base::WeakPtr<BrowserWindowInterface> host_weak,
