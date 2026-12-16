@@ -184,18 +184,18 @@ xcrun --show-sdk-path
 ```
 
 ### 7.7 args.gn
-`/Volumes/ZT2T/chromium/src/out/Release/args.gn` 的完整内容：
+`/Volumes/Data1/workspace/okayok/chromium/src/out/Release/args.gn` 的完整内容：
 ```
 is_debug = false
 is_component_build = true
 symbol_level = 0
 blink_symbol_level = 0
-dcheck_is_configurable = true
+dcheck_always_on = false
 ```
-> 说明：全新配置或大版本全量重编开发包时建议加上 `dcheck_is_configurable = true`——所有 `DCHECK` 依然完整执行并打印完整调用栈，但默认仅记日志不强杀标签页（避免 `@container` 等上游 Blink 无害断言打断真实网页测试）；需要严格按崩溃捕获 C++ Bug 时，无需重新编译，启动加 `--enable-features=DcheckIsFatal` 即可。已有增量缓存的环境不要随意改动 `args.gn`，否则会触发全量重编。
+> 说明：全新配置或大版本全量重编开发包时建议加上 `dcheck_always_on = false`（仅保留 `is_component_build = true` 用于快速增量编译），确保开发期稳定性与正式版一致（关键内存安全检查 `CHECK()` 依然全部保留），避免被上游 Blink 无害 `DCHECK`（如 `@container` 增量样式断言）打断真实网页测试。已有增量缓存的环境不要随意改动 `args.gn`，否则会触发全量重编。
 ```bash
-cd /Volumes/ZT2T/chromium/src
-DEVELOPER_DIR=/Volumes/ZT2T/Xcode-27A9275.app/Contents/Developer gn gen out/Release
+cd /Volumes/Data1/workspace/okayok/chromium/src
+./buildtools/mac/gn gen out/Release
 ```
 不要在 args.gn 里写 `mac_sdk_path` 的绝对路径。默认情况下，编译命令通过 `-isysroot sdk/xcode_links/MacOSX27.0.sdk` 这个相对软链接引用 SDK，Xcode 换了位置也只是重新指向软链接，命令行不变。一旦写成绝对路径，`-isysroot` 就会变化，所有编译步骤都要重跑；路径不同的机器之间也无法复用编译产物。
 
