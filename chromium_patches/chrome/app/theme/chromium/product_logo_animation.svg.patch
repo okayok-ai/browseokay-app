@@ -1,5 +1,5 @@
 diff --git a/chrome/app/theme/chromium/product_logo_animation.svg b/chrome/app/theme/chromium/product_logo_animation.svg
-index 3b0ebc65206f6..183bd542891bd 100644
+index 3b0ebc65206f6..e98b6857aa41b 100644
 --- a/chrome/app/theme/chromium/product_logo_animation.svg
 +++ b/chrome/app/theme/chromium/product_logo_animation.svg
 @@ -1,43 +1,18 @@
@@ -37,20 +37,20 @@ index 3b0ebc65206f6..183bd542891bd 100644
 -    </g>
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
 +  <defs>
-+    <linearGradient id="bo-bg" x1="20" y1="12" x2="236" y2="244" gradientUnits="userSpaceOnUse">
-+      <stop offset="0%" stop-color="#1E1E22"/>
-+      <stop offset="100%" stop-color="#0D0D0F"/>
++    <linearGradient id="bo-ink" x1="37" y1="62" x2="133" y2="200" gradientUnits="userSpaceOnUse">
++      <stop offset="0%" stop-color="#1F1F24"/>
++      <stop offset="100%" stop-color="#0F0F12"/>
 +    </linearGradient>
 +    <linearGradient id="bo-vermilion" x1="120" y1="90" x2="220" y2="205" gradientUnits="userSpaceOnUse">
 +      <stop offset="0%" stop-color="#FF5630"/>
 +      <stop offset="100%" stop-color="#DF330E"/>
 +    </linearGradient>
 +  </defs>
-+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bo-bg)"/>
-+  <rect x="12.75" y="12.75" width="230.5" height="230.5" rx="51.25" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1.5"/>
++  <rect x="12" y="12" width="232" height="232" rx="52" fill="#FFFFFF"/>
++  <rect x="12.75" y="12.75" width="230.5" height="230.5" rx="51.25" stroke="#000000" stroke-opacity="0.08" stroke-width="1.5"/>
 +  <g transform="translate(128,128) scale(0.96) translate(-128,-131)">
 +    <path fill-rule="evenodd" fill="url(#bo-vermilion)" d="M 132.837 122.886 A 48.00 48.00 0 1 1 132.837 181.114 A 56.00 56.00 0 0 0 132.837 122.886 Z M 171.00 128.00 A 24.00 24.00 0 1 0 171.00 176.00 A 24.00 24.00 0 1 0 171.00 128.00 Z"/>
-+    <path fill-rule="evenodd" fill="#FAF9F6" d="M 37.00 64.50 Q 37.00 62.00 39.50 62.00 H 58.50 Q 61.00 62.00 61.00 64.50 V 110.43 A 48.00 48.00 0 1 1 37.00 152.00 Z M 85.00 128.00 A 24.00 24.00 0 1 0 85.00 176.00 A 24.00 24.00 0 1 0 85.00 128.00 Z"/>
++    <path fill-rule="evenodd" fill="url(#bo-ink)" d="M 37.00 64.50 Q 37.00 62.00 39.50 62.00 H 58.50 Q 61.00 62.00 61.00 64.50 V 110.43 A 48.00 48.00 0 1 1 37.00 152.00 Z M 85.00 128.00 A 24.00 24.00 0 1 0 85.00 176.00 A 24.00 24.00 0 1 0 85.00 128.00 Z"/>
    </g>
 -  <animateTransform additive="sum" attributeName="transform" fill="freeze" calcMode="spline" dur="1s" href="#b" keySplines="0.5 0.35 0.15 1;0.5 0.35 0.15 1" keyTimes="0;0.5;1" repeatCount="1" type="rotate" values="0 79.9912 79.9923;0 79.9912 79.9923;90 79.9912 79.9923" />
 -  <animateTransform additive="sum" attributeName="transform" fill="freeze" calcMode="spline" dur="1s" href="#b" keySplines="0.5 0.35 0.15 1;0.5 0.35 0.15 1" keyTimes="0;0.5;1" repeatCount="1" type="translate" values="79.9912 79.9923;79.9912 79.9923;79.9912 79.9923" />
