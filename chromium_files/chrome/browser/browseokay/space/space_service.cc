@@ -126,8 +126,9 @@ bool IsTaskSpace(const Space& space) {
 }
 
 bool IsRunningTask(const Space& space) {
-  return space.task_status() == TaskStatus::kRunning ||
-         space.task_status() == TaskStatus::kNeedAction;
+  return space.has_live_tabs() &&
+         (space.task_status() == TaskStatus::kRunning ||
+          space.task_status() == TaskStatus::kNeedAction);
 }
 
 constexpr char kDeleteSpacesUsage[] =
@@ -959,7 +960,7 @@ std::vector<OtherProfileRunningSummary> SpaceService::OtherProfilesRunningAgents
     if (!space || space->profile_id() == exclude_profile_id) {
       continue;
     }
-    if (space->ownership() == "agent" &&
+    if (space->has_live_tabs() && space->ownership() == "agent" &&
         (space->task_status() == TaskStatus::kRunning ||
          space->task_status() == TaskStatus::kNeedAction)) {
       OtherProfileRunningSummary& entry = by_profile[space->profile_id()];
@@ -1040,7 +1041,7 @@ Space* SpaceService::EnsureBrowserIsSpace(BrowserWindowInterface* browser) {
 int SpaceService::ActiveAgentTaskCount() const {
   int count = 0;
   for (const auto& [id, space] : spaces_) {
-    if (space && space->ownership() == "agent" &&
+    if (space && space->has_live_tabs() && space->ownership() == "agent" &&
         (space->task_status() == TaskStatus::kRunning ||
          space->task_status() == TaskStatus::kNeedAction)) {
       ++count;
@@ -1054,7 +1055,7 @@ int SpaceService::ActiveAgentTaskCountForProfile(
   int count = 0;
   for (const auto& [id, space] : spaces_) {
     if (space && space->profile_id() == profile_id &&
-        space->ownership() == "agent" &&
+        space->has_live_tabs() && space->ownership() == "agent" &&
         (space->task_status() == TaskStatus::kRunning ||
          space->task_status() == TaskStatus::kNeedAction)) {
       ++count;
@@ -2392,6 +2393,11 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
     if (temporary_control_leases_.contains(id)) {
       ReleaseTemporaryControlLease(id, /*clear_stop_guard=*/true);
     }
+    if (!space->has_live_tabs() &&
+        (space->task_status() == TaskStatus::kRunning ||
+         space->task_status() == TaskStatus::kNeedAction)) {
+      space->SetTaskStatus(TaskStatus::kNone);
+    }
     // Closing the window keeps the Space so Space Manager can reopen it.
     RememberClosedSpace(*space);
   } else {
@@ -2410,6 +2416,10 @@ void SpaceService::OnSpaceBrowserClosed(int id) {
       (!was_detached && !FindStageBrowserForProfile(closed_profile_id))) {
     for (const auto& [sid, s] : spaces_) {
       if (s && s->profile_id() == closed_profile_id && s->has_parked_tabs()) {
+        if (s->task_status() == TaskStatus::kRunning ||
+            s->task_status() == TaskStatus::kNeedAction) {
+          s->SetTaskStatus(TaskStatus::kNone);
+        }
         RememberClosedSpace(*s);
         s->ClearParkedTabs();
       }
@@ -4891,7 +4901,12 @@ void SpaceService::EnsureClosedSpacesLoaded() {
       if (status.has_value() &&
           *status >= static_cast<int>(TaskStatus::kNone) &&
           *status <= static_cast<int>(TaskStatus::kFailed)) {
-        raw->SetTaskStatus(static_cast<TaskStatus>(*status));
+        TaskStatus restored_status = static_cast<TaskStatus>(*status);
+        if (restored_status == TaskStatus::kRunning ||
+            restored_status == TaskStatus::kNeedAction) {
+          restored_status = TaskStatus::kNone;
+        }
+        raw->SetTaskStatus(restored_status);
       }
     }
   }

@@ -45,7 +45,7 @@ index 6149578b26303..b365e464b570f 100644
 +  # CFBundleShortVersionString is overridden here instead. tweak_info_plist.py
 +  # requires a four-component numeric version, so the last component is the
 +  # product build number: <major>.<minor>.<patch>.<build>.
-+  browseokay_product_version = "0.1.0.10"
++  browseokay_product_version = "0.1.0.11"
 +
    verify_dynamic_libraries = !is_component_build && !is_asan && !is_ubsan_any
    if (host_os == "mac") {
