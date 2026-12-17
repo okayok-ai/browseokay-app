@@ -267,9 +267,8 @@ export class BrowserContextBridge {
     const spaceRef = targetSpaceId !== null ? String(targetSpaceId) : '<spaceId>';
     lines.push(
       `Guidance: When the user refers to "this page", "current tab", or "当前网页/页面", refer to the Pinned Target Tab (if present) or Active Tab above. ` +
-        `1) For pure reading/summarizing the currently visible tab, run \`browseokay read\` (or \`ego.readActiveTab()\`) silently without asking or opening a new Space. ` +
-        `2) When the Active/Pinned Tab is ALREADY on the target website and interactive actions/tests are needed, if the user did not specify "当前页" vs "新开空间", use \`ask_user_question\` to ask whether to operate in the current tab (Space ${spaceRef} via \`claimTaskSpace(${spaceRef})\` + \`task.userPage()\`) or open a new independent \`taskSpace(...)\`; call \`await task.handOff()\` in the SAME round if login/CAPTCHA appears, or \`await task.finish({ keep: [] })\` when done. ` +
-        `3) Only open a new \`taskSpace(...)\` directly without asking when targeting another website not open in the current tab. ` +
+        `1) For pure reading/summarizing of the currently visible tab, prefer \`browseokay read\` (or \`ego.readActiveTab()\`) silently without opening tabs or taking over control. ` +
+        `2) When opening a new website or performing interactive actions, choose autonomously based on the task and user intent between operating in the current Space (Space ${spaceRef} via \`claimTaskSpace(${spaceRef})\`, using \`task.userPage()\` for the current tab or \`await task.newPage()\` for a new tab in the current Space) vs opening an independent \`taskSpace(...)\` (e.g. for background, parallel, or isolated multi-step tasks). Follow explicit user preference if stated, and only ask via \`ask_user_question\` when genuinely ambiguous or potentially disruptive; call \`await task.handOff()\` in the SAME round if login/CAPTCHA appears, or \`await task.finish({ keep: [] })\` when done. ` +
         `\`browseokay\` is already on PATH; do not waste calls on \`which browseokay\`, \`browseokay --help\`, \`browseokay skill\`, or \`ls\` on skill folders.`,
     );
     lines.push('</browser_context>');

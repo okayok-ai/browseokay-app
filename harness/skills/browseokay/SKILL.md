@@ -26,20 +26,13 @@ browseokay read
 
 Inside `browseokay nodejs`, `await ego.readActiveTab()` provides the same read-only snapshot object (`{ ok, url, title, headings, text, links, tables }`).
 
-### 2. Current Tab vs New Space Policy (`claimTaskSpace` vs `taskSpace`)
+### 2. Choosing Current Space vs New Space (`claimTaskSpace` vs `taskSpace`)
 
-1. **Pure read-only summary** of the active tab -> run `browseokay read` (or `ego.readActiveTab()`) silently without asking or opening a new Space.
-2. **User is ALREADY on the target site** (`id=<spaceId>` in `<browser_context>`) and asks for interactive actions/tests -> if they did not specify "当前页" vs "新开空间", ask via `ask_user_question` whether to act in the current tab or open a new Space. When acting in-place:
-
-```js
-const task = await claimTaskSpace(spaceId);
-const page = task.userPage();
-// Check login/gate + act + wait + snapshot in ONE round.
-// If login/CAPTCHA is required, call `await task.handOff()` in the same round.
-// Otherwise call `await task.finish({ keep: [] })` to return control without closing user tabs.
-```
-
-3. **Target site is NOT currently open** in the active/pinned tab -> open a separate background Space with `taskSpace(...)` without interrupting the user's current view.
+1. **Pure read-only summary** of the active tab -> prefer `browseokay read` (or `ego.readActiveTab()`) silently without opening a new tab or Space.
+2. **Interactive actions or opening a new website** -> choose autonomously based on the task and user intent (follow explicit user instructions if given):
+   - **Current Space** (`const task = await claimTaskSpace(spaceId)`): use `task.userPage()` to act on the current tab, or `await task.newPage()` + `await page.goto(url)` to open a new webpage right inside the user's current Space.
+   - **New independent Space** (`const task = await taskSpace("goal-name")`): use when isolating multi-step, parallel, or background tasks so you don't disrupt the user's current tabs.
+   - If login/CAPTCHA is required, call `await task.handOff()` in the same round; otherwise call `await task.finish({ keep: [] })` when done so user tabs stay intact.
 
 ### 3. Automate or Extract Across Pages (`browseokay nodejs`)
 

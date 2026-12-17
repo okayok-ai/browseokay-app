@@ -1049,7 +1049,7 @@ export class SiteSkillRegistry {
     const guidance = [];
     if (spaceId !== null) {
       guidance.push(
-        `In-place vs new-space choice: the user is ALREADY viewing this site in Space ${spaceId}. For pure read-only summary, run \`browseokay read\` silently without asking. For interactive actions/tests, if the user did not explicitly choose current page vs new space, call \`ask_user_question\` to let them pick "直接在当前页面操作 (Space ${spaceId})" vs "新开独立空间操作"; if current page is chosen, pass \`--arg spaceId=${spaceId}\` (if supported) or run \`const task = await claimTaskSpace(${spaceId}); const page = task.userPage();\` in ONE round, calling \`await task.handOff()\` in the SAME round if login/CAPTCHA appears.`,
+        `Space selection: the user is currently viewing this site in Space ${spaceId}. For pure read-only summary, prefer \`browseokay read\` without taking over control. For interactive actions or opening related pages, choose freely between operating in Space ${spaceId} (\`--arg spaceId=${spaceId}\` if supported, or \`const task = await claimTaskSpace(${spaceId})\` with \`task.userPage()\` / \`await task.newPage()\`) and opening an independent \`taskSpace(...)\` based on context and any user preference; call \`await task.handOff()\` in the SAME round if login/CAPTCHA appears.`,
       );
     }
     if (hasScripts) {

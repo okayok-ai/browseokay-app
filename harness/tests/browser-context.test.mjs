@@ -133,8 +133,9 @@ test('BrowserContextBridge receives initial snapshot, live updates, selections, 
     const ctxUpdated = bridge.formatPromptContext('s1');
     assert.match(ctxUpdated, /Active Tab: "GitHub" \(https:\/\/github\.com\) \[targetId=t2\]/);
     assert.match(ctxUpdated, /browseokay read/);
-    assert.match(ctxUpdated, /ask_user_question/);
     assert.match(ctxUpdated, /claimTaskSpace\(8\)/);
+    assert.match(ctxUpdated, /task\.newPage\(\)/);
+    assert.match(ctxUpdated, /taskSpace\(/);
     assert.equal(bridge.getEffectiveTab('s1')?.spaceId, 8);
 
     // Pinned tab selection

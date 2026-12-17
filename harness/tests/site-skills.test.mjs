@@ -123,9 +123,9 @@ test('SiteSkillRegistry prioritizes local over marketplace and installs marketpl
     assert.match(promptGh, /auth=required, antiBot=strict/);
     assert.match(promptGh, /trending\.mjs/);
     assert.match(promptGh, /Fast path:/);
-    assert.match(promptGh, /In-place vs new-space choice:.*Space 57/);
-    assert.match(promptGh, /ask_user_question/);
+    assert.match(promptGh, /Space selection:.*Space 57/);
     assert.match(promptGh, /claimTaskSpace\(57\)/);
+    assert.match(promptGh, /task\.newPage\(\)/);
     assert.match(promptGh, /Auth guardrail:/);
     assert.match(promptGh, /Anti-bot guardrail:/);
     assert.match(promptGh, /which browseokay/);

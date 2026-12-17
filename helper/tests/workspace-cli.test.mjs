@@ -245,8 +245,14 @@ test("control status forwards --space id to setAgentTaskState", async (t) => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  const stubSdk = path.join(dir, "stub-sdk.mjs");
+  fs.writeFileSync(
+    stubSdk,
+    "export function installEgoSdk() {}\nexport async function disposeEgoSdk() {}\n",
+  );
+
   const created = await runCli(
-    ["nodejs", "-e", 'const sp = await ego.createTaskSpace("ctrl-test"); console.log(JSON.stringify({ id: sp.id }));'],
+    ["nodejs", "--sdk-path", stubSdk, "-e", 'const sp = await ego.createTaskSpace("ctrl-test"); console.log(JSON.stringify({ id: sp.id }));'],
     { sockPath: server.socketPath },
   );
   assert.equal(created.status, 0);
