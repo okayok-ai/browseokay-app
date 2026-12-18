@@ -350,7 +350,8 @@ sign_app() {
   done < <(
     _macho_roots=()
     for _root in "$APP/Contents/MacOS" "$APP/Contents/Frameworks" \
-      "$APP/Contents/Helpers" "$APP/Contents/Library"; do
+      "$APP/Contents/Helpers" "$APP/Contents/Library" \
+      "$APP/Contents/Resources/browseokay-agent"; do
       [[ -d "$_root" ]] && _macho_roots+=("$_root")
     done
     find ${_macho_roots[@]+"${_macho_roots[@]}"} -type f -print |
