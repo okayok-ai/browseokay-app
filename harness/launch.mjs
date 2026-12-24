@@ -274,6 +274,9 @@ async function main() {
   const env = {
     ...process.env,
     DSH_HOME: opts.dataDir,
+    ...(process.env.NARB_DISABLE_NATIVE_CACHE === undefined
+      ? { NARB_DISABLE_NATIVE_CACHE: '1' }
+      : {}),
     ...(existsSync(bundledSkillDir) && !process.env.DSH_BUNDLED_SKILL_DIR
       ? { DSH_BUNDLED_SKILL_DIR: bundledSkillDir }
       : {}),
